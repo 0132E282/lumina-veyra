@@ -4,6 +4,7 @@ import { importRichHtml } from '@/features/inbox/rich-html';
 import { useState } from 'react';
 import { getSignatures, saveSignatures, type Signature } from '@/features/mail/mail-signature';
 import { Select } from "@/components/Select";
+import { ui } from "@/components/ui";
 
 export function SignatureEditor({ email, name, google, close }: { name?: string; google: boolean; email: string; close: () => void }) {
   const [book, setBook] = useState(() => getSignatures(email));
@@ -16,10 +17,10 @@ export function SignatureEditor({ email, name, google, close }: { name?: string;
     const id = crypto.randomUUID();
     const prefix = value.html ? 'Gmail' : 'Chữ ký';
     setBook(previous => {
-      let n = 1;
+      let count = 1;
       const names = new Set(previous.items.map(item => item.name.trim().toLowerCase()));
-      while (names.has(prefix.toLowerCase() + ' ' + n)) n++;
-      const item = { id, name: prefix + ' ' + n, ...value };
+      while (names.has(prefix.toLowerCase() + ' ' + count)) count++;
+      const item = { id, name: prefix + ' ' + count, ...value };
       return previous.items.length ? { ...previous, items: [...previous.items, item] } : { items: [item], newMail: id, replies: id };
     });
     setError('');
@@ -34,7 +35,7 @@ export function SignatureEditor({ email, name, google, close }: { name?: string;
       const existing = book.items.find(item => item.html === value.html);
       if (existing) select(existing.id);
       else add(value);
-    } catch (e) { setError(typeof e === 'string' ? e : 'Không đọc được chữ ký Gmail.'); }
+    } catch (error) { setError(typeof error === 'string' ? error : 'Không đọc được chữ ký Gmail.'); }
     finally { setLoading(false); }
   }
   function edit(patch: Partial<Signature>) {
@@ -59,35 +60,35 @@ export function SignatureEditor({ email, name, google, close }: { name?: string;
     try { saveSignatures(email, book); close(); }
     catch { setError('Không lưu được chữ ký trên thiết bị.'); }
   }
-  return <section className="mail-signature-settings" aria-label="Chữ ký thư">
-    <div className="signature-bar"><strong>Chữ ký ({book.items.length})</strong>
-      <div className="signature-actions">
-        {google && <button className="chat-secondary-button" disabled={loading} onClick={importGmail}>{loading ? 'Đang lấy…' : 'Lấy từ Gmail'}</button>}
-        <button className="chat-secondary-button" disabled={loading} onClick={() => add()}>+ Thêm chữ ký</button>
+  return <section className="grid min-w-0 gap-3 [&_button:not([data-rich-format])]:min-h-10! [&_button:not([data-rich-format])]:rounded-lg! [&_button:not([data-rich-format])]:px-3.5! [&_button:not([data-rich-format])]:py-0! [&_button:not([data-rich-format])]:text-[15px]!" aria-label="Chữ ký thư">
+    <div className="flex flex-wrap items-center justify-between gap-3"><strong>Chữ ký ({book.items.length})</strong>
+      <div className="flex flex-wrap gap-2">
+        {google && <button className={ui.btnSecondary} disabled={loading} onClick={importGmail}>{loading ? 'Đang lấy…' : 'Lấy từ Gmail'}</button>}
+        <button className={ui.btnSecondary} disabled={loading} onClick={() => add()}>+ Thêm chữ ký</button>
       </div></div>
     {current && <>
-      <div className="signature-workspace">
-        <div className="signature-list">{book.items.map(item =>
-          <button key={item.id} aria-pressed={item.id === id} onClick={() => select(item.id)}>{item.name || 'Chưa đặt tên'}</button>)}</div>
-        <div className="signature-fields">
-          <div className="signature-bar">
-            <input aria-label="Tên chữ ký" maxLength={80} value={current.name} onChange={e => edit({ name: e.target.value })} />
-            <button className="chat-secondary-button" onClick={remove}>Xóa</button>
+      <div className="grid grid-cols-1 gap-[18px] min-[681px]:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)]">
+        <div className="flex max-h-32.5 flex-col gap-1 overflow-auto min-[681px]:max-h-72.5">{book.items.map(item =>
+          <button key={item.id} className="cursor-pointer border-0 bg-[#f7f9fc] text-left text-[#344054]! [overflow-wrap:anywhere] aria-pressed:bg-[#eaf2ff] aria-pressed:font-semibold aria-pressed:text-[#175cd3]! dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)! dark:aria-pressed:bg-(--blue-soft) dark:aria-pressed:text-(--blue)!" aria-pressed={item.id === id} onClick={() => select(item.id)}>{item.name || 'Chưa đặt tên'}</button>)}</div>
+        <div className="grid min-w-0 gap-3">
+          <div className="flex items-center justify-between gap-3 [&_button]:text-[#b42318]!">
+            <input className="h-[42px] w-full min-w-0 rounded-lg border border-(--line) bg-(--surface) p-2.5 leading-normal text-(--ink)" aria-label="Tên chữ ký" maxLength={80} value={current.name} onChange={event => edit({ name: event.target.value })} />
+            <button className={ui.btnSecondary} onClick={remove}>Xóa</button>
           </div>
-          <RichTextComposer key={current.id} initial={current} editorLabel="Nội dung chữ ký" embedded
+          <RichTextComposer key={current.id} initial={current} editorLabel="Nội dung chữ ký" embedded variant="signature"
             placeholder="Nhập nội dung chữ ký" hint={null} disabled={false} sending={false} canSend={false}
             overLimit={false} onChange={edit} onSubmit={() => {}} />
         </div>
       </div>
-      <div className="signature-defaults">{(['newMail', 'replies'] as const).map(kind =>
+      <div className="grid grid-cols-1 gap-[18px] min-[681px]:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:text-sm [&_label]:font-medium">{(['newMail', 'replies'] as const).map(kind =>
         <label key={kind}>{kind === 'newMail' ? 'Thư mới' : 'Thư trả lời'}
-          <Select value={book[kind]} onChange={e => setBook({ ...book, [kind]: e.target.value })}>
+          <Select value={book[kind]} onChange={event => setBook({ ...book, [kind]: event.target.value })}>
             <option value="">Không dùng chữ ký</option>
             {book.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </Select>
         </label>)}</div>
     </>}
-    {error && <p role="alert">{error}</p>}
-    <div className="key-dialog-actions"><button className="button button-primary" disabled={loading} onClick={save}>Lưu trên máy</button></div>
+    {error && <p className="text-[#b42318]" role="alert">{error}</p>}
+    <div className={ui.dialogActions}><button className={ui.btnPrimary} disabled={loading} onClick={save}>Lưu trên máy</button></div>
   </section>;
 }

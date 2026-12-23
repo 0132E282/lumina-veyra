@@ -22,16 +22,16 @@ export function messageText(message) {
 /** Icon kind for a message with no text of its own. */
 export function messageKind(message) {
   if ((message.text ?? '').trim()) return undefined;
-  const first = (message.attachments ?? []).find((a) => a.kind !== 'other');
+  const first = (message.attachments ?? []).find((attachment) => attachment.kind !== 'other');
   return first ? first.kind : undefined;
 }
 
 export function sortConversations(list) {
-  return [...list].sort((a, b) => b.updatedTime - a.updatedTime);
+  return [...list].sort((left, right) => right.updatedTime - left.updatedTime);
 }
 
 export function sortMessages(list) {
-  return [...list].sort((a, b) => a.createdTime - b.createdTime);
+  return [...list].sort((left, right) => left.createdTime - right.createdTime);
 }
 
 export const threadKey = (accountId, conversationId) => `${accountId}:${conversationId}`;

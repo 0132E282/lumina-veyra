@@ -1,0 +1,66 @@
+/* File CSS duy nhất của app: Tailwind mặc định (kèm preflight), biến màu, nền và hoạt ảnh. Mọi kiểu còn lại nằm trong utility ở .tsx. */
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #24272a;
+  background: #f6f7fa;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --surface: #fff; --text: #24272a; --muted: #737a75; --border: #e2e3df; --action: #344a3b; --focus: #235fc7; --danger: #a52a32;
+  --shadow: 0 2px 10px rgba(28, 32, 29, .035);
+  --blue: #1a62e8; --blue-dark: #134fc0; --blue-soft: #e6efff; --blue-line: #9dbcf5;
+  --ink: #1d2433; --line: #e3e6ec; --raised: #f2f4f7; --soft: #f2f4f7;
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --base: #000; --surface: #000; --raised: #181818; --ink: #fff; --text: var(--ink); --muted: #c9c9c9;
+  --line: #353535; --border: var(--line); --blue-soft: #203e67; --blue-line: #4671a5; --blue: #82b4ff; --danger: #ff8787;
+  background: var(--base); color: var(--ink);
+}
+
+@layer base {
+  body { min-width: 360px; min-height: 100vh; background: #f6f7fa; color: var(--ink); }
+  button { font-size: 16px; line-height: 1.25; }
+  button:disabled { cursor: not-allowed; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, label:focus-within { outline: 3px solid rgba(35, 95, 199, .34); outline-offset: 2px; }
+  [data-theme=dark] body { background-color: var(--base); color: var(--ink); }
+  [data-theme=dark] :is(input:not([type=checkbox],[type=radio]), textarea, select) { background-color: var(--raised); border-color: var(--line); color: var(--ink); }
+  [data-theme=dark] :is(h1, h2, h3, h4) { color: var(--ink); }
+  [data-theme=dark] dialog { background-color: var(--surface); color: var(--ink); border-color: var(--line); }
+  [data-theme=dark] :is(input, textarea)::placeholder { color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  }
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes reply-open { from { opacity: 0; transform: scale(.97); } }
+@keyframes reply-twinkle {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  40% { opacity: .5; transform: scale(.62); }
+  75% { opacity: 1; transform: scale(1.12); }
+}
+
+@keyframes zalo-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes chat-video-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Motion for the chat dock: a bubble pops in, rings while it has something unread, windows slide up */
+@keyframes bubble-pop { 0% { opacity: 0; transform: translateY(14px) scale(.5); } 60% { opacity: 1; transform: translateY(-3px) scale(1.08); } 100% { opacity: 1; transform: none; } }
+@keyframes bubble-ring { 0% { box-shadow: 0 6px 18px rgb(16 24 40 / 28%), 0 0 0 0 rgba(40, 80, 224, .45); } 70%, 100% { box-shadow: 0 6px 18px rgb(16 24 40 / 28%), 0 0 0 14px rgba(40, 80, 224, 0); } }
+@keyframes bubble-badge { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+@keyframes dock-window-in { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+
+@keyframes mic-pulse { 50% { opacity: .55; } }
+@keyframes voice-bar { 0%, 100% { transform: scaleY(.22); } 50% { transform: scaleY(1); } }
+@keyframes agent-in { from { opacity: 0; transform: translateX(28px); } }
+@keyframes agent-out { to { opacity: 0; transform: translateX(28px); } }
+@keyframes agent-tab-in { from { opacity: 0; transform: translate(10px, -50%); } }
+@keyframes gif-sway { 25% { transform: translateY(-3px) rotate(2deg); } 75% { transform: translateY(-3px) rotate(-2deg); } }

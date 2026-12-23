@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-discord-personal-conversations"
+description = "Enables the discord_personal_conversations command without any pre-configured scope."
+commands.allow = ["discord_personal_conversations"]
+
+[[permission]]
+identifier = "deny-discord-personal-conversations"
+description = "Denies the discord_personal_conversations command without any pre-configured scope."
+commands.deny = ["discord_personal_conversations"]

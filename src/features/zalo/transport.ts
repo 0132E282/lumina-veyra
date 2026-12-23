@@ -1,7 +1,9 @@
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DESKTOP_REQUIRED, nativeAvailable, nativeCall } from '@/features/zalo/desktop-only.mjs';
+import type { NativeBridge } from '@/features/zalo/desktop-only.mjs';
 import { replayAttached } from '@/features/zalo/reattach.mjs';
+import type { JsonObject } from '@/shared/json';
 
 const key = 'lumina-zalo-web-session';
 function localOrigin() { return location.protocol === 'http:' && location.hostname === '127.0.0.1' && !!location.port; }
@@ -13,9 +15,9 @@ function readWebSession(): string | null {
   return saved && /^[0-9a-f]{64}$/.test(saved) ? saved : null;
 }
 const webSession = readWebSession();
-function desktop() { return nativeAvailable(isTauri(), (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__); }
+function desktop() { return nativeAvailable(isTauri(), (window as Window & { __TAURI_INTERNALS__?: NativeBridge }).__TAURI_INTERNALS__); }
 export function hasNativeBridge(): boolean { return desktop() || !!webSession; }
-async function webCall<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+async function webCall<T>(command: string, args?: JsonObject): Promise<T> {
   if (!webSession) throw new Error(DESKTOP_REQUIRED);
   const response = await fetch('/api/zalo', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lumina-Session': webSession }, body: JSON.stringify({ command, args: args ?? {} }), credentials: 'omit', cache: 'no-store', redirect: 'error' });
   if (!response.ok) throw new Error('Không kết nối được dịch vụ Zalo cục bộ.');
@@ -23,8 +25,12 @@ async function webCall<T>(command: string, args?: Record<string, unknown>): Prom
   if (!result.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Không thể sử dụng Zalo cục bộ.');
   return result.data as T;
 }
-export function invoke<T = void>(command: string, args?: Record<string, unknown>): Promise<T> {
+export function invoke<T = void>(command: string, args?: JsonObject): Promise<T> {
   return desktop() ? nativeCall(true, () => tauriInvoke<T>(command, args)) : webCall<T>(command, args);
+}
+/** Tin đến của tài khoản Zalo chạy nền (không phải tài khoản đang hiện). Chỉ có trên app desktop. */
+export async function listenToZaloBackground<T>(listener: (event: T) => void): Promise<void> {
+  if (desktop()) await listen<T>('zalo-background', ({ payload }) => listener(payload));
 }
 export async function listenToZalo<T>(listener: (event: T) => void): Promise<void> {
   if (desktop()) { await listen<T>('zalo-event', ({ payload }) => listener(payload)); return; }

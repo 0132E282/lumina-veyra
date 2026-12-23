@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import '@/features/mail/mail-reader.css';
 import { buildMailSrcdoc, safeExternalUrl, sanitizeMailHtml } from '@/features/mail/mail-document';
 import { allowRemoteImagesFrom, remoteImagesAllowed } from '@/features/mail/mail-image-policy';
 
@@ -33,16 +32,16 @@ export function MailHtmlFrame({ html, account, sender }: { html: string; account
   const attach = () => {
     cleanup.current?.();
     const el = frame.current;
-    const d = el?.contentDocument;
+    const document = el?.contentDocument;
     const host = el?.parentElement;
-    const root = d?.querySelector<HTMLElement>('.lm-root');
-    if (!el || !d || !host || !root) return;
+    const root = document?.querySelector<HTMLElement>('.lm-root');
+    if (!el || !document || !host || !root) return;
     let last = '';
     const fit = () => {
       root.style.transform = 'none';
       root.style.width = '';
       const available = host.clientWidth;
-      const needed = Math.max(root.scrollWidth, d.documentElement.scrollWidth);
+      const needed = Math.max(root.scrollWidth, document.documentElement.scrollWidth);
       const scale = available > 0 && needed > available + 1 ? available / needed : 1;
       if (scale < 1) { root.style.width = `${needed}px`; root.style.transform = `scale(${scale})`; }
       const height = Math.ceil(root.getBoundingClientRect().height);
@@ -56,23 +55,23 @@ export function MailHtmlFrame({ html, account, sender }: { html: string; account
       event.preventDefault();
       openLink(link.getAttribute('href'));
     };
-    d.addEventListener('click', onClick);
+    document.addEventListener('click', onClick);
     const observer = new ResizeObserver(fit);
     observer.observe(root);
     observer.observe(host);
-    d.querySelectorAll('img').forEach((img) => img.addEventListener('load', fit));
+    document.querySelectorAll('img').forEach((img) => img.addEventListener('load', fit));
     fit();
-    cleanup.current = () => { observer.disconnect(); d.removeEventListener('click', onClick); };
+    cleanup.current = () => { observer.disconnect(); document.removeEventListener('click', onClick); };
   };
 
-  return <div className="mail-html">
-    {doc.remoteImages > 0 && !allow && <div className="mail-remote-bar" role="status">
+  return <div>
+    {doc.remoteImages > 0 && !allow && <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[#fedf89] bg-[#fffaeb] px-3 py-2 text-[13px] text-[#93370d] dark:border-[#7a5a14] dark:bg-[#2b2410] dark:text-[#fedf89] [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:text-[13px]! [&_button]:font-semibold [&_button]:text-[#175cd3]! [&_button]:hover:underline dark:[&_button]:text-[#84adff]!" role="status">
       <span>Đã chặn ảnh từ xa để bảo vệ quyền riêng tư</span>
       <button type="button" onClick={() => setOnce(true)}>Tải ảnh</button>
       {sender && <button type="button" title="Chỉ lưu trên máy này, theo tài khoản thư và địa chỉ người gửi; không thay đổi thư trên máy chủ." onClick={() => { allowRemoteImagesFrom(account, sender); setAlways(true); }}>Luôn tải ảnh từ người gửi này</button>}
     </div>}
-    <div className="mail-html-host">
-      <iframe ref={frame} className="mail-html-frame" title="Nội dung thư" sandbox="allow-same-origin" referrerPolicy="no-referrer" srcDoc={srcDoc} onLoad={attach} />
+    <div className="overflow-hidden rounded-lg bg-white">
+      <iframe ref={frame} className="block h-10 w-full border-0 bg-white [color-scheme:light]" title="Nội dung thư" sandbox="allow-same-origin" referrerPolicy="no-referrer" srcDoc={srcDoc} onLoad={attach} />
     </div>
   </div>;
 }

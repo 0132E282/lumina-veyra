@@ -1,16 +1,16 @@
-//! Optional read-only HTTP API for the personal Messenger chat list, bound to 127.0.0.1 and guarded by a random bearer token.
+//! Optional HTTP API for the personal Messenger accounts (`?account=` is a Facebook account id or slot id; none means the first account), bound to 127.0.0.1 and guarded by a random bearer token.
 //! It is off until the user turns it on; the token lives only in memory and changes every time the API is started.
 use axum::{body::Body, extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, Request, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, middleware::Next, response::{IntoResponse, Response}, routing::get, Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::HashMap, sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex}, time::Duration};
+use std::{collections::{BTreeMap, HashMap}, sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex}, time::Duration};
 use tauri::AppHandle;
 
 const DEFAULT_PORT: u16 = 47891;
 /// Largest file the API accepts (decoded) and the JSON body that carries it as base64.
 const MAX_FILE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_UPLOAD_BODY: usize = 7_500_000;
-static SYNC: Mutex<(bool, usize, usize)> = Mutex::new((false, 0, 0)); // running, done, total
+static SYNC: Mutex<BTreeMap<String, (bool, usize, usize)>> = Mutex::new(BTreeMap::new()); // by slot: running, done, total
 const MAX_SOCKETS: usize = 8;
 static SOCKETS: AtomicUsize = AtomicUsize::new(0);
 /// Origins of the app's own webview (macOS/Linux, Windows, dev server); no other web page may call the API.
@@ -74,18 +74,35 @@ fn guard(api: &Api, headers: &HeaderMap) -> Result<(), Reply> {
     check_request(headers, &api.token, api.port).map_err(|s| fail(s, if s == StatusCode::UNAUTHORIZED { "Thiếu hoặc sai token." } else { "Yêu cầu không được phép." }))
 }
 
+/// The slot of the requested account. Thread ids are only meaningful inside one account, so every route resolves it first.
+fn account_slot(query: &HashMap<String, String>) -> Result<String, Reply> {
+    crate::messenger::resolve_personal(query.get("account").map(String::as_str))
+        .ok_or_else(|| fail(StatusCode::NOT_FOUND, "Không tìm thấy tài khoản Messenger cá nhân này."))
+}
+
+fn known_thread(slot: &str, id: &str) -> bool {
+    crate::messenger::personal_snapshot(slot)["threads"].as_array().is_some_and(|l| l.iter().any(|t| t["id"] == id))
+}
+
+async fn accounts(State(api): State<Api>, headers: HeaderMap) -> Result<Json<Value>, Reply> {
+    guard(&api, &headers)?;
+    let list: Vec<Value> = crate::messenger::personal_accounts().into_iter().map(|mut a| { if let Some(o) = a.as_object_mut() { o.remove("avatar"); } a }).collect();
+    Ok(Json(json!({ "accounts": list })))
+}
+
 async fn threads(State(api): State<Api>, headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Result<Json<Value>, Reply> {
     guard(&api, &headers)?;
-    let snap = crate::messenger::personal_snapshot();
+    let slot = account_slot(&query)?;
+    let snap = crate::messenger::personal_snapshot(&slot);
     let list = snap["threads"].as_array().cloned().unwrap_or_default();
     if list.is_empty() { return Err(fail(StatusCode::SERVICE_UNAVAILABLE, "Chưa có dữ liệu: hãy mở Messenger cá nhân và đăng nhập.")); }
     let avatars = query.get("avatars").is_some_and(|v| v == "1");
     let threads: Vec<Value> = list.iter().map(|t| {
-        let mut item = json!({ "id": t["id"], "name": t["name"], "profile": t["profile"], "preview": t["preview"], "ageSeconds": t["ageSeconds"], "hasTime": t["hasTime"], "unread": t["unread"], "replied": t["replied"], "firstRequest": t["firstRequest"] == true, "selfUpdate": t["selfUpdate"], "hasAvatar": t["avatar"] != "" });
+        let mut item = json!({ "id": t["id"], "name": t["name"], "profile": t["profile"], "preview": t["preview"], "ageSeconds": t["ageSeconds"], "hasTime": t["hasTime"], "unread": t["unread"], "replied": t["replied"], "firstRequest": t["firstRequest"] == true, "group": t["group"] == true, "members": t["members"], "selfUpdate": t["selfUpdate"], "hasAvatar": t["avatar"] != "" });
         if avatars { item["avatar"] = t["avatar"].clone(); }
         item
     }).collect();
-    let mut account = json!({ "id": snap["accountId"], "name": snap["name"], "hasAvatar": snap["avatar"] != "" });
+    let mut account = json!({ "id": snap["accountId"], "name": snap["name"], "slot": slot, "hasAvatar": snap["avatar"] != "" });
     if avatars { account["avatar"] = snap["avatar"].clone(); }
     Ok(Json(json!({ "account": account, "threads": threads })))
 }
@@ -98,23 +115,26 @@ fn selected_messages<'a>(chat: &'a Value, id: &str) -> &'a [Value] {
 async fn messages(State(api): State<Api>, headers: HeaderMap, Path(id): Path<String>, Query(query): Query<HashMap<String, String>>) -> Result<Json<Value>, Reply> {
     guard(&api, &headers)?;
     if !crate::messenger::valid_thread_id(&id) { return Err(fail(StatusCode::BAD_REQUEST, "Mã hội thoại không hợp lệ.")); }
-    let snap = crate::messenger::personal_snapshot();
+    let slot = account_slot(&query)?;
+    let snap = crate::messenger::personal_snapshot(&slot);
     let row = snap["threads"].as_array().and_then(|l| l.iter().find(|t| t["id"] == id.as_str()));
     let Some(row) = row else { return Err(fail(StatusCode::NOT_FOUND, "Không có hội thoại này trong danh sách.")) };
     let selected = json!({ "id": id, "name": row["name"], "preview": row["preview"] });
+    let snap_account = snap["accountId"].clone();
     let current = &snap["chat"];
     let pending = current["id"] != id.as_str();
     if pending && !query.get("passive").is_some_and(|v| v == "1") {
-        let (app, lock, thread) = (api.app.clone(), api.open_lock.clone(), id.clone());
-        tokio::spawn(async move { let _turn = lock.lock().await; let _ = crate::messenger::open_personal_thread(&app, &thread); });
+        let (lock, thread, slot) = (api.open_lock.clone(), id.clone(), slot.clone());
+        tokio::spawn(async move { let _turn = lock.lock().await; let _ = crate::messenger::open_personal_thread(&slot, &thread); });
     }
     let app = api.app.clone();
     let thread = id.clone();
+    let legacy = crate::messenger::legacy_slot(&slot);
     let messages = tokio::task::spawn_blocking(move || {
         let user = snap["accountId"].as_str().unwrap_or_default();
-        crate::messenger::personal_history(&app, user, &thread, selected_messages(&snap["chat"], &thread))
+        crate::messenger::personal_history(&app, user, &thread, selected_messages(&snap["chat"], &thread), legacy)
     }).await.map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Không đọc được lịch sử hội thoại."))?;
-    Ok(Json(json!({ "thread": selected, "messages": messages, "pending": pending })))
+    Ok(Json(json!({ "thread": selected, "account": { "id": snap_account, "slot": slot }, "messages": messages, "pending": pending })))
 }
 
 /// WebSocket feed for every channel: `threads` snapshots and `message` events (see events.rs), plus `messages` for the open personal Messenger chat.
@@ -145,56 +165,45 @@ async fn feed(mut socket: WebSocket) {
     }
 }
 
-/// Visits every listed conversation once so its messages land in the local history. Opening a chat marks it read on Facebook.
-async fn sync_start(State(api): State<Api>, headers: HeaderMap) -> Result<(StatusCode, Json<Value>), Reply> {
+/// Visits every listed conversation of one account once so its messages land in the local history. Opening a chat marks it read on Facebook.
+async fn sync_start(State(api): State<Api>, headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Result<(StatusCode, Json<Value>), Reply> {
     guard(&api, &headers)?;
-    let ids: Vec<String> = crate::messenger::personal_snapshot()["threads"].as_array().map(|l| l.iter().filter_map(|t| t["id"].as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    let slot = account_slot(&query)?;
+    let ids: Vec<String> = crate::messenger::personal_snapshot(&slot)["threads"].as_array().map(|l| l.iter().filter_map(|t| t["id"].as_str().map(str::to_owned)).collect()).unwrap_or_default();
     if ids.is_empty() { return Err(fail(StatusCode::SERVICE_UNAVAILABLE, "Chưa có dữ liệu: hãy mở Messenger cá nhân và đăng nhập.")); }
     {
         let mut state = SYNC.lock().map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Không đọc được trạng thái đồng bộ."))?;
-        if state.0 { return Err(fail(StatusCode::CONFLICT, "Đang đồng bộ.")); }
-        *state = (true, 0, ids.len());
+        if state.get(&slot).is_some_and(|s| s.0) { return Err(fail(StatusCode::CONFLICT, "Đang đồng bộ.")); }
+        state.insert(slot.clone(), (true, 0, ids.len()));
     }
     let worker = api.clone();
+    let task_slot = slot.clone();
     tauri::async_runtime::spawn(async move {
+        let slot = task_slot;
         for id in ids {
             {
                 let _turn = worker.open_lock.lock().await;
-                if crate::messenger::open_personal_thread(&worker.app, &id).is_ok() {
+                if crate::messenger::open_personal_thread(&slot, &id).is_ok() {
                     let started = tokio::time::Instant::now();
                     while started.elapsed() < Duration::from_secs(6) {
-                        if crate::messenger::personal_snapshot()["chat"]["id"] == id.as_str() { break; }
+                        if crate::messenger::personal_snapshot(&slot)["chat"]["id"] == id.as_str() { break; }
                         tokio::time::sleep(Duration::from_millis(150)).await;
                     }
                     tokio::time::sleep(Duration::from_millis(900)).await; // let the page report the messages it rendered
                 }
             }
-            if let Ok(mut state) = SYNC.lock() { state.1 += 1; }
+            if let Ok(mut state) = SYNC.lock() { if let Some(entry) = state.get_mut(&slot) { entry.1 += 1; } }
         }
-        if let Ok(mut state) = SYNC.lock() { state.0 = false; }
+        if let Ok(mut state) = SYNC.lock() { if let Some(entry) = state.get_mut(&slot) { entry.0 = false; } }
     });
-    Ok((StatusCode::ACCEPTED, Json(json!({ "accepted": true, "total": SYNC.lock().map(|s| s.2).unwrap_or(0) }))))
+    Ok((StatusCode::ACCEPTED, Json(json!({ "accepted": true, "total": SYNC.lock().ok().and_then(|s| s.get(&slot).map(|e| e.2)).unwrap_or(0) }))))
 }
 
-async fn sync_status(State(api): State<Api>, headers: HeaderMap) -> Result<Json<Value>, Reply> {
+async fn sync_status(State(api): State<Api>, headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Result<Json<Value>, Reply> {
     guard(&api, &headers)?;
-    let (running, done, total) = SYNC.lock().map(|s| *s).unwrap_or((false, 0, 0));
+    let slot = account_slot(&query)?;
+    let (running, done, total) = SYNC.lock().ok().and_then(|s| s.get(&slot).copied()).unwrap_or((false, 0, 0));
     Ok(Json(json!({ "running": running, "done": done, "total": total })))
-}
-
-#[derive(Deserialize)]
-struct CallBody { kind: String }
-
-/// Opens the Messenger window and presses the call button of the conversation. The call itself runs in that window.
-async fn call(State(api): State<Api>, headers: HeaderMap, Path(id): Path<String>, Json(body): Json<CallBody>) -> Result<(StatusCode, Json<Value>), Reply> {
-    guard(&api, &headers)?;
-    if !crate::messenger::valid_thread_id(&id) { return Err(fail(StatusCode::BAD_REQUEST, "Mã hội thoại không hợp lệ.")); }
-    let video = match body.kind.as_str() { "video" => true, "voice" => false, _ => return Err(fail(StatusCode::BAD_REQUEST, "Loại cuộc gọi phải là voice hoặc video.")) };
-    let known = crate::messenger::personal_snapshot()["threads"].as_array().is_some_and(|l| l.iter().any(|t| t["id"] == id.as_str()));
-    if !known { return Err(fail(StatusCode::NOT_FOUND, "Không có hội thoại này trong danh sách.")); }
-    let _turn = api.open_lock.lock().await;
-    crate::messenger::call_personal(&api.app, &id, video).map_err(|e| fail(StatusCode::BAD_REQUEST, &e))?;
-    Ok((StatusCode::ACCEPTED, Json(json!({ "accepted": true }))))
 }
 
 #[derive(Deserialize)]
@@ -211,12 +220,12 @@ fn clean_file_name(name: &str) -> Option<String> {
     Some(base.to_owned())
 }
 
-async fn upload(State(api): State<Api>, headers: HeaderMap, Path(id): Path<String>, Json(body): Json<FileBody>) -> Result<(StatusCode, Json<Value>), Reply> {
+async fn upload(State(api): State<Api>, headers: HeaderMap, Path(id): Path<String>, Query(query): Query<HashMap<String, String>>, Json(body): Json<FileBody>) -> Result<(StatusCode, Json<Value>), Reply> {
     use base64::Engine;
     guard(&api, &headers)?;
     if !crate::messenger::valid_thread_id(&id) { return Err(fail(StatusCode::BAD_REQUEST, "Mã hội thoại không hợp lệ.")); }
-    let known = crate::messenger::personal_snapshot()["threads"].as_array().is_some_and(|l| l.iter().any(|t| t["id"] == id.as_str()));
-    if !known { return Err(fail(StatusCode::NOT_FOUND, "Không có hội thoại này trong danh sách.")); }
+    let slot = account_slot(&query)?;
+    if !known_thread(&slot, &id) { return Err(fail(StatusCode::NOT_FOUND, "Không có hội thoại này trong danh sách.")); }
     let name = clean_file_name(&body.name).ok_or_else(|| fail(StatusCode::BAD_REQUEST, "Tên tệp không hợp lệ."))?;
     let mime = file_mime(&name).ok_or_else(|| fail(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Chỉ gửi được tệp png, jpg, gif, pdf, txt, m4a, mp4."))?;
     let bytes = base64::engine::general_purpose::STANDARD.decode(body.data.as_bytes()).map_err(|_| fail(StatusCode::BAD_REQUEST, "Dữ liệu tệp không hợp lệ."))?;
@@ -226,20 +235,20 @@ async fn upload(State(api): State<Api>, headers: HeaderMap, Path(id): Path<Strin
     if matches!(mime,"audio/mp4"|"video/mp4") && (bytes.len() < 12 || &bytes[4..8] != b"ftyp") { return Err(fail(StatusCode::BAD_REQUEST, "Tệp MP4 không hợp lệ.")); }
     if bytes.is_empty() || bytes.len() > MAX_FILE_BYTES { return Err(fail(StatusCode::PAYLOAD_TOO_LARGE, "Tệp rỗng hoặc lớn hơn 5 MB.")); }
     let _turn = api.open_lock.lock().await;
-    crate::messenger::send_file_personal(&api.app, &id, &name, mime, &body.data).map_err(|e| fail(StatusCode::BAD_REQUEST, &e))?;
+    crate::messenger::send_file_personal(&slot, &id, &name, mime, &body.data).map_err(|e| fail(StatusCode::BAD_REQUEST, &e))?;
     Ok((StatusCode::ACCEPTED, Json(json!({ "accepted": true }))))
 }
 
 #[derive(Deserialize)]
 struct SendBody { text: String, #[serde(default)] typing: bool }
 
-async fn send(State(api): State<Api>, headers: HeaderMap, Path(id): Path<String>, Json(body): Json<SendBody>) -> Result<(StatusCode, Json<Value>), Reply> {
+async fn send(State(api): State<Api>, headers: HeaderMap, Path(id): Path<String>, Query(query): Query<HashMap<String, String>>, Json(body): Json<SendBody>) -> Result<(StatusCode, Json<Value>), Reply> {
     guard(&api, &headers)?;
     if !crate::messenger::valid_thread_id(&id) { return Err(fail(StatusCode::BAD_REQUEST, "Mã hội thoại không hợp lệ.")); }
-    let known = crate::messenger::personal_snapshot()["threads"].as_array().is_some_and(|l| l.iter().any(|t| t["id"] == id.as_str()));
-    if !known { return Err(fail(StatusCode::NOT_FOUND, "Không có hội thoại này trong danh sách.")); }
+    let slot = account_slot(&query)?;
+    if !known_thread(&slot, &id) { return Err(fail(StatusCode::NOT_FOUND, "Không có hội thoại này trong danh sách.")); }
     let _turn = api.open_lock.lock().await;
-    crate::messenger::send_personal(&api.app, &id, &body.text, body.typing).await.map_err(|e| fail(StatusCode::BAD_REQUEST, &e))?;
+    crate::messenger::send_personal(&slot, &id, &body.text, body.typing).await.map_err(|e| fail(StatusCode::BAD_REQUEST, &e))?;
     Ok((StatusCode::ACCEPTED, Json(json!({ "accepted": true }))))
 }
 
@@ -261,11 +270,11 @@ pub async fn messenger_api_start(app: AppHandle) -> Result<Value, String> {
     let token: String = random.iter().map(|b| format!("{b:02x}")).collect();
     let api = Api { app, token: Arc::new(token.clone()), port, open_lock: Arc::new(tokio::sync::Mutex::new(())) };
     let router = Router::new()
+        .route("/v1/messenger/personal/accounts", get(accounts))
         .route("/v1/messenger/personal/threads", get(threads))
         .route("/v1/messenger/personal/threads/{id}/messages", get(messages).post(send))
         .route("/v1/messenger/personal/threads/{id}/files", axum::routing::post(upload).layer(DefaultBodyLimit::max(MAX_UPLOAD_BODY)))
         .route("/v1/messenger/personal/sync", get(sync_status).post(sync_start))
-        .route("/v1/messenger/personal/threads/{id}/call", axum::routing::post(call))
         .route("/v1/messenger/personal/events", get(events))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(axum::middleware::from_fn_with_state(api.clone(), cors))

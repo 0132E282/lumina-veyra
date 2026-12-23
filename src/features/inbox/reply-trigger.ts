@@ -13,5 +13,5 @@ export function hasNewIncoming(previous: ReplyMessage | undefined, messages: Rep
   if (!previous || !last || previous.id === last.id) return false;
   const age = now - toMs(last.timestamp);
   if (age < -5000 || age > 90000) return false;
-  return messages.slice(-12, -1).some(m => m.id === previous.id && m.self === previous.self && m.text === previous.text);
+  return messages.slice(-12, -1).some(replyMessage => replyMessage.id === previous.id && replyMessage.self === previous.self && replyMessage.text === previous.text);
 }

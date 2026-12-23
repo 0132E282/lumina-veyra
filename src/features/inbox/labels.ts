@@ -41,8 +41,8 @@ const retiredFamily = new Map([
 
 export function moveLabel(source: string, target: string) {
   const labels = [...state.labels];
-  const from = labels.findIndex(l => l.id === source);
-  const to = labels.findIndex(l => l.id === target);
+  const from = labels.findIndex(label => label.id === source);
+  const to = labels.findIndex(label => label.id === target);
   if (from < 0 || to < 0 || from === to) return;
   const [item] = labels.splice(from, 1);
   labels.splice(to, 0, item!);
@@ -71,20 +71,20 @@ function restoreLabels(saved: InboxLabel[]) {
 function load(): State {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    const saved: InboxLabel[] = Array.isArray(raw?.labels) ? raw.labels.filter((l: InboxLabel) => typeof l?.id === 'string' && typeof l?.name === 'string' && typeof l?.color === 'string') : [];
+    const saved: InboxLabel[] = Array.isArray(raw?.labels) ? raw.labels.filter((label: InboxLabel) => typeof label?.id === 'string' && typeof label?.name === 'string' && typeof label?.color === 'string') : [];
     // Only older stores need missing presets restored. New lists may be intentionally empty.
     let labels = raw?.version === 2 ? saved : restoreLabels(saved);
     if (raw?.ordered && raw.version !== 2) {
-      const rank = new Map(saved.map((l, i) => [l.id, i]));
-      labels.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+      const rank = new Map(saved.map((label, index) => [label.id, index]));
+      labels.sort((left, right) => (rank.get(left.id) ?? Infinity) - (rank.get(right.id) ?? Infinity));
     }
-    const retired = new Set(labels.filter(l => retiredFamily.get(l.id.replace(/^(default:)+/, '')) === l.name).map(l => l.id));
+    const retired = new Set(labels.filter(label => retiredFamily.get(label.id.replace(/^(default:)+/, '')) === label.name).map(label => label.id));
     labels = labels.filter(label => !retired.has(label.id));
     const family = labels.find(label => label.name === 'Gia đình');
     for (const label of labels) {
       if (!Array.isArray(label.pinnedIn)) delete label.pinnedIn;
     }
-    const ids = new Set(labels.map((l: InboxLabel) => l.id));
+    const ids = new Set(labels.map((label: InboxLabel) => label.id));
     const assigned: Record<string, string[]> = {};
     if (raw?.assigned && typeof raw.assigned === 'object') {
       for (const [thread, list] of Object.entries(raw.assigned)) {
@@ -112,7 +112,7 @@ export const useLabels = () => useSyncExternalStore((fn) => { listeners.add(fn);
 const clean = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 30);
 export function createLabel(name: string, color: string): string | null {
   const text = clean(name);
-  if (!text || state.labels.length >= MAX_LABELS || state.labels.some((l) => nameKey(l.name) === nameKey(text))) return null;
+  if (!text || state.labels.length >= MAX_LABELS || state.labels.some((label) => nameKey(label.name) === nameKey(text))) return null;
   const id = crypto.randomUUID();
   const nameLabel = fixedLabels.find(label => nameKey(label.name) === nameKey(text))?.name ?? text;
   const added = { id, name: nameLabel, color: isLabelColor(color) ? color.toLowerCase() : LABEL_COLORS[0]! };
@@ -121,13 +121,13 @@ export function createLabel(name: string, color: string): string | null {
 }
 export function updateLabel(id: string, patch: Partial<Pick<InboxLabel, 'name' | 'color'>>) {
   const name = patch.name === undefined ? undefined : clean(patch.name);
-  if (name !== undefined && (!name || state.labels.some(l => l.id === id ? isFixedLabel(l) : nameKey(l.name) === nameKey(name)))) return;
-  commit({ ...state, labels: state.labels.map((l) => l.id === id ? { ...l, ...(name ? { name } : {}), ...(patch.color && isLabelColor(patch.color) ? { color: patch.color.toLowerCase() } : {}) } : l) });
+  if (name !== undefined && (!name || state.labels.some(label => label.id === id ? isFixedLabel(label) : nameKey(label.name) === nameKey(name)))) return;
+  commit({ ...state, labels: state.labels.map((label) => label.id === id ? { ...label, ...(name ? { name } : {}), ...(patch.color && isLabelColor(patch.color) ? { color: patch.color.toLowerCase() } : {}) } : label) });
 }
 export function deleteLabel(id: string) {
   const assigned: Record<string, string[]> = {};
   for (const [thread, list] of Object.entries(state.assigned)) { const kept = list.filter((item) => item !== id); if (kept.length) assigned[thread] = kept; }
-  commit({ ...state, labels: state.labels.filter((l) => l.id !== id), assigned });
+  commit({ ...state, labels: state.labels.filter((label) => label.id !== id), assigned });
 }
 export function toggleLabel(thread: string, labelId: string) {
   const list = state.assigned[thread] ?? [];
@@ -146,7 +146,17 @@ export function setLabelOnMany(threads: string[], labelId: string, on: boolean) 
   }
   commit({ ...state, assigned });
 }
-export const labelsOf = (current: State, thread: string) => (current.assigned[thread] ?? []).map((id) => current.labels.find((l) => l.id === id)).filter((l): l is InboxLabel => !!l);
+// One id -> label Map per labels array; every commit makes a new array, so the cache never goes stale.
+const labelIndexes = new WeakMap<InboxLabel[], Map<string, InboxLabel>>();
+function labelById(labels: InboxLabel[]) {
+  let index = labelIndexes.get(labels);
+  if (!index) { index = new Map(labels.map((label) => [label.id, label])); labelIndexes.set(labels, index); }
+  return index;
+}
+export const labelsOf = (current: State, thread: string) => {
+  const index = labelById(current.labels);
+  return (current.assigned[thread] ?? []).map((id) => index.get(id)).filter((label): label is InboxLabel => !!label);
+};
 
 // Sidebar shortcuts belong to the current Lumina view, independently of label assignments.
 export function toggleLabelPin(id: string, scope: string) {

@@ -11,6 +11,8 @@ import { Icon } from '@/components/Icon';
 import { cancelChat, isModelReady, modelOption, pollChat, refreshProviders, startChat, useAi } from '@/features/ai/aiCli';
 import { hasNewIncoming, incomingText, type ReplyMessage } from '@/features/inbox/reply-trigger';
 import { Select } from "@/components/Select";
+import { ui } from "@/components/ui";
+import { toolButton } from '@/features/inbox/VoiceRecorder';
 
 type Options = Pronouns & { inherited?: boolean; model: string | null; auto: boolean; paused?: boolean; prompt: string };
 export type ReplySettings = {
@@ -33,20 +35,25 @@ function read(key: string): Options {
     return {
       inherited: value === null || (typeof value === 'object' && !value.paused &&
         (value.inherited === true || (!('model' in value) && value.auto === undefined))),
-      recipient: titles.find(t => t === value?.recipient),
-      selfName: selves.find(t => t === value?.selfName),
+      recipient: titles.find(text => text === value?.recipient),
+      selfName: selves.find(text => text === value?.selfName),
       model,
       auto: !!model && value?.auto === true && !value.paused,
       paused: value?.paused === true,
       // Merge the previous two fields without losing existing instructions.
-      prompt: [value?.address, value?.prompt].filter(v => typeof v === 'string' && v).join('\n').slice(0, promptLimit),
+      prompt: [value?.address, value?.prompt].filter(value => typeof value === 'string' && value).join('\n').slice(0, promptLimit),
     };
   } catch { return defaults; }
 }
 
+const field = "grid grid-cols-[minmax(0,1fr)] gap-2 border-0 px-1 pt-3.5 pb-1.5 text-sm font-medium focus-within:outline-none! [&_select]:text-[15px]! [&_select]:font-normal!";
+const fieldTitle = "text-sm font-semibold";
+const note = "mx-0 mt-1.5 mb-2.5 text-sm leading-normal text-(--muted) [overflow-wrap:anywhere]";
+const expand = "grid grid-rows-[1fr] [&>div]:min-h-0 [&>div]:overflow-hidden [&[inert]]:invisible [&[inert]]:grid-rows-[0fr] [&[inert]]:opacity-0 motion-safe:transition-[grid-template-rows,opacity,visibility] motion-safe:duration-[220ms,160ms,220ms] motion-safe:ease-out";
+
 function ReplyIcon({ enabled }: { enabled: boolean }) {
   if (!enabled) return <Icon name="ai" size={19} />;
-  return <svg width="19" height="19" viewBox="0 0 24 24" className="reply-sparkles" aria-hidden="true">
+  return <svg width="19" height="19" viewBox="0 0 24 24" className="text-[#7541eb] drop-shadow-[0_0_3px_rgb(135_88_255/32%)] dark:text-[#bb9aff] motion-safe:[&_path]:origin-center motion-safe:[&_path]:animate-[reply-twinkle_1.25s_ease-in-out_3] motion-safe:[&_path]:[transform-box:fill-box] motion-safe:[&_path:nth-child(2)]:[animation-delay:.22s] motion-safe:[&_path:nth-child(3)]:[animation-delay:.44s] motion-safe:group-hover:[&_path]:animate-[reply-twinkle_.9s_ease-in-out_infinite] motion-safe:group-focus-visible:[&_path]:animate-[reply-twinkle_.9s_ease-in-out_infinite]" aria-hidden="true">
     <path fill="currentColor" d="M10 2Q11 11 20 12Q11 13 10 22Q9 13 0 12Q9 11 10 2Z" />
     <path fill="#16bade" d="M19 0Q20 4 24 5Q20 6 19 10Q18 6 14 5Q18 4 19 0Z" />
     <path fill="#f35ca7" d="M19 15Q20 18 23 19Q20 20 19 23Q18 20 15 19Q18 18 19 15Z" />
@@ -261,26 +268,26 @@ export function ConversationSettings({ scope, reply, target, labelKey, account, 
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   }
   return <>
-    {quick && status && createPortal(<span className="reply-status" role="status" data-error={!!error} title={error || status}>{status}</span>, quick)}
-    {quick && createPortal(<button type="button" className="conversation-chat-input-tool quick-ai" data-enabled={enabled}
+    {quick && status && createPortal(<span className="order-3 text-[13px] whitespace-nowrap text-(--muted) data-[error=true]:text-[#e05151]" role="status" data-error={!!error} title={error || status}>{status}</span>, quick)}
+    {quick && createPortal(<button type="button" className={toolButton + ' group order-3 text-[22px]! text-[#1d2939]! data-[enabled=true]:bg-(--blue-soft)! data-[enabled=true]:text-(--blue)! data-[enabled=true]:hover:bg-[#eff6ff]! data-[enabled=true]:hover:text-[#0068ff]!'} data-enabled={enabled}
       title={enabled ? 'AI đang bật · Cài đặt trả lời' : 'Trả lời bằng AI'} aria-label="Trả lời bằng AI" aria-description={enabled ? "Đang bật" : "Đang tắt"} aria-haspopup="dialog"
       onClick={openSettings}><ReplyIcon enabled={enabled} /></button>, quick)}
     {target && createPortal(<>
       <button type="button" onClick={backup} disabled={!reply.messages.length} title="Tải nội dung tin đã tải dưới dạng JSON, không gồm tệp đính kèm">
         <Icon name="file" size={18} />Sao lưu tin đã tải
       </button>
-      <button type="button" className="reply-settings-trigger" aria-haspopup="dialog" onClick={openSettings}>
+      <button type="button" className="group [&>span]:ml-auto [&>span]:rounded-md [&>span]:px-1.5 [&>span]:py-[3px] [&>span]:text-xs [&>span]:text-(--muted) [&>span[data-enabled=true]]:bg-(--blue-soft) [&>span[data-enabled=true]]:text-(--blue)" aria-haspopup="dialog" onClick={openSettings}>
         <ReplyIcon enabled={enabled} />Trả lời bằng AI
         <span data-enabled={enabled}>{busy ? 'Đang soạn…' : replying ? 'Đọc và viết' : enabled ? 'Chỉ đọc' : 'Tắt'}</span>
         <Icon name="chevron" size={16} />
       </button>
     </>, target)}
-    {createPortal(<dialog ref={dialog} className="key-dialog chat-ai-settings thread-reply-dialog" aria-label="Cài đặt trả lời bằng AI">
-      <header><h2>Trả lời bằng AI</h2><button type="button" aria-label="Đóng" onClick={() => dialog.current?.close()}><Icon name="close" /></button></header>
-      <label className="reply-field"><span>Chế độ trả lời</span>
+    {createPortal(<dialog ref={dialog} className={ui.dialog + " box-border max-h-[min(90dvh,860px)] w-[min(680px,94vw)]! overflow-x-hidden overflow-y-auto bg-(--surface)! px-4! pt-[18px]! pb-5! text-base text-(--ink) motion-safe:open:animate-[reply-open_180ms_ease-out] min-[521px]:px-[26px]! min-[521px]:pt-[22px]! min-[521px]:pb-6!"} aria-label="Cài đặt trả lời bằng AI">
+      <header className="mb-3 flex items-center justify-between"><h2 className="m-0! text-[19px]!">Trả lời bằng AI</h2><button className="grid min-h-10 w-[34px] cursor-pointer place-items-center border-0 bg-transparent text-[15px]! text-(--muted)!" type="button" aria-label="Đóng" onClick={() => dialog.current?.close()}><Icon name="close" /></button></header>
+      <label className={field}><span className={fieldTitle}>Chế độ trả lời</span>
       <Select aria-label="Chế độ AI cho hội thoại này" value={editing.inherited ? 'inherit' : !editEnabled ? 'off' : editing.auto ? 'write' : 'read'}
-          onChange={e => {
-            const mode = e.target.value;
+          onChange={event => {
+            const mode = event.target.value;
             if (mode === 'inherit') {
               setEditing({ ...editing, inherited:true, model:null, paused:false, auto:false });
               return;
@@ -295,40 +302,40 @@ export function ConversationSettings({ scope, reply, target, labelKey, account, 
             {!write && editing.auto && !editing.inherited ? 'Đọc và viết (đang bị giới hạn)' : 'Đọc và viết'}
           </option>
         </Select></label>
-      {editEnabled && (ai.checking ? <p>Đang kiểm tra kết nối AI…</p> : !ready && <p>Kết nối Claude hoặc ChatGPT trong Cài đặt → Kết nối → AI Agents.</p>)}
-      <div className="reply-expand" inert={!editEnabled}>
+      {editEnabled && (ai.checking ? <p className={note}>Đang kiểm tra kết nối AI…</p> : !ready && <p className={note}>Kết nối Claude hoặc ChatGPT trong Cài đặt → Kết nối → AI Agents.</p>)}
+      <div className={expand} inert={!editEnabled}>
         <div>
-          {options.paused && <p>AI đã tạm dừng vì thiếu thông tin. Kiểm tra tin nhắn trước khi chọn Đọc và viết.</p>}
-          <div className="reply-expand" inert={!editWrite}>
+          {options.paused && <p className={note}>AI đã tạm dừng vì thiếu thông tin. Kiểm tra tin nhắn trước khi chọn Đọc và viết.</p>}
+          <div className={expand} inert={!editWrite}>
             <div>
-              <div className="reply-names">
-                <label className="reply-field">Danh xưng người nhận
-                  <Select value={editing.recipient ?? ''} onChange={e=>setEditing({...editing,recipient:titles.find(t=>t===e.target.value)})}>
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-0 min-[521px]:grid-cols-2 min-[521px]:gap-4">
+                <label className={field}>Danh xưng người nhận
+                  <Select value={editing.recipient ?? ''} onChange={event=>setEditing({...editing,recipient:titles.find(text=>text===event.target.value)})}>
                     <option value="">Tự động</option>
-                    {titles.map(t=><option key={t}>{t}</option>)}
+                    {titles.map(text=><option key={text}>{text}</option>)}
                   </Select>
                 </label>
-                <label className="reply-field">AI tự xưng
-                  <Select value={editing.selfName ?? ''} onChange={e=>setEditing({...editing,selfName:selves.find(t=>t===e.target.value)})}>
+                <label className={field}>AI tự xưng
+                  <Select value={editing.selfName ?? ''} onChange={event=>setEditing({...editing,selfName:selves.find(text=>text===event.target.value)})}>
                     <option value="">Tự động</option>
-                    {selves.map(t=><option key={t}>{t}</option>)}
+                    {selves.map(text=><option key={text}>{text}</option>)}
                   </Select>
                 </label>
               </div>
-              <label className="reply-field">
-                <span>{customer ? 'Câu hỏi và trả lời mẫu' : 'Hướng dẫn riêng'}</span>
-                <textarea aria-label="Hướng dẫn trả lời" rows={4} maxLength={promptLimit} value={editing.prompt}
+              <label className={field}>
+                <span className={fieldTitle}>{customer ? 'Câu hỏi và trả lời mẫu' : 'Hướng dẫn riêng'}</span>
+                <textarea className="m-0 box-border max-h-[40dvh] min-h-[calc(8*1.5em+24px)] w-full resize-y rounded-[10px] border border-(--line) bg-(--surface) px-3.5 py-3 text-[15px]! leading-normal! font-normal! text-(--ink) placeholder:text-(--muted) focus:outline-2 focus:-outline-offset-2 focus:outline-(--blue)" aria-label="Hướng dẫn trả lời" rows={4} maxLength={promptLimit} value={editing.prompt}
                   placeholder={customer ? "Ví dụ: Có ai ở đó? => {xưng} đây, {khách} cần gì?" : "Nhập hướng dẫn cho AI (tùy chọn)"}
-                  onChange={e => setEditing({ ...editing, prompt: e.target.value })} />
+                  onChange={event => setEditing({ ...editing, prompt: event.target.value })} />
               </label>
             </div>
           </div>
         </div>
       </div>
-      <div className="key-dialog-actions"><button type="button" className="chat-secondary-button" onClick={()=>dialog.current?.close()}>Hủy</button>
-        <button type="button" className="button button-primary" onClick={()=>{ if(save(editing)) dialog.current?.close(); }}>Lưu</button>
+      <div className={ui.dialogActions + " mt-6 gap-3! pt-1 [&_button]:min-h-[42px]! [&_button]:px-5! [&_button]:text-[15px]!"}><button type="button" className={ui.btnSecondary} onClick={()=>dialog.current?.close()}>Hủy</button>
+        <button type="button" className={ui.btnPrimary} onClick={()=>{ if(save(editing)) dialog.current?.close(); }}>Lưu</button>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && <p className={note + " text-[#dc4949] dark:text-[#ff9595]"} role="alert">{error}</p>}
     </dialog>, document.body)}
   </>;
 }

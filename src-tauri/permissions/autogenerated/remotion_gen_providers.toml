@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remotion-gen-providers"
+description = "Enables the remotion_gen_providers command without any pre-configured scope."
+commands.allow = ["remotion_gen_providers"]
+
+[[permission]]
+identifier = "deny-remotion-gen-providers"
+description = "Denies the remotion_gen_providers command without any pre-configured scope."
+commands.deny = ["remotion_gen_providers"]

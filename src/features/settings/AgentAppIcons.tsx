@@ -21,5 +21,5 @@ const PATHS = {
 export type AgentIconName = keyof typeof PATHS;
 
 export function AgentGlyph({ name, size = 16 }: { name: AgentIconName; size?: number }) {
-  return <svg className="agent-glyph" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>;
+  return <svg className="flex-none" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>;
 }

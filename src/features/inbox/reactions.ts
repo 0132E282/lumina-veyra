@@ -8,7 +8,7 @@ type ReactionEvent = { type: string; requestId?: string; actor?: string; emoji?:
 const waiting = new Map<string, (ok: boolean) => void>();
 const reactions = new Map<string, Map<string, string>>();
 const listeners = new Map<string, Set<() => void>>();
-export const reactionKey = (t: ReactionTarget) => JSON.stringify([t.channel, t.account, t.group, t.threadId, t.messageId]);
+export const reactionKey = (reactionTarget: ReactionTarget) => JSON.stringify([reactionTarget.channel, reactionTarget.account, reactionTarget.group, reactionTarget.threadId, reactionTarget.messageId]);
 export const readReactions = (key: string) => reactions.get(key);
 export function subscribeReactions(key: string, fn: () => void) {
   const set = listeners.get(key) ?? new Set();
@@ -18,7 +18,7 @@ export function subscribeReactions(key: string, fn: () => void) {
 }
 
 function update(target: ReactionTarget, actor: string, emoji: string) {
-  if (emoji && !emojis.some(e => e === emoji)) return;
+  if (emoji && !emojis.some(text => text === emoji)) return;
   const key = reactionKey(target);
   const next = new Map(reactions.get(key));
   if (emoji) next.set(actor, emoji);

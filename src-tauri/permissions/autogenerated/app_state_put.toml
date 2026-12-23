@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-app-state-put"
+description = "Enables the app_state_put command without any pre-configured scope."
+commands.allow = ["app_state_put"]
+
+[[permission]]
+identifier = "deny-app-state-put"
+description = "Denies the app_state_put command without any pre-configured scope."
+commands.deny = ["app_state_put"]

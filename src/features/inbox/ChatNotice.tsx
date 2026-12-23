@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
-type Notice = { title?: string; body: string; sound?: boolean };
+type Notice = { title?: string; body: string; sound?: boolean; /** Biểu tượng nền tảng của tin (Zalo, Messenger…). */ icon?: string };
 
 // Only native notifications that passed the mute and duplicate checks can ring.
 function chime(audio: AudioContext) {
@@ -64,10 +64,11 @@ export function ChatNotice() {
     const timer = window.setTimeout(() => close(notice), 4000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  return notice ? <div className="chat-notices" role="status">
-    {notices.map((notice, i) => <div className="chat-notice" key={i}>
-    <div>{notice.title && <strong>{notice.title}</strong>}<span>{notice.body}</span></div>
-    <button type="button" aria-label="Đóng thông báo" onClick={() => close(notice)}>×</button>
+  return notice ? <div className="fixed top-4 right-4 z-[10000] grid justify-items-end gap-2" role="status">
+    {notices.map((notice, index) => <div className="flex max-w-[min(360px,90vw)] items-center gap-3.5 rounded-[14px] border border-[#e4e7ec] bg-white px-4 py-3 text-sm [overflow-wrap:anywhere] text-[#1d2939] shadow-[0_8px_26px_#10182824] dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)" key={index}>
+    {notice.icon && <img src={notice.icon} alt="" className="size-9 flex-none rounded-lg object-contain" />}
+    <div>{notice.title && <strong className="mb-1 block">{notice.title}</strong>}<span>{notice.body}</span></div>
+    <button className="border-0 bg-transparent text-xl! text-[#475467]!" type="button" aria-label="Đóng thông báo" onClick={() => close(notice)}>×</button>
     </div>)}
   </div> : null;
 }

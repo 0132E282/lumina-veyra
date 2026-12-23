@@ -3,6 +3,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { messageKey, type ChannelMessage, type ChannelThread } from '@/features/inbox/channel';
 import type { MailServers } from '@/features/mail/mailProviders';
 import { withSignature } from '@/features/mail/mail-signature';
+import type { JsonObject } from '@/shared/json';
 
 // Module-level store: survives component remounts. The password only travels to the native side once (connect);
 // it is never kept here and never returned.
@@ -35,7 +36,7 @@ let refreshing: Promise<void> | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let active = false;
 
-function set(patch: Partial<MailState>) { state = { ...state, ...patch }; listeners.forEach((l) => l()); }
+function set(patch: Partial<MailState>) { state = { ...state, ...patch }; listeners.forEach((line) => line()); }
 function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 export function useMail(): MailState {
   const snapshot = useSyncExternalStore(subscribe, () => state);
@@ -43,11 +44,11 @@ export function useMail(): MailState {
   return snapshot;
 }
 
-function message(e: unknown, fallback: string): string {
-  if (typeof e === 'string' && e) return e;
-  return e instanceof Error && e.message ? e.message : fallback;
+function message<Thrown>(failure: Thrown, fallback: string): string {
+  if (typeof failure === 'string' && failure) return failure;
+  return failure instanceof Error && failure.message ? failure.message : fallback;
 }
-const call = <T,>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
+const call = <T,>(command: string, args?: JsonObject) => invoke<T>(command, args);
 
 async function start() {
   started = true;
@@ -56,29 +57,29 @@ async function start() {
     const accounts = await call<Settings[]>('mail_accounts');
     set({ accounts, loaded: true });
     if (accounts.length) await refresh();
-  } catch (e) { set({ loaded: true, error: message(e, 'Không đọc được danh sách tài khoản mail.') }); }
+  } catch (error) { set({ loaded: true, error: message(error, 'Không đọc được danh sách tài khoản mail.') }); }
 }
 
 const avatarOf = new Map<string, string | null>(); // address -> data URL, null = none found
 function addressOf(accountId: string, threadId: string): string | undefined {
   const refs = meta.get(messageKey(accountId, threadId))?.messages ?? [];
-  for (let i = refs.length - 1; i >= 0; i--) {
-    const message = refs[i]!;
+  for (let index = refs.length - 1; index >= 0; index--) {
+    const message = refs[index]!;
     if (!message.self) return message.fromAddress.trim().toLowerCase();
   }
   return refs[refs.length - 1]?.fromAddress.trim().toLowerCase();
 }
 function profilePhotos() {
-  return new Map(state.accounts.map(a => [a.email.toLowerCase(), a.picture]));
+  return new Map(state.accounts.map(settings => [settings.email.toLowerCase(), settings.picture]));
 }
 
 function applyAvatars() {
   const profiles = profilePhotos();
-  set({ threads: state.threads.map(t => {
-    const address = addressOf(t.accountId, t.id);
+  set({ threads: state.threads.map(thread => {
+    const address = addressOf(thread.accountId, thread.id);
     const avatar = address && (profiles.get(address) || avatarOf.get(address));
-    if ((avatar || undefined) === t.avatar) return t;
-    return { ...t, avatar: avatar || undefined };
+    if ((avatar || undefined) === thread.avatar) return thread;
+    return { ...thread, avatar: avatar || undefined };
   }) });
 }
 
@@ -114,11 +115,11 @@ async function fillAvatars() {
   }
 }
 
-function toThread(accountId: string, t: RawThread): ChannelThread {
-  const preview = [t.subject, t.snippet].filter(Boolean).join(' - ');
-  const senders = [...new Set(t.messages.filter(m => !m.self && m.fromAddress)
-    .map(m => m.fromAddress.trim().toLowerCase()))];
-  return { id: t.id, accountId, mail: { subject: t.subject, senders }, name: t.name, preview, timestamp: t.timestamp, unread: t.unread };
+function toThread(accountId: string, thread: RawThread): ChannelThread {
+  const preview = [thread.subject, thread.snippet].filter(Boolean).join(' - ');
+  const senders = [...new Set(thread.messages.filter(messageRef => !messageRef.self && messageRef.fromAddress)
+    .map(messageRef => messageRef.fromAddress.trim().toLowerCase()))];
+  return { id: thread.id, accountId, mail: { subject: thread.subject, senders }, name: thread.name, preview, timestamp: thread.timestamp, unread: thread.unread };
 }
 
 export function refresh(): Promise<void> {
@@ -133,12 +134,12 @@ export function refresh(): Promise<void> {
     await Promise.all(accounts.map(async (account) => {
       try {
         const raw = await call<RawThread[]>('mail_list', { account: account.email, limit: LIST_LIMIT, folder });
-        for (const t of raw) { meta.set(messageKey(account.email, t.id), { subject: t.subject, snippet: t.snippet, messages: t.messages }); threads.push(toThread(account.email, t)); }
-      } catch (e) { errors.push(message(e, 'Không tải được hộp thư.')); }
+        for (const thread of raw) { meta.set(messageKey(account.email, thread.id), { subject: thread.subject, snippet: thread.snippet, messages: thread.messages }); threads.push(toThread(account.email, thread)); }
+      } catch (error) { errors.push(message(error, 'Không tải được hộp thư.')); }
     }));
     // Keep the previous list of an account whose refresh failed instead of blanking it.
     const failed = errors.length > 0;
-    const kept = failed ? state.threads.filter((t) => !threads.some((n) => n.accountId === t.accountId)) : [];
+    const kept = failed ? state.threads.filter((thread) => !threads.some((node) => node.accountId === thread.accountId)) : [];
     if (!state.accounts.length) { set({ busy: false }); return; } // removed meanwhile
     if (state.folder !== folder) { set({ busy: false }); return; } // another folder was chosen meanwhile
     set({ busy: false, threads: [...threads, ...kept], error: errors[0] ?? null });
@@ -159,7 +160,9 @@ async function loadThread(key: string, silent: boolean) {
     const last = refs[refs.length - 1];
     const known = state.messages[key];
     if (last && (!known || known.length === 0) && !refs.some((ref) => bodies.has(`${accountId}:${state.folder}:${ref.uid}`))) {
-      const text = [info.subject, info.snippet].filter(Boolean).join('\n\n');
+      // A snippet saved earlier can still hold a mail's style rules as text; they are not readable content.
+      const snippet = info.snippet.replace(/[#.\w:,>*\s-]+\{[^{}]*\}/g, ' ').replace(/\s+/g, ' ').trim();
+      const text = [info.subject, snippet].filter(Boolean).join('\n\n');
       set({ messages: { ...state.messages, [key]: [{ id: `preview-${last.uid}`, sender: last.self ? 'Bạn' : last.fromName || last.fromAddress || 'Không rõ', text, timestamp: String(last.timestamp), self: last.self }] } });
     }
     set({ loadingThread: key });
@@ -175,15 +178,15 @@ async function loadThread(key: string, silent: boolean) {
       for (const ref of wanted) if (!bodies.has(`${accountId}:${folder}:${ref.uid}`)) bodies.set(`${accountId}:${folder}:${ref.uid}`, { uid: ref.uid, messageId: ref.messageId, fromName: ref.fromName, fromAddress: ref.fromAddress, to: '', subject: info.subject, timestamp: ref.timestamp, text: '[Thư quá lớn (trên 5 MB), không tải được nội dung.]', html: null, attachments: [], self: ref.self });
     }
     const list: ChannelMessage[] = refs.flatMap((ref) => {
-      const m = bodies.get(`${accountId}:${state.folder}:${ref.uid}`);
-      if (!m) return [];
-      return [{ id: String(m.uid), sender: m.self ? 'Bạn' : m.fromName || m.fromAddress || 'Không rõ', text: m.text || (m.attachments.length ? `[Đính kèm: ${m.attachments.map((a) => a.name).join(', ')}]` : ''), timestamp: String(m.timestamp || ref.timestamp), self: m.self, mailInfo: { from: m.fromAddress, to: m.to, attachments: m.attachments }, ...(m.html ? { html: m.html } : {}) }];
+      const fetched = bodies.get(`${accountId}:${state.folder}:${ref.uid}`);
+      if (!fetched) return [];
+      return [{ id: String(fetched.uid), sender: fetched.self ? 'Bạn' : fetched.fromName || fetched.fromAddress || 'Không rõ', text: fetched.text || (fetched.attachments.length ? `[Đính kèm: ${fetched.attachments.map((attachment) => attachment.name).join(', ')}]` : ''), timestamp: String(fetched.timestamp || ref.timestamp), self: fetched.self, mailInfo: { from: fetched.fromAddress, to: fetched.to, attachments: fetched.attachments }, ...(fetched.html ? { html: fetched.html } : {}) }];
     });
-    const sent = (state.messages[key] ?? []).filter((x) => x.id.startsWith('local-') && !list.some((l) => l.self && l.text === x.text));
+    const sent = (state.messages[key] ?? []).filter((message) => message.id.startsWith('local-') && !list.some((line) => line.self && line.text === message.text));
     set({ messages: { ...state.messages, [key]: [...list, ...sent] }, error: silent ? state.error : null });
-    if (state.threads.some((t) => messageKey(t.accountId, t.id) === key && t.unread)) set({ threads: state.threads.map((t) => messageKey(t.accountId, t.id) === key ? { ...t, unread: false } : t) });
-  } catch (e) {
-    if (!silent) set({ error: message(e, 'Không tải được thư.') });
+    if (state.threads.some((thread) => messageKey(thread.accountId, thread.id) === key && thread.unread)) set({ threads: state.threads.map((thread) => messageKey(thread.accountId, thread.id) === key ? { ...thread, unread: false } : thread) });
+  } catch (error) {
+    if (!silent) set({ error: message(error, 'Không tải được thư.') });
   } finally {
     if (!silent && state.loadingThread === key) set({ loadingThread: null });
   }
@@ -201,17 +204,17 @@ export async function sendReply(accountId: string, threadId: string, text: strin
   const info = meta.get(key);
   if (!info || !info.messages.length) { set({ error: 'Không tìm thấy hội thoại để trả lời.' }); return false; }
   const last = info.messages[info.messages.length - 1]!;
-  const other = [...info.messages].reverse().find((m) => !m.self);
+  const other = [...info.messages].reverse().find((messageRef) => !messageRef.self);
   // Reply to the last sender; when every message is ours, reuse the recipient of the last sent mail.
   const to = other?.replyTo || other?.fromAddress || bodies.get(`${accountId}:${state.folder}:${last.uid}`)?.to || '';
   if (!to) { set({ error: 'Không xác định được người nhận để trả lời.' }); return false; }
   try {
     const signed = withSignature(accountId, 'replies', text, html);
     await call('mail_send', { account: accountId, to, subject: info.subject, text: signed.text, html: signed.html ?? null, inReplyTo: last.messageId });
-  } catch (e) { set({ error: message(e, 'Không gửi được thư.') }); return false; }
+  } catch (error) { set({ error: message(error, 'Không gửi được thư.') }); return false; }
   const now = Date.now();
   const sent: ChannelMessage = { id: `local-${now}`, sender: 'Bạn', text, timestamp: String(now), self: true, ...(html ? { html } : {}) };
-  set({ error: null, messages: { ...state.messages, [key]: [...(state.messages[key] ?? []), sent] }, threads: state.threads.map((t) => messageKey(t.accountId, t.id) === key ? { ...t, preview: `${info.subject} - ${text}`.slice(0, 200), timestamp: now } : t) });
+  set({ error: null, messages: { ...state.messages, [key]: [...(state.messages[key] ?? []), sent] }, threads: state.threads.map((thread) => messageKey(thread.accountId, thread.id) === key ? { ...thread, preview: `${info.subject} - ${text}`.slice(0, 200), timestamp: now } : thread) });
   return true;
 }
 
@@ -250,11 +253,11 @@ export async function setMailFolder(next: MailFolder): Promise<void> {
 }
 
 export async function removeMailAccount(accountId: string): Promise<void> {
-  try { await call('mail_remove', { account: accountId }); } catch (e) { set({ error: message(e, 'Không xóa được tài khoản mail.') }); return; }
+  try { await call('mail_remove', { account: accountId }); } catch (error) { set({ error: message(error, 'Không xóa được tài khoản mail.') }); return; }
   for (const key of [...meta.keys()]) if (key.startsWith(`${accountId}:`)) meta.delete(key);
   for (const key of [...bodies.keys()]) if (key.startsWith(`${accountId}:`)) bodies.delete(key);
   const messages = Object.fromEntries(Object.entries(state.messages).filter(([key]) => !key.startsWith(`${accountId}:`)));
-  set({ accounts: state.accounts.filter((a) => a.email !== accountId), threads: state.threads.filter((t) => t.accountId !== accountId), messages, error: null });
+  set({ accounts: state.accounts.filter((settings) => settings.email !== accountId), threads: state.threads.filter((thread) => thread.accountId !== accountId), messages, error: null });
 }
 
 // Polling runs only while the channel is on screen and the document is visible.

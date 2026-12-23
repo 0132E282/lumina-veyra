@@ -42,8 +42,8 @@ export function useLibrary(account?: string) {
         })
         .catch(() => {});
     }
-    const refresh = (e: Event) => {
-      if ((e as CustomEvent).detail === account) read();
+    const refresh = (event: Event) => {
+      if ((event as CustomEvent).detail === account) read();
     };
     read();
     window.addEventListener('lumina-media', refresh);
@@ -60,7 +60,7 @@ export async function importMedia(source: File | string, gif: boolean): Promise<
   if (typeof source === 'string') {
     const match = /^data:image\/(png|jpeg|webp|gif);base64,(.+)$/.exec(source);
     if (!match) throw Error();
-    const data = Uint8Array.from(atob(match[2]!), (c) => c.charCodeAt(0));
+    const data = Uint8Array.from(atob(match[2]!), (character) => character.charCodeAt(0));
     file = new File([data], 'chat.' + match[1], { type: 'image/' + match[1] });
   } else file = source;
   if (

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-restore-background"
+description = "Enables the zalo_restore_background command without any pre-configured scope."
+commands.allow = ["zalo_restore_background"]
+
+[[permission]]
+identifier = "deny-zalo-restore-background"
+description = "Denies the zalo_restore_background command without any pre-configured scope."
+commands.deny = ["zalo_restore_background"]

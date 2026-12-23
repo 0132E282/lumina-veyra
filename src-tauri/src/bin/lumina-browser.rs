@@ -1,0 +1,378 @@
+//! Lumina's own small browser for personal web accounts (Messenger, Discord): one window, a toolbar (back, forward, reload, read-only address)
+//! and the page. No tabs, bookmarks or history; only the hosts named in the config can be opened.
+//! argv: `<profile dir>` runs the browser, `--erase <profile dir>` deletes the account's web data store (macOS) and exits.
+//! A profile dir is `<...>/personal-browser/<channel>/<slot>` with slot "default" or 32 lowercase hex digits; every slot has its own cookies and storage.
+//! stdin: first line is the JSON config { url, hosts, script, mode }; later lines are JSON commands { command: "focus" | "close" | "eval", script }.
+//! stdout, one JSON line each: "ready", { type: "error", reason } or { type: "data", kind, data } (page reports, already checked and size-limited).
+//! No cookie, token or network request is read: the page script only reports what the page shows on screen, through `window.__luminaBridge`.
+//! The process ends when the window is closed, on a `close` command or when stdin ends.
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::{Duration, Instant},
+};
+use tao::{
+    dpi::LogicalSize as WindowSize,
+    event::{Event, StartCause, WindowEvent},
+    event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy},
+    window::{Window, WindowBuilder},
+};
+use url::Url;
+use wry::{
+    dpi::{LogicalPosition, LogicalSize},
+    NewWindowResponse, PermissionResponse, Rect, WebView, WebViewBuilder,
+};
+
+const KINDS: [&str; 3] = ["threads", "snapshot", "reaction"];
+const MAX_DATA_CHARS: usize = 3_000_000;
+const MAX_MESSAGE_BYTES: usize = 12_000_000;
+const TOOLBAR_HEIGHT: f64 = 40.0;
+const TICK: Duration = Duration::from_secs(1);
+const RETRY: Duration = Duration::from_secs(20);
+const STORE_SEED: &str = "lumina-browser";
+
+/// The page's bridge: reports go to the process through the webview's IPC, tagged with the nonce only this process and the page script know.
+const BRIDGE_SHIM: &str = r#"(() => {
+  const post = window.ipc.postMessage.bind(window.ipc);
+  const bridge = (kind, nonce, data) => { if (window.top === window) post(JSON.stringify([kind, nonce, data])); return Promise.resolve(); };
+  Object.defineProperty(window, '__luminaBridge', { value: bridge, writable: false, configurable: false });
+})();"#;
+
+const TOOLBAR_HTML: &str = r##"<!doctype html><meta charset="utf-8"><style>
+html, body { margin: 0; height: 100%; }
+body { display: flex; align-items: center; gap: 6px; padding: 0 8px; box-sizing: border-box; border-bottom: 1px solid #d1d5db; background: #f3f4f6; color: #111827; font: 13px -apple-system, system-ui, "Segoe UI", sans-serif; user-select: none; }
+button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+button:hover { background: #e5e7eb; }
+#profile { white-space: nowrap; color: #4b5563; padding: 0 4px; }
+#address { flex: 1; min-width: 0; height: 26px; border: 1px solid #d1d5db; border-radius: 6px; padding: 0 8px; background: #fff; color: inherit; font: inherit; }
+@media (prefers-color-scheme: dark) {
+  body { background: #1f2937; border-color: #374151; color: #f3f4f6; }
+  button:hover { background: #374151; }
+  #profile { color: #9ca3af; }
+  #address { background: #111827; border-color: #374151; }
+}
+</style>
+<button type="button" aria-label="Lùi" title="Lùi" onclick="window.ipc.postMessage('back')"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+<button type="button" aria-label="Tiến" title="Tiến" onclick="window.ipc.postMessage('forward')"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+<button type="button" aria-label="Tải lại" title="Tải lại" onclick="window.ipc.postMessage('reload')"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
+<input id="address" type="text" readonly aria-label="Địa chỉ">
+<span id="profile"></span>
+<script>
+window.luminaState = (url, profile) => {
+  document.getElementById('address').value = url;
+  document.getElementById('address').title = url;
+  document.getElementById('profile').textContent = profile;
+};
+</script>"##;
+
+enum UserEvent {
+    Back,
+    Forward,
+    Reload,
+    ToolbarReady,
+    Load(String),
+    Report { kind: String, data: String },
+    Focus,
+    Eval(String),
+    Quit,
+}
+
+struct Config {
+    url: String,
+    hosts: Vec<String>,
+    script: String,
+    headless: bool,
+}
+
+struct Profile {
+    /// Only the systems without web data stores keep the web data in this folder.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    dir: PathBuf,
+    label: String,
+    store_id: [u8; 16],
+}
+
+fn emit(line: &str) {
+    let mut output = std::io::stdout().lock();
+    let _ = writeln!(output, "{line}");
+    let _ = output.flush();
+}
+
+fn fail(reason: &str) -> ExitCode {
+    emit(&json!({ "type": "error", "reason": reason }).to_string());
+    ExitCode::FAILURE
+}
+
+fn host_allowed(url: &str, hosts: &[String]) -> bool {
+    let Ok(parsed) = Url::parse(url) else { return false };
+    if !matches!(parsed.scheme(), "http" | "https") { return false; }
+    parsed.host_str().is_some_and(|host| hosts.iter().any(|allowed| host == allowed || host.strip_suffix(allowed.as_str()).is_some_and(|rest| rest.ends_with('.'))))
+}
+
+fn valid_slot(slot: &str) -> bool { slot == "default" || (slot.len() == 32 && slot.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))) }
+
+fn valid_channel(channel: &str) -> bool { !channel.is_empty() && channel.len() <= 32 && channel.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-') }
+
+/// The profile argument must be exactly `<...>/personal-browser/<channel>/<slot>`; anything else is refused.
+fn read_profile(argument: &str) -> Option<Profile> {
+    let dir = PathBuf::from(argument);
+    let name_of = |path: &Path| path.file_name().and_then(|name| name.to_str()).map(str::to_owned);
+    let slot = name_of(&dir)?;
+    let channel_dir = dir.parent()?;
+    let channel = name_of(channel_dir)?;
+    if !valid_slot(&slot) || !valid_channel(&channel) || name_of(channel_dir.parent()?)? != "personal-browser" { return None; }
+    let digest = Sha256::digest(format!("{STORE_SEED}:{channel}:{slot}"));
+    let mut store_id = [0; 16];
+    store_id.copy_from_slice(&digest[..16]);
+    Some(Profile { label: format!("{channel} · {slot}"), dir, store_id })
+}
+
+fn read_config(line: &str) -> Option<Config> {
+    let value: Value = serde_json::from_str(line).ok()?;
+    let hosts: Vec<String> = value["hosts"].as_array()?.iter().map(|host| host.as_str().map(str::to_owned)).collect::<Option<_>>()?;
+    let url = value["url"].as_str()?.to_owned();
+    let headless = match value["mode"].as_str()? { "headless" => true, "headed" => false, _ => return None };
+    let script = match &value["script"] { Value::Null => String::new(), Value::String(script) => script.clone(), _ => return None };
+    if hosts.is_empty() || !host_allowed(&url, &hosts) { return None; }
+    Some(Config { url, hosts, script, headless })
+}
+
+/// Separate web data stores need macOS 14 (other systems always support them); without them accounts would share cookies, so it is refused.
+#[cfg(target_os = "macos")]
+fn stores_supported() -> bool {
+    std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output().ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok()).and_then(|text| text.split('.').next()?.parse::<u32>().ok()).is_some_and(|major| major >= 14)
+}
+
+fn nonce() -> Option<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Reads stdin on its own thread; every command becomes an event of the window's loop, and the end of stdin quits.
+/// A window without a menu bar has no Edit menu on macOS, so Cmd+C, Cmd+V, Cmd+X, Cmd+A and Cmd+Z reach the page only through these items.
+#[cfg(target_os = "macos")]
+fn install_edit_menu() {
+    use muda::{Menu, PredefinedMenuItem, Submenu};
+    let menu = Menu::new();
+    let app = Submenu::new("Lumina", true);
+    let edit = Submenu::new("Edit", true);
+    let _ = app.append_items(&[&PredefinedMenuItem::hide(None), &PredefinedMenuItem::hide_others(None)]);
+    let _ = edit.append_items(&[&PredefinedMenuItem::undo(None), &PredefinedMenuItem::redo(None), &PredefinedMenuItem::separator(), &PredefinedMenuItem::cut(None), &PredefinedMenuItem::copy(None), &PredefinedMenuItem::paste(None), &PredefinedMenuItem::select_all(None)]);
+    let _ = menu.append_items(&[&app, &edit]);
+    menu.init_for_nsapp();
+    // The menu has to outlive the event loop.
+    std::mem::forget(menu);
+}
+
+fn read_commands(proxy: EventLoopProxy<UserEvent>) {
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            let Ok(command) = serde_json::from_str::<Value>(&line) else { continue };
+            let event = match command["command"].as_str() {
+                Some("close") => UserEvent::Quit,
+                Some("focus") => UserEvent::Focus,
+                Some("eval") => match command["script"].as_str() { Some(script) => UserEvent::Eval(script.to_owned()), None => continue },
+                _ => continue,
+            };
+            if proxy.send_event(event).is_err() { return; }
+        }
+        let _ = proxy.send_event(UserEvent::Quit);
+    });
+}
+
+/// A page report: checked against the nonce, the report kinds, the size limit and the allowed hosts, then written to stdout.
+fn forward_report(body: &str, source: &str, nonce: &str, hosts: &[String], proxy: &EventLoopProxy<UserEvent>) {
+    if body.len() > MAX_MESSAGE_BYTES || !host_allowed(source, hosts) { return; }
+    let Ok(Value::Array(parts)) = serde_json::from_str::<Value>(body) else { return };
+    let [Value::String(kind), Value::String(given), Value::String(data)] = parts.as_slice() else { return };
+    if given != nonce || !KINDS.contains(&kind.as_str()) || data.chars().count() > MAX_DATA_CHARS { return; }
+    let _ = proxy.send_event(UserEvent::Report { kind: kind.clone(), data: data.clone() });
+}
+
+/// macOS and Windows put the webviews straight into the window; Linux (GTK) needs a container for them.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+type Surface = ();
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+type Surface = gtk::Fixed;
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn attach(builder: WebViewBuilder<'_>, window: &Window, _surface: &Surface) -> wry::Result<WebView> { builder.build_as_child(window) }
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn attach(builder: WebViewBuilder<'_>, _window: &Window, surface: &Surface) -> wry::Result<WebView> {
+    use wry::WebViewBuilderExtUnix;
+    builder.build_gtk(surface)
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn surface_of(_window: &Window) -> Surface {}
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn surface_of(window: &Window) -> Surface {
+    use gtk::prelude::*;
+    use tao::platform::unix::WindowExtUnix;
+    let fixed = gtk::Fixed::new();
+    if let Some(vbox) = window.default_vbox() { vbox.pack_start(&fixed, true, true, 0); }
+    fixed.show_all();
+    fixed
+}
+
+fn layout(window: &Window, toolbar: &WebView, content: &WebView) {
+    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    let _ = toolbar.set_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(size.width, TOOLBAR_HEIGHT).into() });
+    let _ = content.set_bounds(Rect {
+        position: LogicalPosition::new(0.0, TOOLBAR_HEIGHT).into(),
+        size: LogicalSize::new(size.width, (size.height - TOOLBAR_HEIGHT).max(0.0)).into(),
+    });
+}
+
+fn show_state(toolbar: &WebView, url: &str, label: &str) {
+    if let (Ok(url), Ok(label)) = (serde_json::to_string(url), serde_json::to_string(label)) {
+        let _ = toolbar.evaluate_script(&format!("window.luminaState&&window.luminaState({url},{label})"));
+    }
+}
+
+fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
+    let nonce = nonce().ok_or("system")?;
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut event_loop: EventLoop<UserEvent> = EventLoopBuilder::with_user_event().build();
+    // A background browser has no window to show, so it has no Dock icon either.
+    #[cfg(target_os = "macos")]
+    if config.headless {
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        event_loop.set_activation_policy(ActivationPolicy::Accessory);
+    }
+    #[cfg(target_os = "macos")]
+    if !config.headless { install_edit_menu(); }
+    let proxy = event_loop.create_proxy();
+    // A hidden window has no screen size, so it gets a desktop-sized page; otherwise the chat list layout collapses.
+    let window = WindowBuilder::new().with_title(format!("Lumina · {}", profile.label)).with_visible(!config.headless)
+        .with_inner_size(WindowSize::new(1280.0, 900.0)).with_min_inner_size(WindowSize::new(640.0, 480.0)).build(&event_loop).map_err(|_| "browser")?;
+    let surface = surface_of(&window);
+
+    let toolbar_proxy = proxy.clone();
+    let page_proxy = proxy.clone();
+    let toolbar_builder = WebViewBuilder::new().with_html(TOOLBAR_HTML)
+        .with_ipc_handler(move |request| {
+            let event = match request.body().as_str() { "back" => UserEvent::Back, "forward" => UserEvent::Forward, "reload" => UserEvent::Reload, _ => return };
+            let _ = toolbar_proxy.send_event(event);
+        })
+        .with_on_page_load_handler(move |event, _| { if matches!(event, wry::PageLoadEvent::Finished) { let _ = page_proxy.send_event(UserEvent::ToolbarReady); } });
+    let toolbar = attach(toolbar_builder, &window, &surface).map_err(|_| "browser")?;
+
+    #[cfg(target_os = "macos")]
+    let builder = {
+        use wry::WebViewBuilderExtDarwin;
+        WebViewBuilder::new().with_data_store_identifier(profile.store_id)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let mut context = wry::WebContext::new(Some(profile.dir.clone()));
+    #[cfg(not(target_os = "macos"))]
+    let builder = WebViewBuilder::new_with_web_context(&mut context);
+
+    let (navigation_hosts, window_hosts, report_hosts) = (config.hosts.clone(), config.hosts.clone(), config.hosts.clone());
+    let (window_proxy, report_proxy, report_nonce) = (proxy.clone(), proxy.clone(), nonce.clone());
+    let script = format!("{BRIDGE_SHIM}\n{}", config.script.replace("__NONCE__", &nonce));
+    let content_builder = builder.with_url(&config.url)
+        .with_initialization_script_for_main_only(script, true)
+        // Only the allowed sites may be shown; anything else (links, redirects, pop-ups) is blocked.
+        .with_navigation_handler(move |url| url == "about:blank" || host_allowed(&url, &navigation_hosts))
+        .with_new_window_req_handler(move |url, _| {
+            if host_allowed(&url, &window_hosts) { let _ = window_proxy.send_event(UserEvent::Load(url)); }
+            NewWindowResponse::Deny
+        })
+        .with_permission_handler(|_| PermissionResponse::Deny)
+        .with_ipc_handler(move |request| forward_report(request.body(), &request.uri().to_string(), &report_nonce, &report_hosts, &report_proxy));
+    let content = attach(content_builder, &window, &surface).map_err(|_| "browser")?;
+    layout(&window, &toolbar, &content);
+
+    read_commands(proxy);
+    emit("ready");
+    let mut shown = String::new();
+    let mut last_load = Instant::now();
+    let mut browser = Some((toolbar, content));
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::WaitUntil(Instant::now() + TICK);
+        let Some((toolbar, content)) = browser.as_ref() else { return };
+        match event {
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                let current = content.url().unwrap_or_default();
+                if current != shown { show_state(toolbar, &current, &profile.label); shown = current; }
+                // No network at start-up: keep the browser and try again until the real site loads.
+                if !host_allowed(&shown, &config.hosts) && last_load.elapsed() >= RETRY {
+                    last_load = Instant::now();
+                    let _ = content.load_url(&config.url);
+                }
+            }
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => layout(&window, toolbar, content),
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => { drop(browser.take()); *control_flow = ControlFlow::Exit; }
+            Event::UserEvent(command) => match command {
+                UserEvent::Back => { let _ = content.evaluate_script("history.back()"); }
+                UserEvent::Forward => { let _ = content.evaluate_script("history.forward()"); }
+                UserEvent::Reload => { let _ = content.reload(); }
+                UserEvent::ToolbarReady => { shown.clear(); show_state(toolbar, &content.url().unwrap_or_default(), &profile.label); }
+                UserEvent::Load(url) => { let _ = content.load_url(&url); }
+                UserEvent::Report { kind, data } => emit(&json!({ "type": "data", "kind": kind, "data": data }).to_string()),
+                UserEvent::Focus => { window.set_visible(true); window.set_minimized(false); window.set_focus(); }
+                // Only a page of an allowed site may be driven by the app.
+                UserEvent::Eval(script) => { if content.url().is_ok_and(|current| host_allowed(&current, &config.hosts)) { let _ = content.evaluate_script(&script); } }
+                UserEvent::Quit => { drop(browser.take()); *control_flow = ControlFlow::Exit; }
+            },
+            _ => {}
+        }
+    })
+}
+
+/// Deletes the account's web data store: the system keeps it outside the profile folder on macOS 14+. Elsewhere the data is inside the profile folder, which the app deletes.
+#[cfg(target_os = "macos")]
+fn erase(profile: &Profile) -> ExitCode {
+    use wry::WebViewExtDarwin;
+    enum Step { Stores(Vec<[u8; 16]>), Done(bool) }
+    if !stores_supported() { return ExitCode::SUCCESS; }
+    let event_loop: EventLoop<Step> = EventLoopBuilder::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    let listing = proxy.clone();
+    if WebView::fetch_data_store_identifiers(move |stores| { let _ = listing.send_event(Step::Stores(stores)); }).is_err() { return ExitCode::FAILURE; }
+    let store_id = profile.store_id;
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_secs(20));
+        match event {
+            Event::UserEvent(Step::Stores(stores)) => {
+                if stores.contains(&store_id) {
+                    let finished = proxy.clone();
+                    WebView::remove_data_store(&store_id, move |result| { let _ = finished.send_event(Step::Done(result.is_ok())); });
+                } else { std::process::exit(0); }
+            }
+            Event::UserEvent(Step::Done(removed)) => std::process::exit(if removed { 0 } else { 1 }),
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => std::process::exit(1),
+            _ => {}
+        }
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn erase(_profile: &Profile) -> ExitCode { ExitCode::SUCCESS }
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let (erasing, argument) = match arguments.as_slice() {
+        [flag, dir] if flag == "--erase" => (true, dir),
+        [dir] => (false, dir),
+        _ => return fail("config"),
+    };
+    let Some(profile) = read_profile(argument) else { return fail("config") };
+    if erasing { return erase(&profile); }
+    #[cfg(target_os = "macos")]
+    if !stores_supported() { return fail("profile"); }
+    let mut first = String::new();
+    if std::io::stdin().read_line(&mut first).is_err() { return fail("config"); }
+    let Some(config) = read_config(&first) else { return fail("config") };
+    match run(profile, config) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(reason) => fail(reason),
+    }
+}

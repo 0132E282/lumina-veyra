@@ -43,17 +43,17 @@ export const cleanupScan =() => invoke<ScanResult>("cleanup_scan");
 export const cleanupRun = (scanId: string, itemIds: string[], confirmPermanent: boolean) =>
   invoke<RunReport>("cleanup_run", { scanId, itemIds, confirmPermanent });
 
-export function formatBytes(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return "0 B";
+export function formatBytes(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
-  let v = n; let i = 0;
-  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-  const text = v >= 100 || i === 0 ? String(Math.round(v)) : v.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  return `${text} ${units[i]}`;
+  let value = count; let index = 0;
+  while (value >= 1024 && index < units.length - 1) { value /= 1024; index++; }
+  const text = value >= 100 || index === 0 ? String(Math.round(value)) : value.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${text} ${units[index]}`;
 }
 
-export function errorText(e: unknown): string {
-  const text = typeof e === "string" ? e : e instanceof Error ? e.message : "";
+export function errorText<Thrown>(failure: Thrown): string {
+  const text = typeof failure === "string" ? failure : failure instanceof Error ? failure.message : "";
   if (/not allowed|Command .* not found/i.test(text)) return "Ứng dụng chưa được cấp quyền cho lệnh này. Hãy build lại ứng dụng.";
   return text || "Đã xảy ra lỗi không xác định.";
 }

@@ -2,7 +2,7 @@ import { ChatName, chatScope } from '@/features/inbox/ChatOrganizer';
 import { ProfileAvatar, type Profile } from '@/features/inbox/ProfileAvatar';
 import { messageCopy } from '@/features/inbox/clipboard';
 import { useChatReply } from '@/features/inbox/useChatReply';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { useMessengerController } from '@/features/messenger/useMessengerController';
 import { ChannelMessageBody } from '@/features/inbox/ChannelMessageBody';
@@ -11,9 +11,11 @@ import { ConversationChatArea } from '@/features/inbox/ConversationChatArea';
 import { ChatInputTools } from '@/features/inbox/ChatInputTools';
 import { ConversationChatInput } from '@/features/inbox/ConversationChatInput';
 import { CHAT_ACCEPT, FILE_DROP_HINT, FILE_TYPES_HINT, inspectFile, planFiles, skippedNote } from '@/features/inbox/chat-file';
-import { hasMultipleSenders, messageKey, type ChannelController } from '@/features/inbox/channel';
+import { hasMultipleSenders, messageKey, type ChannelController, type ChannelThread } from '@/features/inbox/channel';
 import { openPopupChat, closePopupChat, markPopupSeen, togglePopupChat, type PopupChat } from '@/features/inbox/popup-chats';
 import { useFileDrop } from '@/features/inbox/useFileDrop';
+import { isPersonalAccountId } from '@/features/messenger/helpers.mjs';
+import { dock } from '@/features/inbox/dock-style';
 
 const NO_MESSAGES: never[] = [];
 
@@ -23,31 +25,34 @@ export function ChannelPopupHost({ chats }: { chats: PopupChat[] }) {
   const controller = useMessengerController();
   const expanded = chats.filter((chat) => !chat.minimized);
   const minimized = chats.filter((chat) => chat.minimized);
+  // Keyed by account and thread: the same thread id can exist under several accounts.
+  const threadsByKey = useMemo(() => new Map(controller.threads.map((thread) => [messageKey(thread.accountId, thread.id), thread])), [controller.threads]);
   return <>
-    <div className="chat-dock-windows">{expanded.map((chat) => <ChannelPopupWindow key={chat.key} chat={chat} controller={controller} />)}</div>
-    {minimized.length > 0 && <div className="chat-dock-bubbles">{minimized.map((chat) => {
-      const thread = controller.threads.find((t) => t.id === chat.threadId && t.accountId === chat.accountId);
-      return <div className="chat-dock-bubble" key={chat.key}>
-        <button type="button" className="chat-dock-bubble-open" title={chat.name} aria-label={`Mở chat với ${chat.name}${thread?.unread ? ', có tin chưa đọc' : ''}`} onClick={() => togglePopupChat(chat.key)}>
-          <ConversationAvatar name={chat.name} image={thread?.avatar ?? chat.avatar} />{thread?.unread && <span className="chat-dock-bubble-badge">•</span>}
+    <div className={dock.windows}>{expanded.map((chat) => <ChannelPopupWindow key={chat.key} chat={chat} controller={controller} thread={threadsByKey.get(messageKey(chat.accountId ?? '', chat.threadId))} />)}</div>
+    {minimized.length > 0 && <div className={dock.bubbles}>{minimized.map((chat) => {
+      const thread = threadsByKey.get(messageKey(chat.accountId ?? '', chat.threadId));
+      return <div className={dock.bubble} key={chat.key}>
+        <button type="button" className={`${dock.bubbleOpen} ${thread?.unread ? dock.bubbleRing : ''}`} title={chat.name} aria-label={`Mở chat với ${chat.name}${thread?.unread ? ', có tin chưa đọc' : ''}`} onClick={() => togglePopupChat(chat.key)}>
+          <ConversationAvatar name={chat.name} image={thread?.avatar ?? chat.avatar} />{thread?.unread && <span className={dock.badge}>•</span>}
         </button>
-        <button type="button" className="chat-dock-bubble-close" aria-label={`Đóng chat với ${chat.name}`} onClick={() => closePopupChat(chat.key)}><Icon name="close" size={12} /></button>
+        <button type="button" className={dock.bubbleClose} aria-label={`Đóng chat với ${chat.name}`} onClick={() => closePopupChat(chat.key)}><Icon name="close" size={12} /></button>
       </div>;
     })}</div>}
   </>;
 }
 
-function ChannelPopupWindow({ chat, controller }: { chat: PopupChat; controller: ChannelController }) {
+function ChannelPopupWindow({ chat, controller, thread }: { chat: PopupChat; controller: ChannelController; thread: ChannelThread | undefined }) {
   const accountId = chat.accountId ?? '';
-  const backgroundId = accountId === 'personal' ? controller.accounts.find(a => a.id === accountId)?.backgroundId : 'messenger:' + accountId;
-  const thread = controller.threads.find(t => t.accountId === accountId && t.id === chat.threadId);
+  const backgroundId = isPersonalAccountId(accountId) ? controller.accounts.find(account => account.id === accountId)?.backgroundId : 'messenger:' + accountId;
   const avatar = thread?.avatar ?? chat.avatar;
   const messages = controller.messages[messageKey(accountId, chat.threadId)] ?? NO_MESSAGES;
-  const group = thread?.group ?? (chat.group || messages.some(m => !!m.senderId && m.senderId !== chat.threadId));
+  const group = thread?.group ?? (chat.group || messages.some(message => !!message.senderId && message.senderId !== chat.threadId));
+  function focusComposer() { requestAnimationFrame(() => input.current?.focus()); }
+  function startCall(kind: 'voice' | 'video') { void controller.call?.start(accountId, chat.threadId, kind); }
   const profile: Profile = { network: 'Facebook', name: chat.name, image: avatar, group,
-    onChat: !group && (controller.canSendTo?.(accountId) ?? controller.canSend) ? () => requestAnimationFrame(() => input.current?.focus()) : undefined,
-    onCall: !group && controller.call?.canCall(accountId) ? () => { void controller.call?.start(accountId, chat.threadId, 'voice'); } : undefined };
-  const peers = new Map(controller.threads.filter(t => t.accountId === accountId && !t.group && t.id !== chat.threadId).map(t => [t.id, t]));
+    onChat: !group && (controller.canSendTo?.(accountId) ?? controller.canSend) ? focusComposer : undefined,
+    onCall: !group && controller.call?.canCall(accountId) ? () => startCall('voice') : undefined };
+  const peers = useMemo(() => new Map(controller.threads.filter(thread => thread.accountId === accountId && !thread.group && thread.id !== chat.threadId).map(thread => [thread.id, thread])), [controller.threads, accountId, chat.threadId]);
   const sendable = controller.canSendTo ? controller.canSendTo(accountId) : controller.canSend;
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -74,7 +79,7 @@ function ChannelPopupWindow({ chat, controller }: { chat: PopupChat; controller:
     try {
       for (const file of list) {
         try { await inspectFile(file); if (!(await controller.sendFile(accountId, chat.threadId, file))) problems.push(`Không gửi được ${file.name}.`); }
-        catch (e) { problems.push(e instanceof Error ? e.message : `Không gửi được ${file.name}.`); }
+        catch (error) { problems.push(error instanceof Error ? error.message : `Không gửi được ${file.name}.`); }
       }
     } finally { setSending(false); }
     const note = [...problems.slice(0, 2), skippedNote(skipped)].filter(Boolean).join(' ');
@@ -90,38 +95,38 @@ function ChannelPopupWindow({ chat, controller }: { chat: PopupChat; controller:
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(start + text.length, start + text.length); });
   }
 
-  return <section className="chat-dock-window" aria-label={`Chat với ${chat.name}`} onFocusCapture={() => markPopupSeen(chat.key)} {...drop.props}>
-    {drop.over && <div className="chat-drop-overlay" aria-hidden="true"><span>Thả tệp để gửi</span><small>{FILE_TYPES_HINT} {FILE_DROP_HINT}</small></div>}
-    <header className="chat-dock-window-header">
+  return <section className={dock.window} aria-label={`Chat với ${chat.name}`} onFocusCapture={() => markPopupSeen(chat.key)} {...drop.props}>
+    {drop.over && <div className={dock.dropOverlay} aria-hidden="true"><span className={dock.dropTitle}>Thả tệp để gửi</span><small className={dock.dropHint}>{FILE_TYPES_HINT} {FILE_DROP_HINT}</small></div>}
+    <header className={dock.header}>
       <ProfileAvatar profile={profile} />
-      <strong title={chat.name}><ChatName name={chat.name} scope={chatScope(backgroundId, chat.threadId)} /></strong>
+      <strong className={dock.title} title={chat.name}><ChatName name={chat.name} scope={chatScope(backgroundId, chat.threadId)} /></strong>
       {canCall && <>
-        <button type="button" aria-label="Gọi thoại" title="Gọi thoại" onClick={() => void controller.call?.start(accountId, chat.threadId, 'voice')}><Icon name="phone" size={16} /></button>
-        <button type="button" aria-label="Gọi video" title="Gọi video" onClick={() => void controller.call?.start(accountId, chat.threadId, 'video')}><Icon name="camera" size={16} /></button>
+        <button type="button" aria-label="Gọi thoại" title="Gọi thoại" onClick={() => startCall('voice')}><Icon name="phone" size={16} /></button>
+        <button type="button" aria-label="Gọi video" title="Gọi video" onClick={() => startCall('video')}><Icon name="camera" size={16} /></button>
       </>}
       <button type="button" aria-label="Thu nhỏ" title="Thu nhỏ" onClick={() => togglePopupChat(chat.key)}><Icon name="minus" size={16} /></button>
       <button type="button" aria-label="Đóng" title="Đóng" onClick={() => closePopupChat(chat.key)}><Icon name="close" size={16} /></button>
     </header>
     <ConversationChatArea backgroundId={backgroundId} backgroundThread={chat.threadId}
-        reactionScope={accountId === 'personal' ? { channel: 'messenger', account: accountId, threadId: chat.threadId, group: false } : undefined}
+        reactionScope={isPersonalAccountId(accountId) ? { channel: 'messenger', account: accountId, threadId: chat.threadId, group: false } : undefined}
       messages={messages}
       resetKey={chat.key}
       showSenderNames={thread?.group ?? (group || hasMultipleSenders(messages))}
-      isMedia={(m) => !!m.image && !m.text.trim()}
-      renderAvatar={m => {
-        if (!group && !m.senderId) return <ProfileAvatar profile={profile} />;
-        const peer = m.senderId && accountId === 'personal' ? peers.get(m.senderId) : undefined;
-        return <ProfileAvatar profile={{ network: 'Facebook', memberOf: chat.name, name: peer?.name || m.sender, image: peer?.avatar,
+      isMedia={(message) => !!message.image && !message.text.trim()}
+      renderAvatar={message => {
+        if (!group && !message.senderId) return <ProfileAvatar profile={profile} />;
+        const peer = message.senderId && isPersonalAccountId(accountId) ? peers.get(message.senderId) : undefined;
+        return <ProfileAvatar profile={{ network: 'Facebook', memberOf: chat.name, name: peer?.name || message.sender, image: peer?.avatar,
           onChat: peer ? () => openPopupChat({ key: `messenger:${accountId}:${peer.id}`, channel: 'messenger', accountId, group: false, name: peer.name, avatar: peer.avatar, threadId: peer.id }) : undefined }} />;
       }}
-      renderBody={(m) => <ChannelMessageBody message={m} />}
+      renderBody={(message) => <ChannelMessageBody message={message} />}
       canReply={!!sendable}
       onReply={quote.start}
         copyOf={messageCopy}
-      typeLabel={(m) => m.kind === 'image' ? 'Ảnh' : m.kind === 'file' ? 'Tệp' : 'Tin nhắn văn bản'}
+      typeLabel={(message) => message.kind === 'image' ? 'Ảnh' : message.kind === 'file' ? 'Tệp' : 'Tin nhắn văn bản'}
     />
-    {fileError && <div className="chat-dock-window-error" role="alert">{fileError}</div>}
-    <ConversationChatInput media={()=>messages.map(m=>m.image)} accountKey={backgroundId} threadKey={chat.threadId}
+    {fileError && <div className={dock.error} role="alert">{fileError}</div>}
+    <ConversationChatInput media={()=>messages.map(message=>message.image)} accountKey={backgroundId} threadKey={chat.threadId}
       draft={draft}
       onDraftChange={setDraft}
       onSubmit={() => void submit()}

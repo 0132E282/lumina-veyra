@@ -36,7 +36,18 @@ mailparse = "0.16"
 lettre = { version = "0.11.19", default-features = false, features = ["smtp-transport", "rustls-tls", "builder", "hostname"] }
 rustls-connector = "0.19"
 # Đọc RAM, CPU, ổ đĩa, tiến trình (đa nền tảng). Chỉ bật phần cần dùng.
+# Trình duyệt riêng của Lumina (bin lumina-browser): đúng phiên bản wry/tao mà tauri đã dùng, chỉ bật tính năng tối thiểu.
+wry = { version = "0.58.2", default-features = false, features = ["os-webview", "linux-body"] }
+tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
+url = "2"
 sysinfo = { version = "0.37", default-features = false, features = ["system", "disk", "user"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+
+[[bin]]
+name = "lumina-browser"
+path = "src/bin/lumina-browser.rs"
 
 [[test]]
 name = "native_boundaries"
@@ -48,3 +59,7 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Menu with the Edit entries (cut, copy, paste…): without it Cmd+C / Cmd+V do nothing in the browser window.
+muda = { version = "0.22", default-features = false }

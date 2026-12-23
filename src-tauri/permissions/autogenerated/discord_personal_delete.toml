@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-discord-personal-delete"
+description = "Enables the discord_personal_delete command without any pre-configured scope."
+commands.allow = ["discord_personal_delete"]
+
+[[permission]]
+identifier = "deny-discord-personal-delete"
+description = "Denies the discord_personal_delete command without any pre-configured scope."
+commands.deny = ["discord_personal_delete"]

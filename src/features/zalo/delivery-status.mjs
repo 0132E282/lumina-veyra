@@ -10,9 +10,9 @@ export const deliveryKey = (account, group, threadId, messageId) => JSON.stringi
 
 // Forward-only: never downgrade seen to delivered.
 export function upgradeDelivery(current, next) {
-  const a = RANK[current] ?? 0;
-  const b = RANK[next] ?? 0;
-  return b > a ? next : (a ? current : undefined);
+  const currentRank = RANK[current] ?? 0;
+  const nextRank = RANK[next] ?? 0;
+  return nextRank > currentRank ? next : (currentRank ? current : undefined);
 }
 
 export function receiveDelivery(account, event) {

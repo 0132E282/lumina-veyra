@@ -1,6 +1,6 @@
 export function lastOwn<T extends { self: boolean }>(messages: readonly T[]) {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i]?.self) return messages[i];
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index]?.self) return messages[index];
   }
   return undefined;
 }
@@ -21,7 +21,7 @@ export function pinnedFirst<T>(items: readonly T[], isPinned: (item: T) => boole
 }
 
 // Stable top k. A discarded row already has k better rows, so it can never re-enter.
-export function firstRanked<T>(rows: Iterable<T>, limit: number, compare: (a: T, b: T) => number): T[] {
+export function firstRanked<T>(rows: Iterable<T>, limit: number, compare: (left: T, right: T) => number): T[] {
   const best: T[] = [];
   let ranked = false;
   if (limit <= 0) return best;

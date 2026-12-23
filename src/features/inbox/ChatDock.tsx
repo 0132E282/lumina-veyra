@@ -16,6 +16,7 @@ import { ChatInputTools } from '@/features/inbox/ChatInputTools';
 import { openZaloForCall } from '@/features/inbox/zalo-call';
 import { CHAT_ACCEPT, FILE_DROP_HINT, FILE_TYPES_HINT, inspectFile, planFiles, skippedNote } from '@/features/inbox/chat-file';
 import { useFileDrop } from '@/features/inbox/useFileDrop';
+import { dock } from '@/features/inbox/dock-style';
 
 // Mini chat windows (expanded) and avatar bubbles (minimised), stacked at the bottom right of every screen.
 export function ChatDock() {
@@ -25,22 +26,22 @@ export function ChatDock() {
   const others = chats.filter((chat) => chat.channel !== 'zalo');
   const expanded = zalo.filter((chat) => !chat.minimized);
   const minimized = zalo.filter((chat) => chat.minimized);
-  return <div className="chat-dock" aria-label="Cửa sổ chat nhỏ">
-    <div className="chat-dock-windows">{expanded.map((chat) => <PopupChatWindow key={chat.key} chat={chat} />)}</div>
-    {minimized.length > 0 && <div className="chat-dock-bubbles">{minimized.map((chat) => <PopupChatBubble key={chat.key} chat={chat} />)}</div>}
+  return <div className={dock.root} aria-label="Cửa sổ chat nhỏ">
+    <div className={dock.windows}>{expanded.map((chat) => <PopupChatWindow key={chat.key} chat={chat} />)}</div>
+    {minimized.length > 0 && <div className={dock.bubbles}>{minimized.map((chat) => <PopupChatBubble key={chat.key} chat={chat} />)}</div>}
     {others.length > 0 && <ChannelPopupHost chats={others} />}
   </div>;
 }
 
 function PopupChatBubble({ chat }: { chat: PopupChat }) {
   const { messages } = useZaloThread(chat);
-  const unread = messages.filter((m) => !m.self && toMs(m.timestamp) > chat.seenAt).length;
-  return <div className="chat-dock-bubble">
-    <button type="button" className="chat-dock-bubble-open" title={chat.name} aria-label={`Mở chat với ${chat.name}${unread ? `, ${unread} tin chưa đọc` : ''}`} onClick={() => togglePopupChat(chat.key)}>
+  const unread = messages.filter((message) => !message.self && toMs(message.timestamp) > chat.seenAt).length;
+  return <div className={dock.bubble}>
+    <button type="button" className={`${dock.bubbleOpen} ${unread > 0 ? dock.bubbleRing : ''}`} title={chat.name} aria-label={`Mở chat với ${chat.name}${unread ? `, ${unread} tin chưa đọc` : ''}`} onClick={() => togglePopupChat(chat.key)}>
       <ConversationAvatar name={chat.name} image={chat.avatar} />
-      {unread > 0 && <span className="chat-dock-bubble-badge">{unread > 9 ? '9+' : unread}</span>}
+      {unread > 0 && <span className={dock.badge}>{unread > 9 ? '9+' : unread}</span>}
     </button>
-    <button type="button" className="chat-dock-bubble-close" aria-label={`Đóng chat với ${chat.name}`} onClick={() => closePopupChat(chat.key)}><Icon name="close" size={12} /></button>
+    <button type="button" className={dock.bubbleClose} aria-label={`Đóng chat với ${chat.name}`} onClick={() => closePopupChat(chat.key)}><Icon name="close" size={12} /></button>
   </div>;
 }
 
@@ -83,29 +84,29 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
     if (!draft.trim() || bytes > 10000 || !connected || sending) return;
     if (await sendZaloText(chat, text, quote.reply?.nativeId, quote.nativeQuote)) { quote.cancel(); setDraft((current) => current === draft ? '' : current); }
   }
-  return <section className="chat-dock-window" aria-label={`Chat với ${chat.name}`} onFocusCapture={() => markPopupSeen(chat.key)} {...drop.props}>
-    {drop.over && <div className="chat-drop-overlay" aria-hidden="true"><span>Thả tệp để gửi</span><small>{FILE_TYPES_HINT} {FILE_DROP_HINT}</small></div>}
-    <header className="chat-dock-window-header">
+  return <section className={dock.window} aria-label={`Chat với ${chat.name}`} onFocusCapture={() => markPopupSeen(chat.key)} {...drop.props}>
+    {drop.over && <div className={dock.dropOverlay} aria-hidden="true"><span className={dock.dropTitle}>Thả tệp để gửi</span><small className={dock.dropHint}>{FILE_TYPES_HINT} {FILE_DROP_HINT}</small></div>}
+    <header className={dock.header}>
       <ProfileAvatar profile={profile} />
-      <strong title={chat.name}><ChatName name={chat.name} scope={chatScope(backgroundId, (chat.group ? 'group:' : 'user:') + chat.threadId)} /></strong>
+      <strong className={dock.title} title={chat.name}><ChatName name={chat.name} scope={chatScope(backgroundId, (chat.group ? 'group:' : 'user:') + chat.threadId)} /></strong>
       {!chat.group && <>
-        <button type="button" className="chat-dock-call" aria-label="Gọi thoại" title="Gọi thoại (mở ứng dụng Zalo)" onClick={() => void openZaloForCall(chat.name).then(setCallNote)}><Icon name="phone" size={16} /></button>
-        <button type="button" className="chat-dock-call" aria-label="Gọi video" title="Gọi video (mở ứng dụng Zalo)" onClick={() => void openZaloForCall(chat.name).then(setCallNote)}><Icon name="camera" size={16} /></button>
+        <button type="button" className={dock.call} aria-label="Gọi thoại" title="Gọi thoại (mở ứng dụng Zalo)" onClick={() => void openZaloForCall(chat.name).then(setCallNote)}><Icon name="phone" size={16} /></button>
+        <button type="button" className={dock.call} aria-label="Gọi video" title="Gọi video (mở ứng dụng Zalo)" onClick={() => void openZaloForCall(chat.name).then(setCallNote)}><Icon name="camera" size={16} /></button>
       </>}
       <button type="button" aria-label="Thu nhỏ" title="Thu nhỏ" onClick={() => togglePopupChat(chat.key)}><Icon name="minus" size={16} /></button>
       <button type="button" aria-label="Đóng" title="Đóng" onClick={() => closePopupChat(chat.key)}><Icon name="close" size={16} /></button>
     </header>
-    {callNote && <div className="chat-dock-window-note" role="status">{callNote} <button type="button" onClick={() => setCallNote('')}>Đóng</button></div>}
+    {callNote && <div className={dock.note} role="status">{callNote} <button type="button" className={dock.noteButton} onClick={() => setCallNote('')}>Đóng</button></div>}
     <ConversationChatArea backgroundId={backgroundId} backgroundThread={(chat.group ? 'group:' : 'user:') + chat.threadId}
         reactionScope={connected && selectedAccount ? { channel: 'zalo', account: selectedAccount, threadId: chat.threadId, group: chat.group } : undefined}
       messages={messages}
       resetKey={chat.key}
       showSenderNames={chat.group}
-      renderAvatar={m => {
+      renderAvatar={message => {
         if (!chat.group) return <ProfileAvatar profile={profile} />;
-        const id = m.senderId;
+        const id = message.senderId;
         const peer = id ? threadProfiles['user:' + id] : undefined;
-        const name = peer?.name || m.sender || 'Thành viên';
+        const name = peer?.name || message.sender || 'Thành viên';
         return <ProfileAvatar profile={{ network: 'Zalo', name, image: peer?.image, memberOf: chat.name,
           onCall: id ? () => { void openZaloForCall(name).then(setCallNote); } : undefined,
           onChat: connected && selectedAccount && id && /^[1-9]\d{0,127}$/.test(id) && id !== selectedAccount ? () => {
@@ -113,17 +114,17 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
             openPopupChat({ key: `zalo:user:${id}`, channel: 'zalo', accountId: selectedAccount, name, avatar: peer?.image, threadId: id, group: false });
           } : undefined }} />;
       }}
-      isMedia={(m) => attachmentFor(m.id)?.kind === 'image' && !!attachmentFor(m.id)?.preview}
-      renderBody={(m) => <ZaloMessageBody message={m} attachment={attachmentFor(m.id)} onDownload={() => downloadZaloAttachment(chat, m.id)} onLoadVideo={() => loadZaloVideo(chat, m.id)} />}
-      downloadOf={(m) => attachmentFor(m.id)?.available ? () => downloadZaloAttachment(chat, m.id) : null}
+      isMedia={(message) => attachmentFor(message.id)?.kind === 'image' && !!attachmentFor(message.id)?.preview}
+      renderBody={(message) => <ZaloMessageBody message={message} attachment={attachmentFor(message.id)} onDownload={() => downloadZaloAttachment(chat, message.id)} onLoadVideo={() => loadZaloVideo(chat, message.id)} />}
+      downloadOf={(message) => attachmentFor(message.id)?.available ? () => downloadZaloAttachment(chat, message.id) : null}
       canReply={connected}
-      onReply={m => quote.start(m, attachmentFor(m.id))}
-        copyOf={(m) => messageCopy(m, attachmentFor(m.id))}
-      typeLabel={(m) => m.kind === 'image' ? 'Ảnh' : m.kind === 'file' ? 'Tệp' : 'Tin nhắn văn bản'}
+      onReply={message => quote.start(message, attachmentFor(message.id))}
+        copyOf={(message) => messageCopy(message, attachmentFor(message.id))}
+      typeLabel={(message) => message.kind === 'image' ? 'Ảnh' : message.kind === 'file' ? 'Tệp' : 'Tin nhắn văn bản'}
     />
-    {fileError && <div className="chat-dock-window-error" role="alert">{fileError}</div>}
-    {error && connected && <div className="chat-dock-window-error" role="alert">{error}</div>}
-    <ConversationChatInput media={()=>messages.map(m=>attachmentFor(m.id)?.preview)} accountKey={backgroundId} threadKey={(chat.group ? 'group:' : 'user:') + chat.threadId}
+    {fileError && <div className={dock.error} role="alert">{fileError}</div>}
+    {error && connected && <div className={dock.error} role="alert">{error}</div>}
+    <ConversationChatInput media={()=>messages.map(message=>attachmentFor(message.id)?.preview)} accountKey={backgroundId} threadKey={(chat.group ? 'group:' : 'user:') + chat.threadId}
       draft={draft}
       onDraftChange={setDraft}
       onSubmit={() => void submit()}

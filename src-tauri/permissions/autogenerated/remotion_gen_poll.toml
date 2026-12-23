@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remotion-gen-poll"
+description = "Enables the remotion_gen_poll command without any pre-configured scope."
+commands.allow = ["remotion_gen_poll"]
+
+[[permission]]
+identifier = "deny-remotion-gen-poll"
+description = "Denies the remotion_gen_poll command without any pre-configured scope."
+commands.deny = ["remotion_gen_poll"]

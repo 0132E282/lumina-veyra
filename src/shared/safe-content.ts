@@ -1,5 +1,5 @@
 // Allowlist-based email HTML sanitizer. It REBUILDS output from known-safe tokens instead of
-// filtering the input: unknown tags are dropped, attributes are discarded except a vetted
+// filtering the input: unrecognized tags are dropped, attributes are discarded except a vetted
 // <a href>, images/remote loads are never emitted (blocked by default), text is escaped.
 // Render the result only inside a sandboxed container; the native side still enforces its own checks.
 
@@ -37,20 +37,20 @@ export function safeHref(raw: string): string | null {
 
 function readTagEnd(html: string, from: number): number {
   let quote: string | null = null;
-  for (let i = from; i < html.length; i++) {
-    const c = html[i]!;
+  for (let index = from; index < html.length; index++) {
+    const character = html[index]!;
     if (quote) {
-      if (c === quote) quote = null;
-    } else if (c === '"' || c === "'") quote = c;
-    else if (c === ">") return i;
+      if (character === quote) quote = null;
+    } else if (character === '"' || character === "'") quote = character;
+    else if (character === ">") return index;
   }
   return -1;
 }
 
 function attr(tagSource: string, name: string): string | null {
   const re = new RegExp(`(?:^|[\\s/"'])${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, "i");
-  const m = re.exec(tagSource);
-  return m ? (m[2] ?? m[3] ?? m[4] ?? "") : null;
+  const match = re.exec(tagSource);
+  return match ? (match[2] ?? match[3] ?? match[4] ?? "") : null;
 }
 
 export function sanitizeEmailHtml(input: string): SanitizeResult {
@@ -58,45 +58,45 @@ export function sanitizeEmailHtml(input: string): SanitizeResult {
   let blockedImages = 0;
   let blockedLinks = 0;
   const stack: string[] = [];
-  let i = 0;
-  while (i < input.length) {
-    const lt = input.indexOf("<", i);
+  let index = 0;
+  while (index < input.length) {
+    const lt = input.indexOf("<", index);
     if (lt === -1) {
-      out += escapeText(input.slice(i));
+      out += escapeText(input.slice(index));
       break;
     }
-    out += escapeText(input.slice(i, lt));
+    out += escapeText(input.slice(index, lt));
     if (input.startsWith("<!--", lt)) {
       const end = input.indexOf("-->", lt + 4);
-      i = end === -1 ? input.length : end + 3;
+      index = end === -1 ? input.length : end + 3;
       continue;
     }
-    const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)/.exec(input.slice(lt, lt + 40));
-    if (!m) {
+    const match = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)/.exec(input.slice(lt, lt + 40));
+    if (!match) {
       // "<" not starting a tag (or "<!doctype", "<?xml"): treat as inert text up to next ">" if present.
       const gt = input.indexOf(">", lt);
       if (input[lt + 1] === "!" || input[lt + 1] === "?") {
-        i = gt === -1 ? input.length : gt + 1;
+        index = gt === -1 ? input.length : gt + 1;
       } else {
         out += "&lt;";
-        i = lt + 1;
+        index = lt + 1;
       }
       continue;
     }
-    const closing = m[1] === "/";
-    const name = m[2]!.toLowerCase();
-    const end = readTagEnd(input, lt + m[0].length);
+    const closing = match[1] === "/";
+    const name = match[2]!.toLowerCase();
+    const end = readTagEnd(input, lt + match[0].length);
     if (end === -1) {
-      i = input.length; // unterminated tag: drop the rest instead of guessing
+      index = input.length; // unterminated tag: drop the rest instead of guessing
       break;
     }
-    const source = input.slice(lt + m[0].length, end);
-    i = end + 1;
+    const source = input.slice(lt + match[0].length, end);
+    index = end + 1;
     if (!closing && DROP_CONTENT.has(name)) {
       const closeRe = new RegExp(`</${name}\\s*>`, "i");
-      const rest = input.slice(i);
+      const rest = input.slice(index);
       const found = closeRe.exec(rest);
-      i = found ? i + found.index + found[0].length : input.length;
+      index = found ? index + found.index + found[0].length : input.length;
       continue;
     }
     if (name === "img") {

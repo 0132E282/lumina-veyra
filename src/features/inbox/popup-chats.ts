@@ -1,3 +1,4 @@
+import { loadNotificationSettings } from '@/features/inbox/notification-settings';
 // Mini chat windows docked at the bottom right (Messenger style). Channel-neutral: a window only needs a
 // key, a title and a thread reference; the host component decides where the messages come from.
 import { useSyncExternalStore } from 'react';
@@ -15,7 +16,7 @@ export function openPopupChat(chat: Omit<PopupChat, 'minimized' | 'seenAt'>) {
   const expanded = next.filter((item) => !item.minimized);
   // Keep the screen usable: minimise the oldest expanded windows beyond the limit.
   for (const old of expanded.slice(0, Math.max(0, expanded.length - MAX_EXPANDED))) next = next.map((item) => item.key === old.key ? { ...item, minimized: true, seenAt: Date.now() } : item);
-  if (next.length > MAX_CHATS) next = next.filter((item) => !item.minimized || item.key === chat.key).length >= MAX_CHATS ? next.slice(next.length - MAX_CHATS) : next.filter((_, index) => index >= next.length - MAX_CHATS || !next[index]!.minimized);
+  if (next.length > MAX_CHATS) next = next.filter((item) => !item.minimized || item.key === chat.key).length >= MAX_CHATS ? next.slice(next.length - MAX_CHATS) : next.filter((_chat, index) => index >= next.length - MAX_CHATS || !next[index]!.minimized);
   set(next);
 }
 // The platform whose inbox the user is looking at right now (null when the inbox is not on screen).
@@ -24,7 +25,7 @@ export const setInboxActiveChannel = (channel: string | null) => { activeChannel
 
 /** A message arrived in a conversation that is not on screen: show it as a bubble at the corner, unless the user is looking at that platform's inbox. */
 export function bubbleForIncoming(platform: 'zalo' | 'messenger', chat: Omit<PopupChat, 'minimized' | 'seenAt'>) {
-  if (activeChannel === platform || activeChannel === 'all') return;
+  if (activeChannel === platform || activeChannel === 'all' || !loadNotificationSettings().bubbles) return;
   if (chats.some((item) => item.key === chat.key)) return; // already a window or a bubble
   const next = [...chats, { ...chat, minimized: true, seenAt: Date.now() - 5000 }];
   set(next.length > MAX_CHATS ? next.slice(next.length - MAX_CHATS) : next);

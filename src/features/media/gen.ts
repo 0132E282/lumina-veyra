@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getBrowserGoogleKey } from "@/features/ai/aiCli";
 import type { AspectRatio, ReferenceAsset } from "@/project";
+import type { JsonValue } from "@/shared/json";
 
 interface GenPoll {
   status: "running" | "done" | "error";
@@ -25,20 +26,20 @@ export function imageProvider(providers: GenProviders): "openai" | "google" | nu
 export async function blobToBase64(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
   return btoa(binary);
 }
 
 function base64ToBlob(data: string, mime: string): Blob {
   const binary = atob(data);
   const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
   return new Blob([bytes], { type: mime });
 }
 
-/** Video chỉ hỗ trợ 9:16 và 16:9; khung vuông được đổi sang 16:9. */
+/** Video API chỉ hỗ trợ 9:16 và 16:9; khung dọc (4:5) đổi sang 9:16, còn lại sang 16:9. */
 export function videoRatio(ratio: AspectRatio): "9:16" | "16:9" {
-  return ratio === "9:16" ? "9:16" : "16:9";
+  return ratio === "9:16" || ratio === "4:5" ? "9:16" : "16:9";
 }
 
 /** Chọn tối đa 3 ảnh tham chiếu (nhân vật trước, rồi bối cảnh), chỉ PNG/JPEG/WEBP. */
@@ -53,7 +54,7 @@ export async function generateMedia(options: { provider?: "openai" | "google"; k
   const refs = await Promise.all((options.provider === "openai" ? [] : options.refs ?? []).map(async (asset) => ({ mimeType: asset.type, data: await blobToBase64(asset.data) })));
   try {
     await invoke("media_gen_start", { requestId, kind: options.kind, prompt: options.prompt, aspectRatio: options.aspectRatio, durationSeconds: options.durationSeconds ?? null, refs, provider: options.provider ?? "google" });
-  } catch (error: unknown) {
+  } catch (error) {
     throw new Error(typeof error === "string" ? error : "Không gửi được yêu cầu tạo.");
   }
   const deadline = Date.now() + 12 * 60 * 1000;
@@ -79,11 +80,11 @@ async function generateBrowserMedia(options: { provider?: "openai" | "google"; k
     response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", { method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ model: options.kind === "video" ? "gemini-omni-1.2-flash" : "gemini-nano-banana-3", input, response_format: responseFormat }) });
   } catch { throw new Error("Không kết nối được Google từ trình duyệt. Kiểm tra mạng hoặc thử ứng dụng desktop."); }
   if (!response.ok) throw new Error(`Google từ chối yêu cầu (HTTP ${response.status}). Kiểm tra key, quyền model và thanh toán API.`);
-  const value: unknown = await response.json();
-  function findMedia(item: unknown): { data?: string; uri?: string; mime_type?: string } | null {
+  const value: JsonValue = await response.json();
+  function findMedia(item: JsonValue): { data?: string; uri?: string; mime_type?: string } | null {
     if (!item || typeof item !== "object") return null;
     if (Array.isArray(item)) { for (const child of item) { const found = findMedia(child); if (found) return found; } return null; }
-    const record = item as Record<string, unknown>;
+    const record = item;
     if (record.type === options.kind && (typeof record.data === "string" || typeof record.uri === "string")) return { data: typeof record.data === "string" ? record.data : undefined, uri: typeof record.uri === "string" ? record.uri : undefined, mime_type: typeof record.mime_type === "string" ? record.mime_type : undefined };
     for (const child of Object.values(record)) { const found = findMedia(child); if (found) return found; }
     return null;
@@ -99,4 +100,34 @@ async function generateBrowserMedia(options: { provider?: "openai" | "google"; k
     return file.blob();
   }
   throw new Error("Google không trả nội dung tạo ra.");
+}
+
+// ---- Remotion: agent CLI (Claude/Codex) viết cảnh, app render ra MP4; không cần key API video ----
+export interface RemotionProviders { claude: boolean; codex: boolean; node: boolean }
+export type VideoEngine = "claude" | "codex" | "api";
+export type RemotionPhase = "setup" | "agent" | "render" | "finished";
+export const REMOTION_PHASE_LABEL: Record<RemotionPhase, string> = { setup: "Chuẩn bị Remotion (lần đầu có thể mất vài phút)…", agent: "Agent đang viết cảnh…", render: "Đang render video…", finished: "" };
+
+export async function remotionProviders(): Promise<RemotionProviders> {
+  if (!isTauri()) return { claude: false, codex: false, node: false };
+  try { return await invoke<RemotionProviders>("remotion_gen_providers"); } catch { return { claude: false, codex: false, node: false }; }
+}
+
+export async function generateRemotionVideo(options: { agent: "claude" | "codex"; description: string; aspectRatio: string; durationSeconds: number; references?: ReferenceAsset[]; style?: string; font?: string; narration?: string; voice?: string; onPhase?: (phase: RemotionPhase) => void }): Promise<Blob> {
+  const requestId = crypto.randomUUID();
+  const references = await Promise.all(pickRefs(options.references ?? []).filter((asset) => asset.data.size <= 6 * 1024 * 1024).map(async (asset) => ({ mimeType: asset.type, data: await blobToBase64(asset.data) })));
+  try {
+    await invoke("remotion_gen_start", { requestId, provider: options.agent, description: options.description, aspectRatio: options.aspectRatio, durationSeconds: options.durationSeconds, references, style: options.style ?? null, font: options.font ?? null, narration: options.narration ?? null, voice: options.voice ?? null });
+  } catch (error) {
+    throw new Error(typeof error === "string" ? error : "Không gửi được yêu cầu tạo.");
+  }
+  const deadline = Date.now() + 45 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const poll = await invoke<GenPoll & { phase: RemotionPhase }>("remotion_gen_poll", { requestId });
+    options.onPhase?.(poll.phase);
+    if (poll.status === "error") throw new Error(poll.error ?? "Tạo không thành công.");
+    if (poll.status === "done" && poll.data) return base64ToBlob(poll.data, poll.mimeType ?? "video/mp4");
+  }
+  throw new Error("Quá thời gian chờ dựng video.");
 }

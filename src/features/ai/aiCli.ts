@@ -191,8 +191,15 @@ export function selectModel(id: string) {
   setState({ model: id });
 }
 
+/** Trạng thái AI hiện tại cho code ngoài React (không đăng ký theo dõi). */
+export function getAiState(): AiState { return state; }
 export function useAi(): AiState {
   return useSyncExternalStore(subscribe, () => state);
+}
+
+/** Biểu tượng thương hiệu của nhà cung cấp model (Claude, OpenAI/ChatGPT, Gemini). */
+export function providerIcon(provider: ProviderId): string {
+  return provider === "claude" || provider === "anthropic" ? "/brand-icons/claude.svg" : provider === "google" ? "/brand-icons/googlegemini.svg" : "/brand-icons/openai.svg";
 }
 
 export function modelOption(id: string | null): ModelOption | undefined {
@@ -220,9 +227,11 @@ export const MCP_PROVIDERS: ProviderId[] = ["claude"];
 export function supportsAgentApps(provider: ProviderId): boolean { return MCP_PROVIDERS.includes(provider); }
 
 /** `useApps`: chỉ khung Agent bật; các lời gọi AI nền (gợi ý trả lời, tóm tắt...) không bao giờ gắn ứng dụng ngoài. */
-export async function startChat(requestId: string, option: ModelOption, effort: Effort, prompt: string, useApps = false): Promise<void> {
+/** Chỉ ChatGPT (Codex) nhận ảnh đính kèm; các model khác chỉ đọc chữ. */
+export const supportsImages = (provider: ProviderId) => provider === "codex";
+export async function startChat(requestId: string, option: ModelOption, effort: Effort, prompt: string, useApps = false, images: string[] = []): Promise<void> {
   const key = sessionKey(option.provider);
-  await invoke("ai_cli_start", { requestId, provider: option.provider, model: option.model, effort, prompt, useApps: useApps && supportsAgentApps(option.provider) });
+  await invoke("ai_cli_start", { requestId, provider: option.provider, model: option.model, effort, prompt, useApps: useApps && supportsAgentApps(option.provider), images: images.length ? images : null });
   setState({ requests: { ...state.requests, [key]: (state.requests[key] ?? 0) + 1 } });
 }
 export function pollChat(requestId: string): Promise<ChatPoll> {
@@ -248,7 +257,7 @@ export async function loginProvider(id: ProviderId): Promise<void> {
       await refreshProviders();
       if (state.providers.some((item) => item.id === id && item.loggedIn === true)) break;
     }
-  } catch (error: unknown) {
+  } catch (error) {
     setState({ error: typeof error === "string" ? error : "Không mở được màn hình đăng nhập." });
   } finally {
     setState({ loggingIn: null });

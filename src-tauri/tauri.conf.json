@@ -29,7 +29,6 @@
   },
   "bundle": {
     "active": true,
-    "resources": { "messenger-profile.cjs": "messenger-profile.cjs", "../node_modules/playwright-core/": "node_modules/playwright-core/" },
     "targets": [
       "app",
       "dmg",

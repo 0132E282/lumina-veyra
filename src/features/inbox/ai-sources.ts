@@ -2,6 +2,7 @@ import { createContext } from 'react';
 import { foldName, parseMention } from '@/features/chat/ai-commands';
 import { hasMultipleSenders, messageKey, type ChannelController } from '@/features/inbox/channel';
 import type { ZaloChatMessage } from '@/features/inbox/ConversationZaloPersonalView';
+import { isPersonalAccountId } from '@/features/messenger/helpers.mjs';
 
 export type Source = { media?: string[]; send?: (text: string) => Promise<boolean>; accountKey: string; threadKey: string; channel: ChannelController['channel'] | 'zalo'; id: string; name: string; owner: string; group: boolean; info: string; lines: string[] };
 type Sources = () => Source[];
@@ -38,7 +39,7 @@ export function inboxSources(zalo: ZaloData, channels: ChannelController[]) {
   const rows: Source[] = [];
   const account = zalo.selectedAccount;
   if (account) {
-    const owner = 'Zalo · ' + (zalo.accounts.find(a => a.id === account)?.name || account);
+    const owner = 'Zalo · ' + (zalo.accounts.find(item => item.id === account)?.name || account);
     const verified = [new Set(zalo.verifiedDirect), new Set(zalo.verifiedGroups)] as const;
     const friends = new Set(zalo.friends);
     const byThread = new Map<string, Source>();
@@ -59,39 +60,39 @@ export function inboxSources(zalo: ZaloData, channels: ChannelController[]) {
       return next;
     }
     for (const group of zalo.groups) get(group.id, true, group.name ?? undefined);
-    for (const m of zalo.messages) {
-      if (m.accountId && m.accountId !== account) continue;
-      const row = get(m.threadId, m.group, m.group || m.self ? undefined : m.sender);
-      const preview = zalo.attachments?.[row.threadKey + ':' + m.id]?.preview;
-      if (preview && !m.accountId && zalo.status === 'Đã kết nối · thử nghiệm') (row.media ??= []).push(preview);
-      if (m.group && !m.self && m.senderId && m.sender) get(m.senderId, false, m.sender);
-      if (!m.kind && !m.unsupported) append(row, m);
+    for (const chatMessage of zalo.messages) {
+      if (chatMessage.accountId && chatMessage.accountId !== account) continue;
+      const row = get(chatMessage.threadId, chatMessage.group, chatMessage.group || chatMessage.self ? undefined : chatMessage.sender);
+      const preview = zalo.attachments?.[row.threadKey + ':' + chatMessage.id]?.preview;
+      if (preview && !chatMessage.accountId && zalo.status === 'Đã kết nối · thử nghiệm') (row.media ??= []).push(preview);
+      if (chatMessage.group && !chatMessage.self && chatMessage.senderId && chatMessage.sender) get(chatMessage.senderId, false, chatMessage.sender);
+      if (!chatMessage.kind && !chatMessage.unsupported) append(row, chatMessage);
     }
     for (const [key, profile] of Object.entries(zalo.threadProfiles)) {
       if (key.startsWith('user:') && profile.name) get(key.slice(5), false, profile.name);
     }
     rows.push(...byThread.values());
   }
-  for (const c of channels) {
-    const owners = new Map(c.accounts.map(a => [a.id, a]));
-    for (const t of c.threads) {
-      const a = owners.get(t.accountId);
-      if (!a || (a.id === 'personal' && !a.backgroundId)) continue;
-      const messages = c.messages[messageKey(a.id, t.id)] ?? [];
-      const row: Source = { channel: c.channel, accountKey: a.backgroundId || c.channel + ':' + a.id, threadKey: t.id, id: JSON.stringify([c.channel, a.backgroundId || a.id, t.id]),
-        owner: c.label + ' · ' + (c.channel === 'mail' ? a.id : a.name || a.id), name: t.name,
-        group: t.mail ? t.mail.senders.length > 1 : t.group ?? hasMultipleSenders(messages),
-        info: t.mail ? [t.mail.subject, ...t.mail.senders].filter(Boolean).join(' · ') : '', lines: [] };
-      if (c.channel === 'messenger' && a.connected && (c.canSendThread?.(a.id, t.id) ?? c.canSendTo?.(a.id) ?? c.canSend))
-        row.send = text => c.send(a.id, t.id, text);
-      if (c.channel !== 'mail' && a.connected) {
-        for (const m of messages) if (m.image) (row.media ??= []).push(m.image);
+  for (const controller of channels) {
+    const owners = new Map(controller.accounts.map(account => [account.id, account]));
+    for (const thread of controller.threads) {
+      const account = owners.get(thread.accountId);
+      if (!account || (isPersonalAccountId(account.id) && !account.backgroundId)) continue;
+      const messages = controller.messages[messageKey(account.id, thread.id)] ?? [];
+      const row: Source = { channel: controller.channel, accountKey: account.backgroundId || controller.channel + ':' + account.id, threadKey: thread.id, id: JSON.stringify([controller.channel, account.backgroundId || account.id, thread.id]),
+        owner: controller.label + ' · ' + (controller.channel === 'mail' ? account.id : account.name || account.id), name: thread.name,
+        group: thread.mail ? thread.mail.senders.length > 1 : thread.group ?? hasMultipleSenders(messages),
+        info: thread.mail ? [thread.mail.subject, ...thread.mail.senders].filter(Boolean).join(' · ') : '', lines: [] };
+      if (controller.channel === 'messenger' && account.connected && (controller.canSendThread?.(account.id, thread.id) ?? controller.canSendTo?.(account.id) ?? controller.canSend))
+        row.send = text => controller.send(account.id, thread.id, text);
+      if (controller.channel !== 'mail' && account.connected) {
+        for (const message of messages) if (message.image) (row.media ??= []).push(message.image);
       }
-      for (const m of messages) if (!m.kind && !m.delivery) {
-        if (c.channel === 'mail') row.lines.push((m.id.startsWith('preview-') ? 'Xem trước · ' : '') + m.sender + ' · ' + m.text);
-        else append(row, m);
+      for (const message of messages) if (!message.kind && !message.delivery) {
+        if (controller.channel === 'mail') row.lines.push((message.id.startsWith('preview-') ? 'Xem trước · ' : '') + message.sender + ' · ' + message.text);
+        else append(row, message);
       }
-      if (!messages.length && t.preview) row.lines.push('Xem trước · ' + t.preview.slice(0, 600));
+      if (!messages.length && thread.preview) row.lines.push('Xem trước · ' + thread.preview.slice(0, 600));
       rows.push(row);
     }
   }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-messenger-personal-accounts"
+description = "Enables the messenger_personal_accounts command without any pre-configured scope."
+commands.allow = ["messenger_personal_accounts"]
+
+[[permission]]
+identifier = "deny-messenger-personal-accounts"
+description = "Denies the messenger_personal_accounts command without any pre-configured scope."
+commands.deny = ["messenger_personal_accounts"]

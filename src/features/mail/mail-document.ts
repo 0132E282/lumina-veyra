@@ -12,7 +12,7 @@ const TAGS = new Set([
   "section", "article", "header", "footer", "figure", "figcaption", "main", "nav", "aside",
 ]);
 const VOID = new Set(["br", "hr", "img", "col"]);
-// Tag AND its content are dropped (everything else unknown is dropped but its text is kept).
+// Tag AND its content are dropped (everything else unrecognized is dropped but its text is kept).
 const DROP_CONTENT = new Set(["script", "iframe", "frame", "frameset", "object", "embed", "applet", "template", "svg", "math", "noscript", "title", "textarea", "select", "option", "audio", "video", "canvas", "xmp", "noembed", "noframes"]);
 const GLOBAL_ATTRS = new Set(["style", "class", "align", "valign", "width", "height", "bgcolor", "color", "dir", "lang", "title", "border", "cellpadding", "cellspacing", "colspan", "rowspan", "nowrap", "face", "size", "role"]);
 const SAFE_SCHEMES = new Set(["http:", "https:", "mailto:"]);
@@ -75,24 +75,24 @@ function sanitizeStyleAttr(value: string, counters: Counters, allowRemote: boole
 function parseAttrs(source: string): Array<[string, string]> {
   const list: Array<[string, string]> = [];
   const re = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(source))) list.push([m[1]!.toLowerCase(), decodeEntities(m[2] ?? m[3] ?? m[4] ?? "")]);
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(source))) list.push([match[1]!.toLowerCase(), decodeEntities(match[2] ?? match[3] ?? match[4] ?? "")]);
   return list;
 }
 
 function readTagEnd(html: string, from: number): number {
   let quote: string | null = null;
-  for (let i = from; i < html.length; i++) {
-    const c = html[i]!;
-    if (quote) { if (c === quote) quote = null; } else if (c === '"' || c === "'") quote = c; else if (c === ">") return i;
+  for (let index = from; index < html.length; index++) {
+    const character = html[index]!;
+    if (quote) { if (character === quote) quote = null; } else if (character === '"' || character === "'") quote = character; else if (character === ">") return index;
   }
   return -1;
 }
 
 function isPixel(attrs: Array<[string, string]>): boolean {
-  const num = (n: string) => { const v = attrs.find(([k]) => k === n)?.[1]; return v === undefined ? null : parseFloat(v); };
-  const w = num("width"), h = num("height");
-  return (w !== null && w <= 2) || (h !== null && h <= 2);
+  const num = (name: string) => { const value = attrs.find(([key]) => key === name)?.[1]; return value === undefined ? null : parseFloat(value); };
+  const width = num("width"), height = num("height");
+  return (width !== null && width <= 2) || (height !== null && height <= 2);
 }
 
 export function sanitizeMailHtml(input: string, opts: { allowRemoteImages?: boolean } = {}): MailDocument {
@@ -101,40 +101,40 @@ export function sanitizeMailHtml(input: string, opts: { allowRemoteImages?: bool
   let trackingPixels = 0;
   let out = "";
   const stack: string[] = [];
-  let i = 0;
-  while (i < input.length) {
-    const lt = input.indexOf("<", i);
-    if (lt === -1) { out += escapeText(input.slice(i)); break; }
-    out += escapeText(input.slice(i, lt));
+  let index = 0;
+  while (index < input.length) {
+    const lt = input.indexOf("<", index);
+    if (lt === -1) { out += escapeText(input.slice(index)); break; }
+    out += escapeText(input.slice(index, lt));
     if (input.startsWith("<!--", lt)) {
       const end = input.indexOf("-->", lt + 4);
-      i = end === -1 ? input.length : end + 3;
+      index = end === -1 ? input.length : end + 3;
       continue;
     }
-    const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/.exec(input.slice(lt, lt + 60));
-    if (!m) {
+    const match = /^<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/.exec(input.slice(lt, lt + 60));
+    if (!match) {
       const gt = input.indexOf(">", lt);
-      if (input[lt + 1] === "!" || input[lt + 1] === "?") i = gt === -1 ? input.length : gt + 1;
-      else { out += "&lt;"; i = lt + 1; }
+      if (input[lt + 1] === "!" || input[lt + 1] === "?") index = gt === -1 ? input.length : gt + 1;
+      else { out += "&lt;"; index = lt + 1; }
       continue;
     }
-    const closing = m[1] === "/";
-    const raw = m[2]!.toLowerCase();
-    const end = readTagEnd(input, lt + m[0].length);
+    const closing = match[1] === "/";
+    const raw = match[2]!.toLowerCase();
+    const end = readTagEnd(input, lt + match[0].length);
     if (end === -1) break; // unterminated tag: drop the rest instead of guessing
-    const source = input.slice(lt + m[0].length, end);
-    i = end + 1;
+    const source = input.slice(lt + match[0].length, end);
+    index = end + 1;
     if (!closing && raw === "style") {
-      const found = /<\/style\s*>/i.exec(input.slice(i));
-      const css = sanitizeCss(input.slice(i, found ? i + found.index : input.length), counters, allowRemote);
-      i = found ? i + found.index + found[0].length : input.length;
+      const found = /<\/style\s*>/i.exec(input.slice(index));
+      const css = sanitizeCss(input.slice(index, found ? index + found.index : input.length), counters, allowRemote);
+      index = found ? index + found.index + found[0].length : input.length;
       if (css.trim()) out += `<style>${css}</style>`;
       continue;
     }
     if (raw === "embed" || raw === "frame" || raw === "source" || raw === "track") continue; // void elements: no content to skip
     if (!closing && DROP_CONTENT.has(raw)) {
-      const found = new RegExp(`</${raw}\\s*>`, "i").exec(input.slice(i));
-      i = found ? i + found.index + found[0].length : input.length;
+      const found = new RegExp(`</${raw}\\s*>`, "i").exec(input.slice(index));
+      index = found ? index + found.index + found[0].length : input.length;
       continue;
     }
     // <body> keeps its colours/background as a wrapper div; html/head/meta/link/base/form/input... are dropped (text kept).
@@ -149,7 +149,7 @@ export function sanitizeMailHtml(input: string, opts: { allowRemoteImages?: bool
     let html = `<${name}`;
     if (raw === "body") html += ' class="lm-body"';
     if (name === "img") {
-      const src = safeImageSrc(attrs.find(([k]) => k === "src")?.[1] ?? "");
+      const src = safeImageSrc(attrs.find(([key]) => key === "src")?.[1] ?? "");
       if (src === null) { continue; }
       const pixel = isPixel(attrs);
       if (src.remote) {
@@ -159,7 +159,7 @@ export function sanitizeMailHtml(input: string, opts: { allowRemoteImages?: bool
       html += ` src="${escapeAttr(src.url)}"`;
     }
     for (const [key, value] of attrs) {
-      if (key === "style") { const s = sanitizeStyleAttr(value, counters, allowRemote); if (s) html += ` style="${escapeAttr(s)}"`; }
+      if (key === "style") { const text = sanitizeStyleAttr(value, counters, allowRemote); if (text) html += ` style="${escapeAttr(text)}"`; }
       else if (key === "alt" && name === "img") html += ` alt="${escapeAttr(value.slice(0, 300))}"`;
       else if (key === "href" && name === "a") {
         const safe = safeExternalUrl(value);
@@ -192,5 +192,5 @@ export function mailCsp(allowRemoteImages: boolean): string {
 /** Complete srcdoc: CSP first, light colour scheme (mail keeps its own colours on white even in the dark theme). */
 export function buildMailSrcdoc(html: string, allowRemoteImages: boolean): string {
   const csp = mailCsp(allowRemoteImages).replace(/"/g, "&quot;");
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="color-scheme" content="light"><meta name="referrer" content="no-referrer"><base target="_blank"><style>html{overflow:hidden}html,body{margin:0;padding:0;background:#fff;color:#202124}.lm-root{transform-origin:0 0}body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow-wrap:anywhere;word-break:normal}.lm-body{margin:0}img{max-width:100%;height:auto;border:0}a{color:#1a0dab}table{border-collapse:collapse}</style></head><body><div class="lm-root">${html}</div></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="color-scheme" content="light"><meta name="referrer" content="no-referrer"><base target="_blank"><style>html{overflow:hidden}html,body{margin:0;padding:0;background:#fff;color:#202124}.lm-root{transform-origin:0 0}body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow-wrap:break-word;word-break:normal}.lm-body{margin:0}img{max-width:100%;height:auto;border:0}a{color:#1a0dab}table{border-collapse:collapse}</style></head><body><div class="lm-root">${html}</div></body></html>`;
 }

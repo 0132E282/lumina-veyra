@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-discord-personal-send-file"
+description = "Enables the discord_personal_send_file command without any pre-configured scope."
+commands.allow = ["discord_personal_send_file"]
+
+[[permission]]
+identifier = "deny-discord-personal-send-file"
+description = "Denies the discord_personal_send_file command without any pre-configured scope."
+commands.deny = ["discord_personal_send_file"]
