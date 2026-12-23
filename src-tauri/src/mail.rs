@@ -291,21 +291,32 @@ pub fn parse_bodies(raw: &[u8]) -> Result<Bodies, String> {
 }
 
 /// Crude tag stripper used only for previews/plain fallback; the HTML itself is sanitized in the webview.
+/// Comments (also the "<!--[if mso]>…<![endif]-->" blocks), and the elements that hold no readable text (style, script, head, title…) are dropped together with what is inside them.
 pub fn html_to_text(html: &str) -> String {
+    const HIDDEN: [&str; 6] = ["script", "style", "head", "title", "noscript", "template"];
     let mut out = String::with_capacity(html.len() / 2);
     let lower = html.to_ascii_lowercase();
-    let mut i = 0;
     let bytes = html.as_bytes();
+    let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'<' {
-            let skip_to = ["script", "style", "head"].iter().find(|t| lower[i + 1..].starts_with(*t)).and_then(|t| lower[i..].find(&format!("</{t}")).map(|p| i + p));
-            let from = skip_to.unwrap_or(i);
-            match html[from..].find('>') { Some(end) => { i = from + end + 1; out.push(' '); } None => break }
-        } else {
+        if bytes[i] != b'<' {
             let ch = html[i..].chars().next().unwrap_or(' ');
             out.push(ch);
             i += ch.len_utf8();
+            continue;
         }
+        out.push(' ');
+        if lower[i..].starts_with("<!--") {
+            i = lower[i..].find("-->").map_or(bytes.len(), |end| i + end + 3);
+            continue;
+        }
+        // The name must end at the tag name ("head" is not "header").
+        let hidden = HIDDEN.iter().find(|name| lower[i + 1..].starts_with(**name) && !lower.as_bytes().get(i + 1 + name.len()).is_some_and(u8::is_ascii_alphanumeric));
+        let from = match hidden {
+            Some(name) => match lower[i..].find(&format!("</{name}")) { Some(end) => i + end, None => break },
+            None => i,
+        };
+        match html[from..].find('>') { Some(end) => i = from + end + 1, None => break }
     }
     let decoded = out.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&");
     decoded.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n").chars().take(MAX_TEXT_CHARS).collect()

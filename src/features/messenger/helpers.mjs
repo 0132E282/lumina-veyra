@@ -2,7 +2,7 @@
 export const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export function sortConversations(list) {
-  return [...list].sort((a, b) => (Number(b.updatedTime) || 0) - (Number(a.updatedTime) || 0));
+  return [...list].sort((left, right) => (Number(right.updatedTime) || 0) - (Number(left.updatedTime) || 0));
 }
 
 // Oldest first, de-duplicated by id (later entries win), stable for equal timestamps.
@@ -10,7 +10,7 @@ export function mergeMessages(previous, incoming) {
   const byId = new Map();
   for (const message of previous) byId.set(message.id, message);
   for (const message of incoming) byId.set(message.id, message);
-  return [...byId.values()].map((message, index) => ({ message, index })).sort((a, b) => (Number(a.message.createdTime) || 0) - (Number(b.message.createdTime) || 0) || a.index - b.index).map((item) => item.message);
+  return [...byId.values()].map((message, index) => ({ message, index })).sort((left, right) => (Number(left.message.createdTime) || 0) - (Number(right.message.createdTime) || 0) || left.index - right.index).map((item) => item.message);
 }
 
 // Meta only allows replies within 24h of the customer's last message. Unknown (no customer message loaded) is not "expired": the backend decides.
@@ -48,3 +48,10 @@ export function previewText(snippet, unreadCount) {
 }
 
 export const threadKey = (accountId, conversationId) => `messenger:${accountId}|${conversationId}`;
+
+// Inbox account ids of personal Messenger accounts: "personal:<Facebook id, or slot until it is known>".
+export const personalAccountId = (key) => `personal:${key}`;
+export const isPersonalAccountId = (id) => id === 'personal' || (typeof id === 'string' && id.startsWith('personal:'));
+export const personalAccountKey = (id) => (isPersonalAccountId(id) && id.length > 9 ? id.slice(9) : '');
+/** Key of everything Lumina stores for the account itself (labels, pins, notes, wallpaper). */
+export const personalOwner = (facebookId) => (facebookId ? `messenger:personal:${facebookId}` : undefined);

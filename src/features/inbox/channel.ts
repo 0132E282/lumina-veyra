@@ -3,10 +3,12 @@
 // never touches the inbox layout. Provider secrets stay native (OS keychain); only these plain DTOs cross.
 import type { ComponentType } from 'react';
 
-export type ChannelId = 'messenger' | 'mail' | 'linkedin';
+export type ChannelId = 'messenger' | 'mail' | 'linkedin' | 'discord';
 export type ChannelAccount = { id: string; backgroundId?: string; name: string | null; avatar?: string; connected: boolean; /** Unread count shown next to the account and summed into the channel total. */ unread?: number };
-export type ChannelThread = { mail?: { subject: string; senders: string[] }; localAccount?: string; facebookProfile?: string; id: string; group?: boolean; accountId: string; name: string; avatar?: string; preview: string; /** ms since epoch */ timestamp: number; unread?: boolean; /** A conversation with someone the user never answered; listed under the "người lạ" tab. */ stranger?: boolean };
-export type ChannelMessage = { sticker?: boolean; senderId?: string; id: string; sender: string; text: string; /** seconds or ms since epoch, as a string */ timestamp: string; self: boolean; reactionToken?: string; reactionIcons?: string; delivery?: 'sending' | 'failed' | 'preview'; kind?: 'file' | 'image'; /** Small inline photo as a data URL. */ image?: string; /** Raw email HTML; the view sanitizes it before rendering. */ html?: string; /** Mail only, from the mail server: sender/recipient addresses and attachment names (no bytes). */ mailInfo?: { from: string; to: string; attachments: { name: string; size: number }[] } };
+/** A server-like grouping of a channel's conversations (a Discord server). */
+export type ChannelSpace = { id: string; accountId: string; name: string; icon?: string };
+export type ChannelThread = { /** Portraits of some members of a group, when the service shows them; the list then draws a collage. */ avatars?: string[]; /** Somebody tagged the user in this conversation and it is not read yet. */ mentioned?: boolean; /** Name of the space the conversation belongs to, for lists that mix spaces. */ spaceName?: string; /** Id of the ChannelSpace this conversation belongs to; such conversations only show once their space is picked. */ space?: string; /** Header the conversation is listed under inside its space, and its indent step. */ section?: string; depth?: number; mail?: { subject: string; senders: string[] }; localAccount?: string; facebookProfile?: string; id: string; group?: boolean; /** People in a group, when the provider shows the count. */ members?: number; accountId: string; name: string; avatar?: string; preview: string; /** ms since epoch */ timestamp: number; unread?: boolean; /** A conversation with someone the user never answered; listed under the "người lạ" tab. */ stranger?: boolean };
+export type ChannelMessage = { /** The sender's own colour for the name (a role colour), when the service has one. */ senderColor?: string; /** A small label after the sender's name ("APP" for a bot). */ senderBadge?: string; sticker?: boolean; senderId?: string; id: string; sender: string; text: string; /** seconds or ms since epoch, as a string */ timestamp: string; self: boolean; reactionToken?: string; reactionIcons?: string; delivery?: 'sending' | 'failed' | 'preview'; kind?: 'file' | 'image'; /** The sender's picture (a group chat: shown beside their messages). */ avatar?: string; /** People tagged in the text, spelled as in it; shown highlighted. */ mentions?: string[]; /** The text carries light markdown (bold, italic, code, code blocks, headings, bullets, links) that the view renders. */ rich?: boolean; /** Reactions other people left on the message (shown, not clickable). */ reactions?: { emoji: string; count: number; /** A custom emoji that is a picture rather than a character. */ image?: string }[]; /** Names of attached files, shown as file chips. */ files?: string[]; /** All photos when a message has several (the first is also `image`). */ images?: string[]; /** The message this one answers; `targetId` is that message when it is among the loaded ones. */ reply?: { sender: string; text: string; targetId?: string }; /** Link previews: title, a short description and the address. */ embeds?: { author?: string; title: string; description: string; url: string; color?: string; fields?: { name: string; value: string }[] }[]; /** Small inline photo as a data URL. */ image?: string; /** Raw email HTML; the view sanitizes it before rendering. */ html?: string; /** Mail only, from the mail server: sender/recipient addresses and attachment names (no bytes). */ mailInfo?: { from: string; to: string; attachments: { name: string; size: number }[] } };
 
 // Some providers omit the group flag. Keep author names when several people speak.
 export function hasMultipleSenders(messages: ChannelMessage[]) {
@@ -19,12 +21,18 @@ export function hasMultipleSenders(messages: ChannelMessage[]) {
   return false;
 }
 
+/** A message the service shows as pinned in a conversation. */
+export type ChannelPin = { id: string; sender: string; text: string; mentions?: string[]; avatar?: string | null; /** Photos of the pinned message, as small data URLs. */ images?: string[]; /** ms since epoch */ createdTime: number };
+/** The reactions the message menu offers. */
+export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🎉', '✅', '👀', '🔥'] as const;
 export type ChannelController = {
   channel: ChannelId;
   label: string;
   status: 'disconnected' | 'connecting' | 'connected' | 'error';
   error: string | null;
   accounts: ChannelAccount[];
+  /** Servers listed under the accounts in the sidebar. */
+  spaces?: ChannelSpace[];
   /** Threads of every account; the view filters by the selected account. */
   threads: ChannelThread[];
   /** Messages by `${accountId}:${threadId}`. */
@@ -47,6 +55,17 @@ export type ChannelController = {
   refresh: () => Promise<void>;
   openThread: (accountId: string, threadId: string) => Promise<void>;
   send: (accountId: string, threadId: string, text: string, html?: string, typing?: boolean) => Promise<boolean>;
+  /** Optional: who is writing right now, by `${accountId}:${threadId}`, as the service words it ("Jason đang nhập…"). */
+  typing?: Record<string, string>;
+  /** Optional: the member list the service shows for a conversation, by `${accountId}:${threadId}`, with the group each name sits under ("Trực tuyến"). */
+  members?: Record<string, { name: string; group: string; color?: string; status?: string; badge?: string; note?: string; avatar?: string | null }[]>;
+  /** Optional: leave a reaction (one of QUICK_REACTIONS) on a message on the service itself. */
+  react?: (accountId: string, threadId: string, messageId: string, emoji: string) => Promise<boolean>;
+  /** Optional: change or remove one of the user's own messages on the service itself (only for channels that can). */
+  editMessage?: (accountId: string, threadId: string, messageId: string, text: string) => Promise<boolean>;
+  deleteMessage?: (accountId: string, threadId: string, messageId: string) => Promise<boolean>;
+  /** Optional: the messages pinned in a conversation, read from the service on request. */
+  loadPins?: (accountId: string, threadId: string) => Promise<ChannelPin[]>;
   /** Optional: attach and send a file (the inbox validates type and size first). */
   sendFile?: (accountId: string, threadId: string, file: File) => Promise<boolean>;
   removeAccount: (accountId: string) => Promise<void>;
@@ -72,5 +91,5 @@ export const isUnreadThread = (thread: ChannelThread, pref: ThreadPref | undefin
 /** List order: pinned first, then unread, then the newest message first. */
 export function compareThreads(prefs: Record<string, ThreadPref> | undefined) {
   const rank = (thread: ChannelThread) => { const pref = prefs?.[threadPrefId(thread)]; return (pref?.pinned ? 2 : 0) + (isUnreadThread(thread, pref) ? 1 : 0); };
-  return (a: ChannelThread, b: ChannelThread) => rank(b) - rank(a) || b.timestamp - a.timestamp;
+  return (left: ChannelThread, right: ChannelThread) => rank(right) - rank(left) || right.timestamp - left.timestamp;
 }

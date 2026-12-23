@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { sourceSnapshot, type Source } from '@/features/inbox/ai-sources';
 
+const draftButton = "cursor-pointer rounded-[10px] border-0 px-3.75 py-2.25 text-inherit hover:enabled:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)] disabled:cursor-default disabled:opacity-50";
+
 export function DraftReview({ target, answer, close, sent }: {
   target: Source; answer: string; close: () => void; sent: () => void;
 }) {
@@ -23,13 +25,13 @@ export function DraftReview({ target, answer, close, sent }: {
     setError('Chưa xác nhận được việc gửi. Kiểm tra hội thoại trước khi thử lại.');
     setPending(false);
   }
-  return <dialog className="ai-connect draft-review" ref={dialog} onCancel={e => { e.preventDefault(); if (!pending) close(); }}>
-    <h3>Gửi {target.group ? 'vào nhóm' : 'cho'} {target.name}</h3>
-    <p>{target.owner}</p>
-    <textarea aria-label="Nội dung gửi" value={body} disabled={pending} onChange={e => edit(e.target.value)} />
-    {(error || tooLong) && <p role="alert">{tooLong ? 'Nội dung quá dài.' : error}</p>}
-    <footer><button disabled={pending} onClick={close}>Hủy</button>
-      <button disabled={pending || tooLong || !body.trim()} onClick={submit}>{pending ? 'Đang gửi…' : 'Xác nhận gửi'}</button>
+  return <dialog className="w-[min(500px,92vw)] rounded-[20px] border border-(--line) bg-(--surface) p-[22px] text-(--ink) backdrop:bg-[#0005]" ref={dialog} onCancel={event => { event.preventDefault(); if (!pending) close(); }}>
+    <h3 className="m-0 wrap-anywhere">Gửi {target.group ? 'vào nhóm' : 'cho'} {target.name}</h3>
+    <p className="mt-1.5 mb-3.5 text-sm text-(--muted)">{target.owner}</p>
+    <textarea className="h-[min(200px,40vh)] w-full resize-y rounded-xl border border-(--line) bg-(--soft) p-3 leading-normal text-inherit" aria-label="Nội dung gửi" value={body} disabled={pending} onChange={event => edit(event.target.value)} />
+    {(error || tooLong) && <p role="alert" className="mt-1.5 mb-3.5 px-3.5 text-sm text-[#d54646]">{tooLong ? 'Nội dung quá dài.' : error}</p>}
+    <footer className="mt-3.5 flex justify-end gap-2.5"><button className={draftButton + " bg-(--soft)"} disabled={pending} onClick={close}>Hủy</button>
+      <button className={draftButton + " bg-(--blue) text-white"} disabled={pending || tooLong || !body.trim()} onClick={submit}>{pending ? 'Đang gửi…' : 'Xác nhận gửi'}</button>
     </footer>
   </dialog>;
 }

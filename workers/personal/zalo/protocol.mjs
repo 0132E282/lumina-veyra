@@ -61,7 +61,7 @@ export function startConnection(adapter, emit, terminate, timeoutMs = 240000, gr
       let friendsTimer;
       const expired = new Promise((_, reject) => { friendsTimer = setTimeout(() => reject(new Error('timeout')), groupTimeoutMs); });
       void Promise.race([adapter.listFriends(), expired])
-        .then((ids) => { if (!finished) emit({ type: 'friends', ids }); })
+        .then((ids) => { if (finished) return; emit({ type: 'friends', ids }); if (typeof adapter.friendNames === 'function') emit({ type: 'friend_names', names: adapter.friendNames() }); })
         .catch(() => { if (!finished) emit({ type: 'friends_error' }); })
         .finally(() => clearTimeout(friendsTimer));
     }

@@ -1,13 +1,16 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 
-export type NotificationSettings = { sound: boolean; doNotDisturb: boolean; preview: 'sender' | 'full' | 'hidden' };
+/** Quiet hours: no desktop notifications between `quietFrom` and `quietTo` ("HH:MM", local time; may cross midnight). `bubbles`: show a small chat bubble at the screen corner for a new message. */
+export type NotificationSettings = { sound: boolean; doNotDisturb: boolean; preview: 'sender' | 'full' | 'hidden'; quiet: boolean; quietFrom: string; quietTo: string; bubbles: boolean };
 const KEY = 'lumina-notification-settings';
-const DEFAULTS: NotificationSettings = { sound: true, doNotDisturb: false, preview: 'sender' };
+const DEFAULTS: NotificationSettings = { sound: true, doNotDisturb: false, preview: 'sender', quiet: false, quietFrom: '22:00', quietTo: '07:00', bubbles: true };
+const clock = (value: unknown, fallback: string) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : fallback;
+const minutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 
 export function loadNotificationSettings(): NotificationSettings {
   try {
     const value = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { sound: value?.sound !== false, doNotDisturb: value?.doNotDisturb === true, preview: value?.preview === 'full' || value?.preview === 'hidden' ? value.preview : DEFAULTS.preview };
+    return { sound: value?.sound !== false, doNotDisturb: value?.doNotDisturb === true, preview: value?.preview === 'full' || value?.preview === 'hidden' ? value.preview : DEFAULTS.preview, quiet: value?.quiet === true, quietFrom: clock(value?.quietFrom, DEFAULTS.quietFrom), quietTo: clock(value?.quietTo, DEFAULTS.quietTo), bubbles: value?.bubbles !== false };
   } catch { return DEFAULTS; }
 }
 
@@ -64,10 +67,31 @@ export async function saveAccountNotice(account: string, value: AccountNotice) {
   }
 }
 
+// Lumina only: scopes the user switched off in Settings. A scope is a channel ("zalo"), a channel's personal
+// accounts ("messenger:personal", "discord:personal") or one account ("messenger:personal:<id>"). Native checks it before showing.
+const scopeKey = 'lumina.notifications.off-scopes.v1';
+export function mutedScopes(): string[] {
+  try {
+    const value: string[] | null = JSON.parse(localStorage.getItem(scopeKey) ?? '[]');
+    return Array.isArray(value) ? value.filter((scope) => typeof scope === 'string') : [];
+  } catch { return []; }
+}
+export async function setScopeNotifications(scope: string, on: boolean) {
+  const previous = mutedScopes();
+  const next = on ? previous.filter((entry) => entry !== scope) : [...new Set([...previous, scope])];
+  localStorage.setItem(scopeKey, JSON.stringify(next));
+  try { await configure(loadNotificationSettings()); }
+  catch (error) {
+    localStorage.setItem(scopeKey, JSON.stringify(previous));
+    throw error;
+  }
+}
+
 function configure(settings: NotificationSettings) {
   if (!isTauri()) return Promise.resolve();
   return invoke('notifications_configure', {
-    ...settings, mutedAccounts: [], accountSettings: overrides(),
+    ...settings, mutedAccounts: [], accountSettings: overrides(), mutedScopes: mutedScopes(),
+    quietHours: settings.quiet ? { from: minutes(settings.quietFrom), to: minutes(settings.quietTo), offset: -new Date().getTimezoneOffset() } : null,
     mutedChats: Object.fromEntries([...mutes].filter(([scope]) => scope.startsWith('["messenger:personal:'))),
   });
 }

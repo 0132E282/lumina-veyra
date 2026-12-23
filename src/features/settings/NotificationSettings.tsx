@@ -13,16 +13,16 @@ export function NotificationSettings({ value, onChange }: { value: NotificationS
   return (
     <fieldset>
       <legend>Thông báo và nền</legend>
-      <label><input type="checkbox" checked={value.doNotDisturb} onChange={(e) => onChange({ ...value, doNotDisturb: e.currentTarget.checked })} /> Không làm phiền</label>
+      <label><input type="checkbox" checked={value.doNotDisturb} onChange={(event) => onChange({ ...value, doNotDisturb: event.currentTarget.checked })} /> Không làm phiền</label>
       <label>Xem trước
-        <Select value={value.preview} onChange={(e) => onChange({ ...value, preview: e.currentTarget.value as NotificationSettingsView["preview"] })}>
+        <Select value={value.preview} onChange={(event) => onChange({ ...value, preview: event.currentTarget.value as NotificationSettingsView["preview"] })}>
           <option value="hidden">Ẩn nội dung</option>
           <option value="senderOnly">Chỉ người gửi</option>
           <option value="full">Đầy đủ</option>
         </Select>
       </label>
-      <label><input type="checkbox" checked={value.closeToTray} onChange={(e) => onChange({ ...value, closeToTray: e.currentTarget.checked })} /> Đóng cửa sổ thì thu vào khay (chưa hoạt động: khay chưa được tích hợp)</label>
-      <label><input type="checkbox" checked={value.autostart} onChange={(e) => onChange({ ...value, autostart: e.currentTarget.checked })} /> Tự khởi động cùng hệ thống (mặc định tắt)</label>
+      <label><input type="checkbox" checked={value.closeToTray} onChange={(event) => onChange({ ...value, closeToTray: event.currentTarget.checked })} /> Đóng cửa sổ thì thu vào khay (chưa hoạt động: khay chưa được tích hợp)</label>
+      <label><input type="checkbox" checked={value.autostart} onChange={(event) => onChange({ ...value, autostart: event.currentTarget.checked })} /> Tự khởi động cùng hệ thống (mặc định tắt)</label>
       <p>Chọn Thoát sẽ dừng hẳn ứng dụng; không có tác vụ nào chạy tiếp sau đó.</p>
     </fieldset>
   );

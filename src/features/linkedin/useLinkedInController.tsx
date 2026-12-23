@@ -11,23 +11,23 @@ export function useLinkedInController(): ChannelController {
   const hasAccount = accounts.length > 0;
   useEffect(() => (hasAccount ? acquireLinkedInPolling() : undefined), [hasAccount]);
 
-  const threads = useMemo<ChannelThread[]>(() => accounts.flatMap((account) => (conversations[account.id] ?? []).map((c) => ({
-    id: c.id, accountId: account.id, localAccount: 'linkedin:' + account.id, name: c.participantName || 'Thành viên LinkedIn', preview: c.snippet, timestamp: c.updatedTime,
-    unread: c.unread && !(open?.accountId === account.id && open.conversationId === c.id),
+  const threads = useMemo<ChannelThread[]>(() => accounts.flatMap((account) => (conversations[account.id] ?? []).map((conversation) => ({
+    id: conversation.id, accountId: account.id, localAccount: 'linkedin:' + account.id, name: conversation.participantName || 'Thành viên LinkedIn', preview: conversation.snippet, timestamp: conversation.updatedTime,
+    unread: conversation.unread && !(open?.accountId === account.id && open.conversationId === conversation.id),
   }))), [accounts, conversations, open]);
 
   const mapped = useMemo(() => {
     const out: Record<string, ChannelMessage[]> = {};
     for (const [key, list] of Object.entries(messages)) {
-      out[key] = list.map((m) => {
-        const kind = messageKind(m);
-        return { id: m.id, sender: m.self ? 'Bạn' : m.fromName || 'LinkedIn', text: messageText(m), timestamp: String(m.createdTime), self: m.self, ...(kind ? { kind } : {}) };
+      out[key] = list.map((message) => {
+        const kind = messageKind(message);
+        return { id: message.id, sender: message.self ? 'Bạn' : message.fromName || 'LinkedIn', text: messageText(message), timestamp: String(message.createdTime), self: message.self, ...(kind ? { kind } : {}) };
       });
     }
     return out;
   }, [messages]);
 
-  const anyExpired = accounts.some((a) => expired[a.id]);
+  const anyExpired = accounts.some((account) => expired[account.id]);
   const refresh = useCallback(() => refreshAllLinkedIn({ manual: true }), []);
   const openThread = useCallback((accountId: string, threadId: string) => openLinkedInConversation(accountId, threadId), []);
   const send = useCallback((accountId: string, threadId: string, text: string) => sendLinkedInText(accountId, threadId, text), []);
@@ -40,7 +40,7 @@ export function useLinkedInController(): ChannelController {
     channel: 'linkedin', label: 'LinkedIn',
     status: connecting ? 'connecting' : anyExpired || (error && !accountsLoaded) || (error && !hasAccount) ? 'error' : hasAccount ? 'connected' : 'disconnected',
     error: anyExpired && !error ? 'Phiên LinkedIn đã hết hạn. Hãy kết nối lại bằng cookie mới.' : error,
-    accounts: accounts.map((a) => ({ id: a.id, name: a.name, connected: !expired[a.id] })),
+    accounts: accounts.map((account) => ({ id: account.id, name: account.name, connected: !expired[account.id] })),
     threads, messages: mapped,
     loadingThread: loadingKey,
     canSend: true,

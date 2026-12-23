@@ -53,7 +53,7 @@ fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
 }
 
-fn find_ffmpeg() -> Option<PathBuf> {
+pub(crate) fn find_ffmpeg() -> Option<PathBuf> {
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].iter().map(PathBuf::from));
@@ -80,7 +80,9 @@ fn safe_name(title: &str) -> String {
 fn size_for(ratio: &str) -> Result<(u32, u32), String> {
     match ratio {
         "9:16" => Ok((720, 1280)),
+        "4:5" => Ok((720, 900)),
         "16:9" => Ok((1280, 720)),
+        "4:3" => Ok((960, 720)),
         "1:1" => Ok((720, 720)),
         _ => Err("Khung hình không hợp lệ.".to_owned()),
     }

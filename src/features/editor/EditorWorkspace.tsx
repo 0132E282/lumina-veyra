@@ -65,10 +65,10 @@ export function EditorWorkspace({ project, onUpdate, mediaPanel }: { project: Vi
 
   const durationSeconds = project.durationSeconds ?? (project.durationMinutes ?? 1) * 60;
   return (
-    <section className="editor-workspace" aria-label="Workspace chỉnh sửa video">
-      <div className="editor-panels">
+    <section className="flex min-h-0 min-w-0 flex-[1_1_0] flex-col gap-3 px-3.5 pt-3.5 pb-0 dark:bg-(--base) dark:text-(--ink)" aria-label="Workspace chỉnh sửa video">
+      <div className="grid min-h-0 min-w-0 flex-[1_1_0] grid-cols-[minmax(150px,24%)_minmax(0,1fr)_minmax(170px,26%)] gap-3 p-0 max-[900px]:min-h-[420px]">
         {mediaPanel}
-        <Preview project={project} timeline={state.timeline} playheadMs={playheadMs} playing={playing} onSeek={seek} onPlayingChange={setPlaying} onProbeDuration={probeDuration} />
+        <Preview project={project} timeline={state.timeline} playheadMs={playheadMs} playing={playing} onSeek={seek} onPlayingChange={setPlaying} onProbeDuration={probeDuration} onRatio={(ratio) => { void onUpdate({ aspectRatio: ratio }); }} />
         <PropertiesPanel item={selected} title={selected?.kind === "video" ? scenes.find((scene) => scene.id === selected.sceneId)?.title : undefined} />
       </div>
       <Timeline timeline={state.timeline} scenes={scenes} durationSeconds={durationSeconds} selectedId={state.selectedId} playheadMs={playheadMs} pxPerSec={pxPerSec}

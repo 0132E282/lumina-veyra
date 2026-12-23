@@ -3,7 +3,7 @@ export const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacriti
 
 export type SearchResult = {
   key: string;
-  channel: 'zalo' | 'messenger' | 'mail' | 'linkedin';
+  channel: 'zalo' | 'messenger' | 'mail' | 'linkedin' | 'discord';
   accountId: string;
   threadId: string;
   name: string;
@@ -18,4 +18,4 @@ export type SearchResult = {
 };
 
 /** Titles first, then message matches; newest first inside each group. */
-export const rankResults = (results: SearchResult[]) => [...results].sort((a, b) => Number(b.match === 'name') - Number(a.match === 'name') || b.timestamp - a.timestamp);
+export const rankResults = (results: SearchResult[]) => [...results].sort((left, right) => Number(right.match === 'name') - Number(left.match === 'name') || right.timestamp - left.timestamp);

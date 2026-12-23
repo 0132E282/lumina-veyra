@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::{Mutex, OnceLock}};
 use tokio::sync::broadcast;
 
-const CHANNELS: [&str; 4] = ["messenger", "zalo", "mail", "linkedin"];
+const CHANNELS: [&str; 5] = ["messenger", "zalo", "mail", "linkedin", "discord"];
 const MAX_EVENT_BYTES: usize = 64_000;
 const MAX_THREADS: usize = 60;
 
@@ -22,6 +22,9 @@ pub fn publish(key: Option<&str>, event: &Value) {
     }
     let _ = bus().send(text);
 }
+
+/// Drops a remembered keyed event (an account that was signed out).
+pub fn forget(key: &str) { if let Ok(mut last) = LAST.lock() { last.remove(key); } }
 
 /// What a client receives right after connecting.
 pub fn current() -> Vec<String> { LAST.lock().map(|m| m.values().cloned().collect()).unwrap_or_default() }

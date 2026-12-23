@@ -11,6 +11,7 @@ import {
   type RequestEnvelope,
   type ResultEnvelope,
 } from "../../packages/contracts/src/index";
+import type { JsonObject, JsonValue } from "./json";
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_SAFE_REVISION = Number.MAX_SAFE_INTEGER;
@@ -51,9 +52,9 @@ function localError(code: ErrorCode, requestId: string, field?: string): IpcErro
 }
 
 /** Runtime validation of an outgoing request before it reaches the native boundary. */
-export function validateRequest(
+export function validateRequest<Input>(
   command: string,
-  envelope: RequestEnvelope<unknown>,
+  envelope: RequestEnvelope<Input>,
 ): asserts command is CommandName {
   const { requestId } = envelope;
   if (!(COMMANDS as readonly string[]).includes(command)) {
@@ -77,12 +78,14 @@ export function validateRequest(
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+type RawResult = ResultEnvelope<JsonValue> | JsonValue;
+
+function isRecord(value: RawResult): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Maps an untrusted native response to data or a safe IpcError. */
-export function unwrapResult<T>(raw: unknown, requestId: string): T {
+export function unwrapResult<T>(raw: RawResult, requestId: string): T {
   if (!isRecord(raw) || raw.schemaVersion !== SCHEMA_VERSION || raw.requestId !== requestId) {
     throw localError("INTERNAL", requestId);
   }
@@ -132,9 +135,9 @@ export async function callCommand<K extends CommandName>(
     ...(options.expectedRevision !== undefined ? { expectedRevision: options.expectedRevision } : {}),
   };
   validateRequest(command, envelope);
-  let raw: ResultEnvelope<unknown>;
+  let raw: ResultEnvelope<JsonValue>;
   try {
-    raw = await invoke<ResultEnvelope<unknown>>(command, { request: envelope });
+    raw = await invoke<ResultEnvelope<JsonValue>>(command, { request: envelope });
   } catch {
     // Transport-level rejection (e.g. capability denied). Never surface raw native text.
     throw localError("INTERNAL", requestId);

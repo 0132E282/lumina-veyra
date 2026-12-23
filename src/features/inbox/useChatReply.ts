@@ -1,21 +1,23 @@
+import { splitQuotedText } from '@/features/inbox/ChatBubbleQuote';
 import { useState, type RefObject } from 'react';
 import type { ChatMessageBase } from '@/features/inbox/ChatBubble';
 
 type Quote = { sender: string; text: string };
 export function quotedText(draft: string, reply?: Quote | null) {
   if (!reply) return draft;
-  return `> ${reply.sender.replace(/\s+/g, ' ')}\n> ${reply.text.replace(/\s+/g, ' ').slice(0, 400)}\n\n${draft}`;
+  // Zalo không hiểu Markdown: một dòng "↪ Người gửi: nội dung" gọn hơn các dòng "> " khi hiện bên phía người nhận.
+  return `↪ ${reply.sender.replace(/\s+/g, ' ')}: ${reply.text.replace(/\s+/g, ' ').slice(0, 200)}\n${draft}`;
 }
 
 export function useChatReply(key: string, input: RefObject<HTMLTextAreaElement | null>, draft: string, messages?: readonly ChatMessageBase[]) {
   const [selected, setSelected] = useState<(Quote & { key: string; id: string; nativeId?: string }) | null>(null);
-  const reply = selected?.key === key && (!messages || messages.some(m => m.id === selected.id)) ? selected : null;
+  const reply = selected?.key === key && (!messages || messages.some(chatMessageBase => chatMessageBase.id === selected.id)) ? selected : null;
   const text = quotedText(draft, reply?.nativeId ? null : reply);
-  function start(m: ChatMessageBase, file?: { kind: string; filename: string }) {
-    const kind = file?.kind ?? m.kind;
+  function start(chatMessageBase: ChatMessageBase, file?: { kind: string; filename: string }) {
+    const kind = file?.kind ?? chatMessageBase.kind;
     const label = kind === 'image' ? '[Ảnh]' : '[Tệp]';
-    setSelected({ key, id: m.id, sender: m.self ? 'Bạn' : m.sender || 'Người gửi',
-      text: kind ? `${label} ${file?.filename || m.text}`.trim() : m.text, nativeId: m.quotable ? m.id : undefined });
+    setSelected({ key, id: chatMessageBase.id, sender: chatMessageBase.self ? 'Bạn' : chatMessageBase.sender || 'Người gửi',
+      text: kind ? `${label} ${file?.filename || chatMessageBase.text}`.trim() : (splitQuotedText(chatMessageBase.text)?.body.trim() || chatMessageBase.text), nativeId: chatMessageBase.quotable ? chatMessageBase.id : undefined });
     input.current?.focus();
   }
   const nativeQuote = reply?.nativeId ? { sender: reply.sender, text: reply.text } : undefined;

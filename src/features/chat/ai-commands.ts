@@ -22,21 +22,21 @@ export const foldName = (text: string) => text.toLowerCase().normalize('NFD').re
 
 // Only a standalone @ starts a lookup. An @ inside an email belongs to the query.
 export function parseMention(prefix: string) {
-  const match = /(?:^|\s)@((?:(?:email|mail|message|messenger|zalo|linkedin)\s+@)?(?:(?!\s@)[^\n])*)$/i.exec(prefix);
+  const match = /(?:^|\s)@((?:(?:email|mail|message|messenger|zalo|linkedin|discord)\s+@)?(?:(?!\s@)[^\n])*)$/i.exec(prefix);
   if (!match) return;
   const raw = match[1]!;
-  const tag = /^(email|mail|message|messenger|zalo|linkedin)(?:\s+|$)/i.exec(raw);
+  const tag = /^(email|mail|message|messenger|zalo|linkedin|discord)(?:\s+|$)/i.exec(raw);
   const name = tag?.[1]?.toLowerCase();
-  const channel = name === 'email' || name === 'mail' ? 'mail' : name === 'zalo' || name === 'linkedin' ? name : name ? 'messenger' : undefined;
+  const channel = name === 'email' || name === 'mail' ? 'mail' : name === 'zalo' || name === 'linkedin' || name === 'discord' ? name : name ? 'messenger' : undefined;
   return { start: prefix.length - raw.length - 1, channel, query: foldName(raw.slice(tag?.[0].length ?? 0).replace(/^@/, '').trim()) };
 }
 
 export function matchesWords(words:string,text:string,search=false) {
-  const normalize=(s:string)=>foldName(s).replace(/[^a-z0-9]+/g,' ').trim();
-  const q=normalize(text);
-  return !!q && words.split(/[,;\n]/).some(w=>{
-    const word=normalize(w);
-    return word && (search ? word.includes(q) : (' '+q+' ').includes(' '+word+' '));
+  const normalize=(text:string)=>foldName(text).replace(/[^a-z0-9]+/g,' ').trim();
+  const query=normalize(text);
+  return !!query && words.split(/[,;\n]/).some(window=>{
+    const word=normalize(window);
+    return word && (search ? word.includes(query) : (' '+query+' ').includes(' '+word+' '));
   });
 }
 

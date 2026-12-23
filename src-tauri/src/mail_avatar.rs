@@ -15,7 +15,7 @@ pub fn sources(address: &str) -> Option<(String, Option<String>)> {
     if !crate::mail::valid_address(&address) { return None; }
     let domain = address.rsplit_once('@')?.1;
     let gravatar = format!("https://www.gravatar.com/avatar/{}?s=192&d=404", sha256_hex(address.as_bytes()));
-    let favicon = (!FREE_MAIL.contains(&domain) && crate::mail::valid_host(domain)).then(|| format!("https://www.google.com/s2/favicons?domain={domain}&sz=128"));
+    let favicon = (!FREE_MAIL.contains(&domain) && crate::mail::valid_host(domain)).then(|| format!("https://www.google.com/s2/favicons?domain={domain}&sz=256"));
     Some((gravatar, favicon))
 }
 
@@ -53,7 +53,7 @@ mod tests {
         let (g, f) = sources("Me@Gmail.com").unwrap();
         assert!(g.starts_with("https://www.gravatar.com/avatar/") && g.ends_with("?s=192&d=404") && f.is_none());
         let (_, f) = sources("news@figma.com").unwrap();
-        assert_eq!(f.as_deref(), Some("https://www.google.com/s2/favicons?domain=figma.com&sz=128"));
+        assert_eq!(f.as_deref(), Some("https://www.google.com/s2/favicons?domain=figma.com&sz=256"));
         assert!(sources("not an address").is_none());
         assert!(sources("a@b.com\r\nBcc: x@y.z").is_none());
     }

@@ -1,0 +1,78 @@
+/** Việc lệnh "/…" sẽ làm: soạn phương án trả lời, trả lời câu hỏi về hội thoại, đặt lịch hoặc ghi chú. */
+export type VeyraIntent = { kind: "reply" | "ask" | "schedule" | "note"; text: string; /** Lệnh cần người dùng gõ thêm nội dung thì mới chạy. */ needsText?: boolean };
+
+const word = (words: string) => new RegExp(`^\\s*\\/(?:${words})(?![\\p{L}\\d])[:,]?\\s*([\\s\\S]*)$`, "iu");
+const SCHEDULE = word("đặt lịch|dat lich|datlich");
+const NOTE = word("note|ghi chú|ghi chu|ghichu");
+const ASK = word("hỏi|hoi|ask");
+const SUMMARY = word("tóm tắt|tom tat|tomtat");
+const TODO = word("việc|viec|todo");
+const WHO = word("ai");
+const REPLY = word("gợi ý|goi y|goiy|trả lời|tra loi|reply");
+
+const MENTION = /^\s*@(?:veyra|veray)(?![\p{L}\d])[:,]?\s*([\s\S]*)$/iu;
+// Câu hỏi về hội thoại (trả lời bằng văn bản), khác với yêu cầu soạn tin để gửi.
+const QUESTION = /^(?:có ai|co ai|ai |tóm tắt|tom tat|liệt kê|liet ke|việc cần|viec can|dịch|dich|giải thích|giai thich|phân tích|phan tich|cho (?:tôi|mình) biết|khi nào|bao giờ|ở đâu|vì sao|tại sao|thế nào|như thế nào|bao nhiêu|có phải|co phai)/i;
+
+/** Đọc ô soạn tin: nếu bắt đầu bằng "@veyra" (tag trợ lý AI) hoặc lệnh "/…" của Veyra AI thì trả về việc cần làm, ngược lại null. */
+export function veyraIntent(draft: string): VeyraIntent | null {
+  const mention = MENTION.exec(draft);
+  if (mention) {
+    const rest = mention[1]!.trim();
+    if (!rest) return { kind: "reply", text: "" };
+    return parseCommand("/" + rest) ?? (QUESTION.test(rest) || rest.endsWith("?") ? { kind: "ask", text: rest } : { kind: "reply", text: rest });
+  }
+  // Dấu "/" chỉ dành cho đặt lịch và ghi chú; mọi yêu cầu khác gọi trợ lý bằng @veyra.
+  const slash = parseCommand(draft);
+  return slash && (slash.kind === "schedule" || slash.kind === "note") ? slash : null;
+}
+
+function parseCommand(draft: string): VeyraIntent | null {
+  let match = SCHEDULE.exec(draft);
+  if (match) return { kind: "schedule", text: match[1]!.trim(), needsText: true };
+  if ((match = NOTE.exec(draft))) return { kind: "note", text: match[1]!.trim() };
+  if ((match = ASK.exec(draft))) return { kind: "ask", text: match[1]!.trim(), needsText: true };
+  if ((match = SUMMARY.exec(draft))) return { kind: "ask", text: ["Tóm tắt cuộc trò chuyện này thành vài ý chính.", match[1]!.trim()].filter(Boolean).join(" ") };
+  if ((match = TODO.exec(draft))) return { kind: "ask", text: ["Liệt kê các việc cần làm, hạn chót và người phụ trách được nhắc trong các tin gần đây.", match[1]!.trim()].filter(Boolean).join(" ") };
+  if ((match = WHO.exec(draft))) return { kind: "ask", text: "Có ai đang hỏi, giao việc hoặc nhắc đến tôi mà tôi chưa trả lời không? Nêu rõ ai, hỏi gì." };
+  if ((match = REPLY.exec(draft))) return { kind: "reply", text: match[1]!.trim() };
+  return null;
+}
+
+export type VeyraCommand = { label: string; hint: string; icon: string; /** Gõ "/" + từ này (không dấu) để lọc danh sách. */ keys: string[]; /** Chọn mục thì ô soạn tin thành chữ này. */ fill: string; /** Chạy ngay, không cần gõ thêm. */ now?: string };
+
+/** Lệnh gợi ý khi gõ "/…": dùng chung cho chat nhóm và chat cá nhân. */
+export const VEYRA_COMMANDS: VeyraCommand[] = [
+  { label: "Đặt lịch bằng AI", hint: "/đặt lịch … · ví dụ: mai 9h gọi lại khách", icon: "📅", keys: ["dat lich", "datlich"], fill: "/đặt lịch " },
+  { label: "Ghi chú bằng AI", hint: "/note … · AI viết ghi chú, bạn xác nhận để lưu", icon: "📝", keys: ["note", "ghi chu"], fill: "/note " },
+];
+
+/** Lựa chọn hiện ngay khi gõ "@veyra" (chưa có yêu cầu): bấm chọn hoặc gõ tiếp yêu cầu của riêng bạn. */
+export const VEYRA_AT_COMMANDS: VeyraCommand[] = [
+  { label: "Gợi ý câu trả lời", hint: "3–5 phương án (ngắn gọn, thân thiện, lịch sự) để chọn", icon: "💬", keys: ["goi y", "tra loi", "reply"], fill: "", now: "@veyra" },
+  { label: "Tóm tắt hội thoại", hint: "Điểm chính của các tin gần đây", icon: "🧾", keys: ["tom tat", "tong ket"], fill: "", now: "@veyra tóm tắt" },
+  { label: "Ai đang hỏi hoặc nhắc tôi?", hint: "Tin hỏi hoặc nhắc tên tôi chưa có phản hồi", icon: "🙋", keys: ["ai", "hoi", "nhac"], fill: "", now: "@veyra ai hỏi tôi" },
+  { label: "Việc cần làm", hint: "Việc, hạn chót và người phụ trách", icon: "✅", keys: ["viec", "can lam", "todo"], fill: "", now: "@veyra việc cần làm" },
+  { label: "Hỏi AI về hội thoại", hint: "Gõ câu hỏi, ví dụ: khách đang cần gì?", icon: "🔎", keys: ["hoi", "cau hoi", "ask"], fill: "@veyra hỏi " },
+  { label: "Đặt lịch bằng AI", hint: "Ví dụ: mai 9h gọi lại khách", icon: "📅", keys: ["dat lich", "lich", "hen", "nhac"], fill: "@veyra đặt lịch " },
+  { label: "Ghi chú bằng AI", hint: "AI viết ghi chú, bạn xác nhận để lưu", icon: "📝", keys: ["ghi chu", "note"], fill: "@veyra ghi chú " },
+];
+
+const fold = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").toLowerCase();
+
+/** Danh sách lệnh phù hợp khi ô soạn tin chỉ là "/" kèm vài chữ đầu (chưa có khoảng trắng); null nếu không phải lúc gõ lệnh. */
+export function matchingVeyraCommands(draft: string): VeyraCommand[] | null {
+  // "@veyra" rồi gõ tiếp: lọc các lựa chọn theo chữ đã gõ (không dấu cũng được); không còn mục nào khớp thì coi là yêu cầu tự gõ.
+  const at = /^\s*@(?:veyra|veray)(?:\s+([^\n]{0,30}))?$/i.exec(draft);
+  if (at) {
+    const query = fold((at[1] ?? "").trim());
+    if (!query) return VEYRA_AT_COMMANDS;
+    const hit = VEYRA_AT_COMMANDS.filter((command) => fold(command.label).includes(query) || command.keys.some((key) => key.startsWith(query) || key.includes(query)));
+    return hit.length ? hit : null;
+  }
+  const match = /^\s*\/([^\s/]{0,12})$/.exec(draft);
+  if (!match) return null;
+  const query = fold(match[1]!);
+  const list = VEYRA_COMMANDS.filter((command) => !query || command.keys.some((key) => key.replace(" ", "").startsWith(query) || key.startsWith(query)));
+  return list.length ? list : null;
+}

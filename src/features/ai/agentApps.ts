@@ -82,14 +82,14 @@ export const AGENT_APP_TEMPLATES: AgentAppTemplate[] = [
 ];
 
 const CHANGED ="lumina-agent-apps-changed";
-const text = (reason: unknown, fallback: string) => (typeof reason === "string" ? reason : fallback);
+const text = <Thrown,>(reason: Thrown, fallback: string) => (typeof reason === "string" ? reason : fallback);
 
 export const agentApps = {
   list: () => invoke<AgentApp[]>("mcp_list"),
-  async save(input: AgentAppInput) { const result = await invoke<AgentApp>("mcp_save", { input }).catch((e) => { throw text(e, "Không lưu được ứng dụng."); }); notify(); return result; },
-  async remove(id: string) { await invoke("mcp_delete", { id }).catch((e) => { throw text(e, "Không xóa được ứng dụng."); }); notify(); },
-  async setEnabled(id: string, enabled: boolean) { const result = await invoke<AgentApp>("mcp_set_enabled", { id, enabled }).catch((e) => { throw text(e, "Không đổi được trạng thái."); }); notify(); return result; },
-  async test(id: string) { const result = await invoke<{ ok: boolean; message: string; at: number }>("mcp_test", { id }).catch((e) => { throw text(e, "Không kiểm tra được kết nối."); }); notify(); return result; },
+  async save(input: AgentAppInput) { const result = await invoke<AgentApp>("mcp_save", { input }).catch((event) => { throw text(event, "Không lưu được ứng dụng."); }); notify(); return result; },
+  async remove(id: string) { await invoke("mcp_delete", { id }).catch((event) => { throw text(event, "Không xóa được ứng dụng."); }); notify(); },
+  async setEnabled(id: string, enabled: boolean) { const result = await invoke<AgentApp>("mcp_set_enabled", { id, enabled }).catch((event) => { throw text(event, "Không đổi được trạng thái."); }); notify(); return result; },
+  async test(id: string) { const result = await invoke<{ ok: boolean; message: string; at: number }>("mcp_test", { id }).catch((event) => { throw text(event, "Không kiểm tra được kết nối."); }); notify(); return result; },
 };
 
 function notify() { window.dispatchEvent(new Event(CHANGED)); }
@@ -100,7 +100,7 @@ export function useAgentApps(): { apps: AgentApp[]; error: string; loaded: boole
   const load = useCallback(async () => {
     if (!isTauri()) return;
     try { setState({ apps: await agentApps.list(), error: "", loaded: true }); }
-    catch (e) { setState({ apps: [], error: text(e, "Không đọc được danh sách ứng dụng."), loaded: true }); }
+    catch (error) { setState({ apps: [], error: text(error, "Không đọc được danh sách ứng dụng."), loaded: true }); }
   }, []);
   useEffect(() => {
     void load();
@@ -116,7 +116,7 @@ export function commandLine(command: string, args: string[]): string {
 }
 
 export function hasControlChars(value: string): boolean {
-  return Array.from(value).some((c) => { const code = c.codePointAt(0) ?? 0; return code < 32 || (code >= 127 && code < 160); });
+  return Array.from(value).some((character) => { const code = character.codePointAt(0) ?? 0; return code < 32 || (code >= 127 && code < 160); });
 }
 
 /** Tách ô đối số: mỗi dòng một đối số, giữ nguyên khoảng trắng bên trong. */

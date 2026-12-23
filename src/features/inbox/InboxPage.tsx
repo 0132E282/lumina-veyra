@@ -6,7 +6,7 @@ export interface InboxRowView {
   accountId: string;
   subject: string | null;
   lastActivityAt: number | null;
-  /** null = unknown; shown as "?" not 0. */
+  /** null = undetermined; shown as "?" not 0. */
   unreadCount: number | null;
 }
 
@@ -27,9 +27,9 @@ export function InboxPage({ rows, coverage, onSelect, onLoadMore, hasMore }: {
 }) {
   return (
     <section aria-label="Hộp thư hợp nhất">
-      {coverage.filter((c) => c.unavailable || c.stale || c.partialHistory).map((c) => (
-        <p key={c.accountId} role="status">
-          {c.accountId}: {c.unavailable ? `không khả dụng (${c.accountState})` : c.stale ? "dữ liệu có thể đã cũ" : "đang tải lịch sử, có thể thiếu thư cũ"}
+      {coverage.filter((coverageView) => coverageView.unavailable || coverageView.stale || coverageView.partialHistory).map((coverageView) => (
+        <p key={coverageView.accountId} role="status">
+          {coverageView.accountId}: {coverageView.unavailable ? `không khả dụng (${coverageView.accountState})` : coverageView.stale ? "dữ liệu có thể đã cũ" : "đang tải lịch sử, có thể thiếu thư cũ"}
         </p>
       ))}
       {rows.length === 0 ? <p>Chưa có hội thoại. Hộp thư chỉ hiển thị dữ liệu đã đồng bộ từ tài khoản thật.</p> : (

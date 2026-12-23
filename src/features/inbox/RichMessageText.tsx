@@ -1,0 +1,80 @@
+import { Fragment, useState, type ReactNode } from 'react';
+import { highlightCode } from '@/features/inbox/highlightCode';
+import { openExternalLink } from '@/shared/external-link';
+
+// Light markdown as the Discord page hands it over: **bold**, *italic*, ~~strike~~, `code`, ```code blocks```, "# " headings, "• " bullets and links.
+const INLINE = /(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\s][^*\n]*\*|`[^`\n]+`|https?:\/\/[^\s<>)]+)/;
+
+const linkClass = 'text-[#175cd3] underline-offset-2 hover:underline dark:text-(--blue)';
+const mentionClass = 'rounded bg-[#e0eaff] px-0.5 font-medium text-[#175cd3] dark:bg-(--blue-soft) dark:text-(--blue)';
+const codeClass = 'rounded border border-[#d0d5dd] bg-[#f2f4f7] px-1 font-mono text-[0.92em] dark:border-(--line) dark:bg-(--raised)';
+
+function withMentions(text: string, mentions: string[], base: string): ReactNode[] {
+  if (!mentions.length) return [text];
+  const escaped = [...mentions].sort((left, right) => right.length - left.length).map((entry) => entry.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return text.split(new RegExp(`(${escaped.join('|')})`)).map((part, index) => mentions.includes(part) ? <span key={`${base}-m${index}`} className={mentionClass}>{part}</span> : part);
+}
+
+function inline(text: string, mentions: string[], base: string): ReactNode[] {
+  return text.split(INLINE).map((piece, index) => {
+    const key = `${base}-${index}`;
+    if (index % 2 === 0) return <Fragment key={key}>{withMentions(piece, mentions, key)}</Fragment>;
+    if (piece.startsWith('[')) {
+      const split = piece.indexOf('](');
+      const target = piece.slice(split + 2, -1);
+      return <a key={key} href={target} target="_blank" rel="noopener noreferrer" className={linkClass} onClick={(event) => openExternalLink(event, target)}>{piece.slice(1, split)}</a>;
+    }
+    if (piece.startsWith('**')) return <strong key={key}>{inline(piece.slice(2, -2), mentions, key)}</strong>;
+    if (piece.startsWith('~~')) return <s key={key}>{inline(piece.slice(2, -2), mentions, key)}</s>;
+    if (piece.startsWith('`')) return <code key={key} className={codeClass}>{piece.slice(1, -1)}</code>;
+    if (piece.startsWith('*')) return <em key={key}>{inline(piece.slice(1, -1), mentions, key)}</em>;
+    const address = piece.replace(/[.,!?;:]+$/, '');
+    return <Fragment key={key}><a href={address} target="_blank" rel="noopener noreferrer" className={linkClass} onClick={(event) => openExternalLink(event, address)}>{address}</a>{piece.slice(address.length)}</Fragment>;
+  });
+}
+
+function CodeBlock({ code, language }: { code: string; language: string }) {
+  const [copied, setCopied] = useState(false);
+  // A long block (a JSON list, a script) starts folded so it does not push the whole conversation out of view.
+  const long = code.split('\n').length > 14;
+  const [open, setOpen] = useState(!long);
+  return <div className="relative my-1">
+    <pre className={'m-0 overflow-x-auto rounded-md border border-[#d0d5dd] bg-[#f2f4f7] px-3 py-2 pr-14 font-mono text-[13px] leading-snug whitespace-pre-wrap [overflow-wrap:anywhere] dark:border-(--line) dark:bg-(--raised) ' + (open ? '' : 'max-h-56 overflow-y-hidden')}>{highlightCode(code, language)}</pre>
+    <button type="button" className="absolute top-1.5 right-1.5 cursor-pointer rounded border-0 bg-[#f2f4f7] px-1 text-xs text-[#667085] hover:text-[#175cd3] dark:bg-(--raised) dark:text-(--muted)" aria-label="Sao chép đoạn code"
+      onClick={() => { void navigator.clipboard.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}>{copied ? 'Đã chép' : 'Chép'}</button>
+    {long && <button type="button" className="mt-0.5 cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-[#175cd3] dark:text-(--blue)" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Thu gọn' : `Xem hết (${code.split('\n').length} dòng)`}</button>}
+  </div>;
+}
+
+/** A message or embed text that carries light markdown, drawn like the service itself draws it. */
+export function RichMessageText({ text, mentions = [] }: { text: string; mentions?: string[] }) {
+  const blocks: ReactNode[] = [];
+  const lines = text.split('\n');
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index]!;
+    if (line.trimStart().startsWith('```')) {
+      const end = lines.findIndex((entry, position) => position > index && entry.trimStart().startsWith('```'));
+      const last = end === -1 ? lines.length : end;
+      blocks.push(<CodeBlock key={`b${index}`} language={line.trimStart().slice(3).trim().split(/\s/)[0] ?? ''} code={lines.slice(index + 1, last).join('\n')} />);
+      index = last + 1;
+      continue;
+    }
+    const heading = /^#{1,3} (.+)$/.exec(line);
+    const bullet = /^(\s*)[-*] (.+)$/.exec(line);
+    blocks.push(bullet
+      ? <span key={`l${index}`} className="flex gap-2" style={{ paddingLeft: bullet[1]!.length * 6 }}><span aria-hidden="true">•</span><span className="min-w-0 flex-1">{inline(bullet[2]!, mentions, `l${index}`)}</span></span>
+      : heading
+      ? <strong key={`l${index}`} className="block text-base">{inline(heading[1]!, mentions, `l${index}`)}</strong>
+      : <Fragment key={`l${index}`}>{inline(line, mentions, `l${index}`)}{index < lines.length - 1 && !(lines[index + 1] ?? '').trimStart().startsWith('```') ? '\n' : ''}</Fragment>);
+    index += 1;
+  }
+  return <>{blocks}</>;
+}
+
+/** An Agent reply that is nothing but JSON is shown as an indented code block (with the copy button) instead of one long line of text. */
+export function agentReplyText(text: string) {
+  const trimmed = text.trim();
+  if (!/^[[{]/.test(trimmed) || !/[\]}]$/.test(trimmed)) return text;
+  try { return '```json\n' + JSON.stringify(JSON.parse(trimmed), null, 2) + '\n```'; } catch { return text; }
+}

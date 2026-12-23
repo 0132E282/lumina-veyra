@@ -1,8 +1,21 @@
 //! Desktop notifications for new messages. What may be shown is decided by notifications.rs (do-not-disturb, muted accounts, preview level, app lock).
-use crate::notifications::{render, NotificationPolicy, Preview};
+use crate::notifications::{render, NotificationPolicy, Preview, Rendered};
 use std::{collections::{HashMap, HashSet, VecDeque}, hash::{DefaultHasher, Hash, Hasher}, sync::Mutex, time::{Duration, Instant}};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
+
+/// Hours with no desktop notifications: minutes since local midnight, and the local time's offset from UTC in minutes.
+#[derive(serde::Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub struct QuietHours { from: u16, to: u16, offset: i32 }
+
+impl QuietHours {
+    fn is_quiet(&self, unix_seconds: i64) -> bool {
+        if self.from > 1439 || self.to > 1439 || self.from == self.to { return false; }
+        let now = ((unix_seconds / 60) + i64::from(self.offset)).rem_euclid(1440) as u16;
+        if self.from < self.to { now >= self.from && now < self.to } else { now >= self.from || now < self.to }
+    }
+}
 
 #[derive(serde::Deserialize)]
 pub struct AccountSettings {
@@ -15,17 +28,34 @@ struct Settings {
     policy: NotificationPolicy,
     sound: bool,
     accounts: HashMap<String, AccountSettings>,
+    /// Lumina-only switches turned off in Settings: a channel ("zalo"), a channel's personal accounts ("messenger:personal") or one account.
+    muted_scopes: Vec<String>,
+    quiet: Option<QuietHours>,
 }
 
 impl Settings {
     fn for_account(&self, id: &str) -> (NotificationPolicy, bool) {
         let mut policy = self.policy.clone();
-        let Some(account) = self.accounts.get(id) else { return (policy, self.sound) };
+        // The most specific entry wins: the account itself, then its platform scope ("messenger:personal", "messenger").
+        let found = self.accounts.get(id).or_else(|| {
+            let mut scope = id;
+            while let Some(cut) = scope.rfind(':') {
+                scope = &scope[..cut];
+                if let Some(entry) = self.accounts.get(scope) { return Some(entry); }
+            }
+            None
+        });
+        let Some(account) = found else { return (policy, self.sound) };
         if let Some(preview) = &account.preview {
             policy.preview = parse_preview(preview);
         }
         (policy, account.sound.unwrap_or(self.sound))
     }
+}
+
+/// True when `id` ("channel:account") equals a muted scope or sits under it on a ':' boundary.
+fn scope_muted(scopes: &[String], id: &str) -> bool {
+    scopes.iter().any(|scope| id == scope || id.strip_prefix(scope.as_str()).is_some_and(|rest| rest.starts_with(':')))
 }
 
 static POLICY: Mutex<Option<Settings>> = Mutex::new(None);
@@ -63,28 +93,49 @@ impl Recent {
 fn parse_preview(value: &str) -> Preview { match value { "full" => Preview::Full, "hidden" => Preview::Hidden, _ => Preview::SenderOnly } }
 
 #[tauri::command]
-pub fn notifications_configure(do_not_disturb: bool, preview: String, muted_accounts: Vec<String>, muted_chats: Option<HashMap<String, u64>>, sound: Option<bool>, account_settings: Option<HashMap<String, AccountSettings>>) -> Result<(), String> {
+pub fn notifications_configure(do_not_disturb: bool, preview: String, muted_accounts: Vec<String>, muted_chats: Option<HashMap<String, u64>>, sound: Option<bool>, account_settings: Option<HashMap<String, AccountSettings>>, muted_scopes: Option<Vec<String>>, quiet_hours: Option<QuietHours>) -> Result<(), String> {
     *MUTED_CHATS.lock().map_err(|_| "Không lưu được cài đặt hội thoại.".to_owned())? = muted_chats;
     let policy = NotificationPolicy { do_not_disturb, muted_accounts: muted_accounts.into_iter().take(100).collect(), preview: parse_preview(&preview), app_locked: false };
     *POLICY.lock().map_err(|_| "Không lưu được cài đặt thông báo.".to_owned())? = Some(Settings {
         policy, sound: sound.unwrap_or(true), accounts: account_settings.unwrap_or_default(),
+        muted_scopes: muted_scopes.unwrap_or_default().into_iter().take(100).collect(),
+        quiet: quiet_hours,
     });
     Ok(())
 }
 
+/// Nền tảng và biểu tượng của tin theo mã tài khoản ("zalo:123", "messenger:personal:…", "discord:personal:…"…).
+fn platform(account_id: &str) -> (&'static str, &'static str) {
+    match account_id.split(':').next().unwrap_or_default() {
+        "zalo" => ("Zalo", "/brand-icons/zalo.png"),
+        "messenger" => ("Messenger", "/brand-icons/messenger.svg"),
+        "discord" => ("Discord", "/brand-icons/discord.svg"),
+        "linkedin" => ("LinkedIn", "/brand-icons/linkedin.png"),
+        "mail" | "gmail" => ("Mail", "/brand-icons/gmail.png"),
+        _ => ("Lumina", ""),
+    }
+}
+
 /// Shows a notification for an incoming message unless the policy or the situation says no.
 pub fn message(app: &AppHandle, account_id: &str, event_id: &str, sender: &str, text: &str) {
+    eprintln!("[notify] có tin từ {sender} cho {account_id}");
+    let now = std::time::UNIX_EPOCH.elapsed().map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
+    if POLICY.lock().ok().and_then(|p| p.as_ref().and_then(|settings| settings.quiet)).is_some_and(|quiet| quiet.is_quiet(now)) { eprintln!("[notify] bỏ qua {account_id}: đang trong giờ yên tĩnh"); return; }
+    if POLICY.lock().ok().and_then(|p| p.as_ref().map(|settings| scope_muted(&settings.muted_scopes, account_id))).unwrap_or(false) { eprintln!("[notify] bỏ qua {account_id}: tài khoản đã tắt thông báo"); return; }
     let (policy, sound) = POLICY.lock().ok()
         .and_then(|p| p.as_ref().map(|settings| settings.for_account(account_id)))
         .unwrap_or_else(|| (NotificationPolicy::default(), true));
-    let Some(rendered) = render(&policy, account_id, sender, text) else { return };
+    let Some(rendered) = render(&policy, account_id, sender, text) else { eprintln!("[notify] bỏ qua {account_id}: chính sách thông báo không cho hiện (không làm phiền hoặc ẩn)"); return };
     if let Ok(mut recent) = RECENT.lock() {
         let mut hash = DefaultHasher::new();
         (account_id, event_id, sender, text).hash(&mut hash);
-        if !recent.get_or_insert_with(Recent::default).accept(hash.finish(), Instant::now()) { return; }
+        if !recent.get_or_insert_with(Recent::default).accept(hash.finish(), Instant::now()) { eprintln!("[notify] bỏ qua {account_id}: tin vừa báo xong (trùng)"); return; }
     }
+    let (label, icon) = platform(account_id);
+    let rendered = Rendered { title: format!("{label} · {}", rendered.title), body: rendered.body };
     if let Some(window) = app.get_webview_window("main").filter(|w| w.is_focused().unwrap_or(false)) {
-        let _ = window.emit_to("main", "inbox-notification", serde_json::json!({"title": rendered.title, "body": rendered.body, "sound": sound}));
+        eprintln!("[notify] {account_id}: cửa sổ đang mở, báo trong app");
+        let _ = window.emit_to("main", "inbox-notification", serde_json::json!({"title": rendered.title, "body": rendered.body, "sound": sound, "icon": icon}));
         return;
     }
     let mut notification = app.notification().builder().title(rendered.title).body(rendered.body);
@@ -92,7 +143,7 @@ pub fn message(app: &AppHandle, account_id: &str, event_id: &str, sender: &str, 
         let name = if cfg!(target_os = "macos") { "Glass" } else if cfg!(windows) { "Default" } else { "message-new-instant" };
         notification = notification.sound(name);
     }
-    let _ = notification.show();
+    if let Err(error) = notification.show() { eprintln!("[notify] không hiện được thông báo hệ thống: {error}"); }
 }
 
 #[tauri::command]
@@ -121,14 +172,14 @@ fn personal_mutes_expire_and_are_scoped_to_owner_and_thread() {
         (r#"["messenger:personal:42","b"]"#.to_owned(), 1),
         (r#"["messenger:personal:42","c"]"#.to_owned(), u64::MAX),
     ]);
-    notifications_configure(false, "sender".into(), vec![], Some(chats), None, None).unwrap();
+    notifications_configure(false, "sender".into(), vec![], Some(chats), None, None, None, None).unwrap();
     assert!(personal_muted("44", "a"));
     assert!(personal_muted("44", "other"));
     assert!(personal_muted("42", "a"));
     assert!(!personal_muted("43", "a"));
     assert!(!personal_muted("42", "b"));
     assert!(personal_muted("42", "c"));
-    notifications_configure(false, "sender".into(), vec![], None, None, None).unwrap();
+    notifications_configure(false, "sender".into(), vec![], None, None, None, None, None).unwrap();
     assert!(!personal_muted("42", "a"));
 }
 

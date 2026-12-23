@@ -1,1 +1,1 @@
-export function forgetThenStop(forget: () => Promise<unknown>, stop: () => Promise<unknown>): Promise<{ vaultError: unknown; stopError: unknown }>;
+export function forgetThenStop(forget: () => Promise<void>, stop: () => Promise<void>): Promise<{ vaultError: Error | string | null; stopError: Error | string | null }>;

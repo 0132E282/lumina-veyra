@@ -2,7 +2,9 @@
 //! Page tokens stay in the OS vault; only ids, names and plain text reach the webview (never attachment URLs).
 use crate::messenger_vault as vault;
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::Duration};
+use std::{collections::{BTreeMap, HashMap}, path::PathBuf, sync::{atomic::Ordering, Arc, Mutex}, time::Duration};
+use crate::slot_registry::Registry;
+use crate::web_profile::{self, Launch, Mode};
 use tauri::{AppHandle, Manager};
 
 const GRAPH_HOST: &str = "graph.facebook.com";
@@ -20,7 +22,7 @@ static REGISTRY_LOCK: Mutex<()> = Mutex::new(());
 fn valid_conversation_id(id: &str) -> bool { !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') }
 
 fn clean(value: &str, max: usize, keep_newlines: bool) -> String {
-    value.chars().filter(|c| !c.is_control() || (keep_newlines && (*c == '\n' || *c == '\t'))).take(max).collect()
+    value.chars().filter(|ch| !ch.is_control() || (keep_newlines && (*ch == '\n' || *ch == '\t'))).take(max).collect()
 }
 
 /// Builds a Graph URL; host, scheme and port are fixed so nothing user-supplied can redirect the token elsewhere.
@@ -64,12 +66,12 @@ fn parse_graph_time(value: &str) -> Option<i64> {
     let (y, mo, d, h, mi, s) = (num(0, 4)?, num(5, 7)?, num(8, 10)?, num(11, 13)?, num(14, 16)?, num(17, 19)?);
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 60 { return None; }
     let mut rest = &value[19..];
-    if let Some(stripped) = rest.strip_prefix('.') { rest = stripped.trim_start_matches(|c: char| c.is_ascii_digit()); }
+    if let Some(stripped) = rest.strip_prefix('.') { rest = stripped.trim_start_matches(|ch: char| ch.is_ascii_digit()); }
     let offset = match rest.as_bytes().first() {
         None | Some(b'Z') => 0,
         Some(sign @ (b'+' | b'-')) => {
-            let digits: String = rest[1..].chars().filter(|c| *c != ':').collect();
-            if digits.len() != 4 || !digits.bytes().all(|c| c.is_ascii_digit()) { return None; }
+            let digits: String = rest[1..].chars().filter(|ch| *ch != ':').collect();
+            if digits.len() != 4 || !digits.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
             let secs = digits[..2].parse::<i64>().ok()? * 3600 + digits[2..].parse::<i64>().ok()? * 60;
             if *sign == b'-' { -secs } else { secs }
         }
@@ -287,21 +289,64 @@ pub async fn messenger_send(page_id: String, recipient_id: String, text: String)
     Ok(json!({"messageId": id}))
 }
 
-/// Read-only snapshot of the personal chat list, scraped from what the user's own Messenger window shows on screen.
-/// No cookies or tokens are read; the page script only reports visible names, profile links, previews and tiny avatars through a private navigation scheme.
-static PERSONAL_SNAPSHOT: Mutex<Option<Value>> = Mutex::new(None);
-const BRIDGE_SCHEME: &str = "lumina-bridge";
-fn threads_event(snap: &Value) -> Value {
-    let threads: Vec<Value> = snap["threads"].as_array().map(|l| l.iter().map(|t| json!({ "id": t["id"], "name": t["name"], "preview": t["preview"], "ageSeconds": t["ageSeconds"], "unread": t["unread"], "replied": t["replied"], "firstRequest": t["firstRequest"], "selfUpdate": t["selfUpdate"] })).collect()).unwrap_or_default();
-    json!({ "type": "threads", "channel": "messenger", "source": "personal", "account": { "name": snap["name"] }, "threads": threads })
+/// Read-only snapshot of the personal chat list, scraped from what the user's own Messenger page in browser shows on screen.
+/// No cookies or tokens are read; the page script only reports visible names, profile links, previews and tiny avatars to the Lumina browser (`web_profile`).
+/// Every personal account is a slot: its own browser profile folder, process and snapshot. The legacy single account is the slot "default".
+const DEFAULT_SLOT: &str = "default";
+const SLOTS_FILE: &str = "messenger-personal-slots.json";
+const DUPLICATE_ACCOUNT: &str = "Tài khoản Facebook này đã có sẵn trong danh sách Messenger nên không thêm lại. Hãy dùng mục tài khoản đã có (Mở Trình duyệt Lumina / Cài đặt).";
+
+static SLOTS: Registry = Registry::new(SLOTS_FILE, 8, "Messenger");
+
+fn valid_slot(id: &str) -> bool { id == DEFAULT_SLOT || (id.len() == 32 && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))) }
+
+fn unregister_slot(app: &AppHandle, slot: &str, save: bool) {
+    SLOTS.unregister(app, slot, save);
+    crate::events::forget(&format!("messenger:personal:{slot}"));
+    crate::events::forget(&format!("messenger:personal:{slot}:chat"));
 }
 
-fn messages_event(snap: &Value) -> Option<Value> {
+/// Slots saved by the previous run. Before the registry existed, the flag file meant "the default account is signed in".
+fn stored_slots(app: &AppHandle) -> Vec<String> {
+    let mut slots = SLOTS.stored(app, valid_slot);
+    if personal_flag(app).is_some_and(|path| path.exists()) && !slots.iter().any(|slot| slot == DEFAULT_SLOT) { slots.insert(0, DEFAULT_SLOT.to_owned()); }
+    slots.truncate(SLOTS.max());
+    slots
+}
+
+/// `entries` are (slot, Facebook account id or ""). A query matches a slot id or an account id; no query means the first signed-in account.
+fn pick_slot<'a>(entries: &'a [(String, String)], wanted: Option<&str>) -> Option<&'a str> {
+    let found = match wanted.filter(|w| !w.is_empty()) {
+        Some(w) => entries.iter().find(|(slot, _)| slot == w).or_else(|| entries.iter().find(|(_, account)| account == w)),
+        None => entries.iter().find(|(_, account)| !account.is_empty()).or_else(|| entries.first()),
+    };
+    found.map(|(slot, _)| slot.as_str())
+}
+
+/// The slot a query (slot id or Facebook account id) refers to; `None` query means the first account.
+pub fn resolve_personal(wanted: Option<&str>) -> Option<String> { pick_slot(&SLOTS.accounts(), wanted).map(str::to_owned) }
+
+/// The default slot may still read data stored before accounts were separated.
+pub fn legacy_slot(slot: &str) -> bool { slot == DEFAULT_SLOT }
+
+/// Another slot that already holds this Facebook account.
+fn account_owner(slot: &str, account: &str) -> Option<String> {
+    SLOTS.accounts().into_iter().find(|(other, id)| other != slot && id == account).map(|(other, _)| other)
+}
+
+fn account_json(snap: &Value, slot: &str) -> Value { json!({ "id": snap["accountId"], "name": snap["name"], "slot": slot }) }
+
+fn threads_event(snap: &Value, slot: &str) -> Value {
+    let threads: Vec<Value> = snap["threads"].as_array().map(|l| l.iter().map(|t| json!({ "id": t["id"], "name": t["name"], "preview": t["preview"], "ageSeconds": t["ageSeconds"], "unread": t["unread"], "replied": t["replied"], "firstRequest": t["firstRequest"], "group": t["group"] == true, "members": t["members"], "selfUpdate": t["selfUpdate"] })).collect()).unwrap_or_default();
+    json!({ "type": "threads", "channel": "messenger", "source": "personal", "account": account_json(snap, slot), "threads": threads })
+}
+
+fn messages_event(snap: &Value, slot: &str) -> Option<Value> {
     let chat = &snap["chat"];
     let id = chat["id"].as_str()?;
     let name = snap["threads"].as_array().and_then(|l| l.iter().find(|t| t["id"] == id)).map(|t| t["name"].clone()).unwrap_or(Value::Null);
     let messages: Vec<Value> = chat["messages"].as_array().map(|l| l.iter().map(|m| json!({ "sender": m["sender"], "text": m["text"], "at": m["at"], "self": m["self"], "hasImage": m["image"] != "" })).collect()).unwrap_or_default();
-    Some(json!({ "type": "messages", "channel": "messenger", "source": "personal", "thread": { "id": id, "name": name }, "messages": messages }))
+    Some(json!({ "type": "messages", "channel": "messenger", "source": "personal", "account": account_json(snap, slot), "thread": { "id": id, "name": name }, "messages": messages }))
 }
 
 // A sent message may reach the conversation list before the open pane.
@@ -349,11 +394,11 @@ fn notify_new_messages(app: &AppHandle, previous: &Option<Value>, next: &Value) 
 }
 
 /// Publishes only what changed between two snapshots.
-fn publish_changes(previous: &Option<Value>, next: &Value) {
-    let (old_threads, old_chat) = previous.as_ref().map(|p| (threads_event(p), messages_event(p))).unwrap_or((Value::Null, None));
-    let new_threads = threads_event(next);
-    if new_threads != old_threads { crate::events::publish(Some("messenger:personal"), &new_threads); }
-    if let Some(chat) = messages_event(next) { if Some(&chat) != old_chat.as_ref() { crate::events::publish(Some("messenger:personal:chat"), &chat); } }
+fn publish_changes(slot: &str, previous: &Option<Value>, next: &Value) {
+    let (old_threads, old_chat) = previous.as_ref().map(|p| (threads_event(p, slot), messages_event(p, slot))).unwrap_or((Value::Null, None));
+    let new_threads = threads_event(next, slot);
+    if new_threads != old_threads { crate::events::publish(Some(&format!("messenger:personal:{slot}")), &new_threads); }
+    if let Some(chat) = messages_event(next, slot) { if Some(&chat) != old_chat.as_ref() { crate::events::publish(Some(&format!("messenger:personal:{slot}:chat")), &chat); } }
 }
 
 /// Emitted to the app every time the window reports new data, so the UI refreshes at once instead of waiting for a poll.
@@ -367,6 +412,14 @@ const MAX_STORED_IMAGES: usize = 24;
 const AVATAR_PREFIX: &str = "data:image/jpeg;base64,";
 const PERSONAL_SCRIPT: &str = r#"(() => {
   if (window.top !== window || !/(^|\.)(facebook|messenger)\.com$/.test(location.hostname)) return;
+  // Đã đăng nhập xong (có cookie c_user) nhưng đang ở bảng tin/trang khác: chuyển sang hộp thư, mỗi lần cách nhau 15 giây để không lặp.
+  if (/(^|\.)facebook\.com$/.test(location.hostname) && /(^|;\s*)c_user=/.test(document.cookie)
+      && !/^\/(messages|login|checkpoint|two_step_verification|recover|device-based|privacy|policies|help)/.test(location.pathname)) {
+    try {
+      const last = Number(sessionStorage.getItem('__luminaToMessages') || 0);
+      if (Date.now() - last > 15000) { sessionStorage.setItem('__luminaToMessages', String(Date.now())); location.replace('https://www.facebook.com/messages/'); return; }
+    } catch { /* storage unavailable */ }
+  }
   const NONCE = '__NONCE__'; let last = '', busy = false, rescan = false, listed = [];
   const loadingAvatars = new Set(), retryAvatar = new Map();
   const SEL = 'a[href*="/messages/t/"],a[href*="/messages/e2ee/t/"],a[href*="/messages/requests/t/"],a[href*="/messages/requests/e2ee/t/"]';
@@ -379,9 +432,9 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
     let data = '';
     try {
       const bmp = await createImageBitmap(await (await fetch(u, { signal: AbortSignal.timeout(6000) })).blob());
-      const c = document.createElement('canvas'); c.width = c.height = 112;
-      c.getContext('2d').drawImage(bmp, 0, 0, 112, 112);
-      data = c.toDataURL('image/jpeg', 0.85);
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 112;
+      canvas.getContext('2d').drawImage(bmp, 0, 0, 112, 112);
+      data = canvas.toDataURL('image/jpeg', 0.85);
     } catch (e) { /* no avatar: the app shows initials */ }
     if (data) {
       if (cache.size >= 100) cache.delete(cache.keys().next().value);
@@ -435,10 +488,10 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
   const bigMedia = (el) => [...el.querySelectorAll('img,canvas')].find((e) => e.clientWidth >= 100 && e.clientHeight >= 60 && !/đã xem/i.test(e.alt || ''));
   const shrunk = new Map();
   function encodeMedia(src, w, h, sticker) {
-    const k = Math.min(1, (sticker ? 192 : 800) / Math.max(w, h)), c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-    return sticker ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.78);
+    const k = Math.min(1, (sticker ? 192 : 800) / Math.max(w, h)), canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
+    canvas.getContext('2d').drawImage(src, 0, 0, canvas.width, canvas.height);
+    return sticker ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.78);
   }
   const hashOf = (text) => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + text.length.toString(36); };
   const sentImages = new Set(); // each photo is sent once; the app remembers it by key
@@ -595,7 +648,7 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
   };
   let reacting = false;
   window.__luminaReact = async (id, token, emoji, request) => {
-    const done = ok => { location.href = 'lumina-bridge://reaction?n=' + NONCE + '&d=' + encodeURIComponent(JSON.stringify({request,ok})); };
+    const done = ok => { void window.__luminaBridge('reaction', NONCE, JSON.stringify({request,ok})); };
     if (reacting || !navigator.onLine) return done(false);
     const target = reactionTargets.get(token);
     if (!target) return done(false);
@@ -678,6 +731,28 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
     const first = tags.some(t => /^(new message request|tin nhắn đang chờ mới|lời mời nhắn tin mới|tin nhắn đầu tiên từ .+|first message from .+)(?:[,:] .+)?$/i.test(t));
     return outside && first;
   }
+  // Conversations known to be groups (several people spoke in them); the app keeps the flag once it has seen it.
+  const groupIds = new Set();
+  // A group row shows several small portraits left of its title; a private chat shows one. Seen-receipt avatars sit right of the text and are ignored.
+  function stackedPortraits(link) {
+    const title = link.querySelector('span[dir="auto"]');
+    if (!title) return false;
+    const edge = title.getBoundingClientRect().left + 2, sources = new Set();
+    for (const picture of link.querySelectorAll('img:not([alt]),img[alt=""],svg image')) {
+      const box = picture.getBoundingClientRect();
+      if (box.width < 20 || box.width > 64 || box.right > edge) continue;
+      const source = picture.currentSrc || picture.getAttribute('src') || picture.getAttribute('xlink:href') || picture.getAttribute('href') || '';
+      if (source) sources.add(source);
+    }
+    return sources.size >= 2;
+  }
+  // The preview of a group names who wrote it ("Bình: ok"); it counts only when that name is one of the people in the default title ("An, Bình và Chi").
+  function namedSpeaker(title, preview) {
+    const speaker = /^([^:]{1,40}): /.exec(preview)?.[1].trim().toLowerCase();
+    if (!speaker || /^(bạn|you)$/.test(speaker)) return false;
+    const people = title.split(/,\s*|\s+(?:và|and)\s+/).map(person => person.trim().toLowerCase()).filter(Boolean);
+    return people.length > 1 && people.includes(speaker);
+  }
   async function scan() {
     if (busy) { rescan = true; return; }
     busy = true;
@@ -705,7 +780,8 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
           if (text) parts.push(text);
         }
         const rest = parts.join(' ');
-        rows.push({ id: m[1], name: clip(lines[0], 80), preview: clip(rest, 160), age, hasTime, unread, img: imgUrl(a) });
+        const name = clip(lines[0], 80), preview = clip(rest, 160);
+        rows.push({ id: m[1], name, preview, age, hasTime, unread, img: imgUrl(a), group: groupIds.has(m[1]) || stackedPortraits(a) || namedSpeaker(name, preview) });
         if (rows.length >= 40) break;
       }
       listed = rows;
@@ -746,6 +822,9 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
             if (slug) profiles.add(slug);
           }
           if (profiles.size === 1) r.profile = [...profiles][0];
+          const head = pane.querySelector('header,[role="banner"],[role="toolbar"]');
+          const total = head && visible(head) && !head.closest('[data-scope="messages_table"]') ? /(\d{1,4})\s*(?:thành viên|members?)\b/i.exec(head.innerText) : null;
+          if (total) r.members = Number(total[1]);
         }
         const url = r.img;
         delete r.img;
@@ -757,11 +836,15 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
           }
         }
       }
-      const json = JSON.stringify({ self: { id: selfId(), name: clip(selfName(), 80), avatar: selfAvatar }, threads: rows, chat: await chat(rows, id) });
+      const opened = await chat(rows, id);
+      // Two different people other than the user writing in one conversation make it a group.
+      if (id && new Set((opened?.messages || []).filter(item => !item.self && item.sender).map(item => item.sender)).size >= 2) groupIds.add(id);
+      for (const r of rows) if (groupIds.has(r.id)) r.group = true;
+      const json = JSON.stringify({ self: { id: selfId(), name: clip(selfName(), 80), avatar: selfAvatar }, threads: rows, chat: opened });
       if (json === last) return;
       last = json;
       for (const [k, v] of pending) sentAvatar.set(k, v);
-      location.href = 'lumina-bridge://threads?n=' + NONCE + '&d=' + encodeURIComponent(json);
+      void window.__luminaBridge('threads', NONCE, json);
     } finally { busy = false; if (rescan) { rescan = false; soon(); } }
   }
   // Scan as soon as the page changes (debounced), with a slow timer as a safety net.
@@ -773,7 +856,7 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
 })();"#;
 
 fn clean_multiline(value: &Value, max: usize) -> String {
-    value.as_str().unwrap_or("").chars().filter(|c| *c == '\n' || !c.is_control()).take(max).collect::<String>().trim().to_owned()
+    value.as_str().unwrap_or("").chars().filter(|ch| *ch == '\n' || !ch.is_control()).take(max).collect::<String>().trim().to_owned()
 }
 
 pub fn valid_thread_id(id: &str) -> bool { !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) }
@@ -810,14 +893,14 @@ fn parse_chat(chat: &Value) -> Option<Value> {
         if text.is_empty() && image.is_empty() { return None; }
         let at = m.get("at").and_then(Value::as_u64).unwrap_or(now).min(now + 86_400_000);
         let icons: String = m["reactionIcons"].as_str().unwrap_or_default().chars()
-            .filter(|c| "👍❤️😂😆😮😢😡".contains(*c)).take(10).collect();
+            .filter(|ch| "👍❤️😂😆😮😢😡".contains(*ch)).take(10).collect();
         Some(json!({ "senderId": m["senderId"].as_str().filter(|s| valid_thread_id(s) && s.bytes().all(|b| b.is_ascii_digit())), "reactionIcons": icons, "reactionToken": m["reactionToken"].as_str().filter(|t| valid_thread_id(t)), "sender": clean_text(m.get("sender").unwrap_or(&Value::Null), 80), "text": text, "image": image, "at": at, "self": m.get("self").and_then(Value::as_bool).unwrap_or(false) }))
     }).collect();
     Some(json!({ "id": id, "messages": messages }))
 }
 
 fn clean_text(value: &Value, max: usize) -> String {
-    value.as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_owned()
+    value.as_str().unwrap_or("").chars().filter(|ch| !ch.is_control()).take(max).collect::<String>().trim().to_owned()
 }
 
 /// Accepts only a small base64 JPEG data URL; anything else becomes "no avatar".
@@ -842,6 +925,21 @@ fn keep_known_avatars(next: &mut Value, previous: &Option<Value>) {
                 row["avatar"] = json!(avatar);
             }
         }
+    }
+}
+
+/// A conversation that was recognised as a group stays one: the page may not show the signals again (portraits scrolled out, chat closed).
+fn keep_known_groups(next: &mut Value, previous: &Option<Value>) {
+    let Some(prev) = previous else { return };
+    if prev["accountId"] != next["accountId"] { return; }
+    let known: HashMap<_, _> = prev["threads"].as_array().into_iter().flatten()
+        .filter(|t| t["group"] == true)
+        .filter_map(|t| Some((t["id"].as_str()?, t["members"].clone())))
+        .collect();
+    for row in next["threads"].as_array_mut().into_iter().flatten() {
+        let Some(members) = row["id"].as_str().and_then(|id| known.get(id)) else { continue };
+        row["group"] = json!(true);
+        if row["members"].is_null() { row["members"] = members.clone(); }
     }
 }
 
@@ -875,13 +973,13 @@ fn parse_personal_snapshot(raw: &str) -> Option<Value> {
         let name = clean_text(item.get("name")?, 80);
         if name.is_empty() { return None; }
         let age = item.get("age").and_then(Value::as_u64).unwrap_or(0).min(10 * 31_536_000);
-        Some(json!({ "id": id, "name": name, "profile": item["profile"].as_str().filter(|s| valid_facebook_profile(s)), "preview": clean_text(item.get("preview").unwrap_or(&Value::Null), 160), "ageSeconds": age, "hasTime": item.get("hasTime").and_then(Value::as_bool).unwrap_or(true), "unread": item.get("unread").and_then(Value::as_bool).unwrap_or(false), "firstRequest": item["firstRequest"] == true, "avatar": clean_avatar(item.get("avatar")) }))
+        Some(json!({ "id": id, "name": name, "profile": item["profile"].as_str().filter(|s| valid_facebook_profile(s)), "preview": clean_text(item.get("preview").unwrap_or(&Value::Null), 160), "ageSeconds": age, "hasTime": item.get("hasTime").and_then(Value::as_bool).unwrap_or(true), "unread": item.get("unread").and_then(Value::as_bool).unwrap_or(false), "firstRequest": item["firstRequest"] == true, "group": item["group"] == true, "members": item["members"].as_u64().filter(|count| (2..=1000).contains(count)), "avatar": clean_avatar(item.get("avatar")) }))
     }).collect();
     let me = root.get("self");
     Some(json!({ "accountId": me.and_then(|m| m.get("id")).and_then(Value::as_str).filter(|u| !u.is_empty() && u.len() <= 30 && u.bytes().all(|b| b.is_ascii_digit())).unwrap_or(""), "name": clean_text(me.and_then(|m| m.get("name")).unwrap_or(&Value::Null), 80), "avatar": clean_avatar(me.and_then(|m| m.get("avatar"))), "threads": threads, "chat": root.get("chat").and_then(parse_chat) }))
 }
 
-static AVATAR_DB: Mutex<Option<(String, HashMap<String, String>)>> = Mutex::new(None);
+static AVATAR_DB: Mutex<BTreeMap<String, HashMap<String, String>>> = Mutex::new(BTreeMap::new());
 
 /// Profile pictures survive restarts: the ones the page just sent are saved to the database, the ones it did not send are filled in from it.
 fn sync_avatars(app: &AppHandle, snapshot: &mut Value) {
@@ -889,8 +987,7 @@ fn sync_avatars(app: &AppHandle, snapshot: &mut Value) {
     if user.is_empty() { return; }
     let name = snapshot["name"].as_str().unwrap_or("").to_owned();
     let Ok(mut guard) = AVATAR_DB.lock() else { return };
-    if guard.as_ref().is_none_or(|(u, _)| *u != user) { *guard = Some((user.clone(), crate::chat_db::saved_profile_images(app, &user))); }
-    let Some((_, known)) = guard.as_mut() else { return };
+    let known = guard.entry(user.clone()).or_insert_with(|| crate::chat_db::saved_profile_images(app, &user));
     let mut fresh: Vec<(String, String)> = Vec::new();
     let mut apply = |subject: &str, slot: &mut Value| match slot.as_str().filter(|a| !a.is_empty()) {
         Some(avatar) => if known.get(subject).map(String::as_str) != Some(avatar) { known.insert(subject.to_owned(), avatar.to_owned()); fresh.push((subject.to_owned(), avatar.to_owned())); },
@@ -901,11 +998,12 @@ fn sync_avatars(app: &AppHandle, snapshot: &mut Value) {
     if !fresh.is_empty() { crate::chat_db::save_profile_images(app, &user, &name, &fresh); }
 }
 
-/// Set when the user opens the window to sign in; the window hides itself as soon as the chat list shows up.
-static LOGIN_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static CALL_WINDOWS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-const PERSONAL_LABEL: &str = "messenger-personal";
+const CHANNEL: &str = "messenger";
+const PERSONAL_URL: &str = "https://www.facebook.com/messages/";
+// Trang xác minh 2 bước/captcha của Facebook nhúng khung từ các miền Meta và reCAPTCHA; chặn thì trang trống.
+const PERSONAL_HOSTS: &[&str] = &["facebook.com", "messenger.com", "meta.com", "fbsbx.com", "fbcdn.net", "facebook.net", "recaptcha.net", "google.com", "gstatic.com"];
 const PERSONAL_FLAG: &str = "messenger-personal.flag";
+const NO_PERSONAL_PAGE: &str = "Hãy mở Messenger cá nhân trước.";
 
 /// Temporary: stores the page's structure report about missing photos next to the app data so it can be inspected.
 fn write_diag(app: &AppHandle, raw: &str) {
@@ -922,140 +1020,183 @@ fn write_diag(app: &AppHandle, raw: &str) {
 
 fn personal_flag(app: &AppHandle) -> Option<PathBuf> { app.path().app_data_dir().ok().map(|dir| dir.join(PERSONAL_FLAG)) }
 
-fn build_personal(app: &AppHandle, visible: bool) -> Result<(), String> {
-    let mut random = [0u8; 16];
-    getrandom::fill(&mut random).map_err(|_| "Không tạo được mã an toàn.".to_owned())?;
-    let nonce: String = random.iter().map(|b| format!("{b:02x}")).collect();
-    let script = PERSONAL_SCRIPT.replace("__NONCE__", &nonce);
-    let url = "https://www.facebook.com/messages/".parse().map_err(|_| "Địa chỉ Messenger không hợp lệ.".to_owned())?;
-    let notify = app.clone();
-    let popup_app = app.clone();
-    let builder = tauri::WebviewWindowBuilder::new(app, PERSONAL_LABEL, tauri::WebviewUrl::External(url))
-        .title("Messenger")
-        .inner_size(1100.0, 800.0)
-        .visible(visible)
-        .initialization_script(script);
-    let window = builder
-        // Messenger starts calls in a pop-up window (window.open); without this the call ends the moment it begins.
-        .on_new_window(move |url, features| {
-            let host = url.host_str().unwrap_or("");
-            let ours = url.scheme() == "about" || host == "facebook.com" || host.ends_with(".facebook.com") || host == "messenger.com" || host.ends_with(".messenger.com");
-            if !ours { return tauri::webview::NewWindowResponse::Deny; }
-            let label = format!("messenger-call-{}", CALL_WINDOWS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
-            let blank = "about:blank".parse().expect("static url");
-            match tauri::WebviewWindowBuilder::new(&popup_app, label, tauri::WebviewUrl::External(blank))
-                .window_features(features)
-                .title("Cuộc gọi Messenger")
-                .on_navigation(|target| { let h = target.host_str().unwrap_or(""); target.scheme() == "about" || h == "facebook.com" || h.ends_with(".facebook.com") || h == "messenger.com" || h.ends_with(".messenger.com") })
-                .build()
-            {
-                Ok(window) => {
-                    if let Some(parent) = popup_app.get_webview_window(PERSONAL_LABEL) {
-                        if !LOGIN_PENDING.load(std::sync::atomic::Ordering::SeqCst) { let _ = parent.hide(); }
-                    }
-                    tauri::webview::NewWindowResponse::Create { window }
-                },
-                Err(_) => tauri::webview::NewWindowResponse::Deny,
-            }
-        })
-        .on_navigation(move |target| {
-            if target.scheme() != BRIDGE_SCHEME { return true; }
-            let (mut n, mut d) = (None, None);
-            for (key, value) in target.query_pairs() { match key.as_ref() { "n" => n = Some(value.into_owned()), "d" => d = Some(value.into_owned()), _ => {} } }
-            if n.as_deref() == Some(nonce.as_str()) {
-                if target.host_str() == Some("reaction") {
-                    if let Some(result) = d.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) {
-                        let _ = tauri::Emitter::emit(&notify, "messenger-reaction", result);
-                    }
-                    return false;
-                }
-                if let (Some(raw), Ok(mut guard)) = (d, PERSONAL_SNAPSHOT.lock()) {
-                    write_diag(&notify, &raw);
-                    let mut next = parse_personal_snapshot(&raw);
-                    if let Some(value) = next.as_mut() {
-                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
-                        track_self_updates(&guard, value, now);
-                        let chat = &value["chat"];
-                        let thread = value["threads"].as_array().and_then(|list| list.iter().find(|t| t["id"] == chat["id"]));
-                        if let Some(thread) = thread {
-                            mark_replied_chat(&notify, chat);
-                            let account = value["accountId"].as_str().filter(|u| !u.is_empty())
-                                .map(|u| (u, value["name"].as_str().unwrap_or_default()));
-                            record_chat(&notify, chat, account, thread["name"].as_str());
-                        } else {
-                            value["chat"] = Value::Null;
-                        }
-                    }
-                    if let Some(value) = next.as_mut() { keep_known_avatars(value, &guard); sync_avatars(&notify, value); annotate_replied(&notify, value); publish_changes(&guard, value); notify_new_messages(&notify, &guard, value); }
-                    let signed_in = next.as_ref().is_some_and(personal_connected);
-                    *guard = next;
-                    drop(guard);
-                    CHAT_CHANGED.notify_one();
-                    // Signed in: the window is no longer needed on screen, the app reads it in the background.
-                    if signed_in && LOGIN_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                        if let Some(window) = notify.get_webview_window(PERSONAL_LABEL) { let _ = window.hide(); }
-                    }
-                    let _ = tauri::Emitter::emit(&notify, PERSONAL_EVENT, ());
-                }
-            }
-            false
-        })
-        .build()
-        .map_err(|_| "Không mở được cửa sổ Messenger.".to_owned())?;
-    // Closing only hides the window so the chat list keeps updating in the background.
-    let hidden = window.clone();
-    window.on_window_event(move |event| {
-        if let tauri::WindowEvent::CloseRequested { api, .. } = event { api.prevent_close(); let _ = hidden.hide(); }
-    });
-    // A hidden window must not keep the app alive after the main window is gone.
-    if let Some(main) = app.get_webview_window("main") {
-        let handle = app.clone();
-        main.on_window_event(move |event| { if matches!(event, tauri::WindowEvent::Destroyed) { handle.exit(0); } });
+/// Browser of one account, opened visible for the login and kept headless afterwards.
+/// `login_pending` on the slot is set when the user opens browser to sign in; browser goes to the background as soon as the chat list shows up.
+fn launch_personal(app: &AppHandle, slot: &str, mode: Mode) -> Result<(), String> {
+    let launch = Launch { channel: CHANNEL, slot, url: PERSONAL_URL, hosts: PERSONAL_HOSTS, script: PERSONAL_SCRIPT, mode };
+    web_profile::ensure(app, &launch, personal_handler(app, slot))?;
+    // The account may have been removed while browser was starting.
+    if SLOTS.get(slot).is_none() {
+        web_profile::stop(CHANNEL, slot);
+        return Err("Tài khoản Messenger không còn trong danh sách.".into());
     }
     Ok(())
 }
 
-/// Opens facebook.com/messages in its own window; the logged-out page shows Facebook's own QR login, so the user signs in to their personal account themselves.
-/// The "messenger-personal" window is not in capabilities, so the page cannot call native commands and the app never reads its cookies.
-#[tauri::command]
-pub async fn open_messenger_personal(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(path) = personal_flag(&app) {
-        if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
-        let _ = std::fs::write(path, b"1");
-    }
-    let existing = app.get_webview_window(PERSONAL_LABEL);
-    LOGIN_PENDING.store(true, std::sync::atomic::Ordering::SeqCst);
-    if let Some(window) = existing {
-        if PERSONAL_SNAPSHOT.lock().map_err(|_| "Không đọc được phiên Messenger.")?.as_ref().is_some_and(personal_connected) {
-            LOGIN_PENDING.store(false, std::sync::atomic::Ordering::SeqCst);
-            let _ = window.hide();
-            return Err("Messenger cá nhân đã kết nối. Mở Hộp thư để nhắn tin.".into());
+fn personal_handler(app: &AppHandle, slot: &str) -> web_profile::Handler {
+    let (app, slot) = (app.clone(), slot.to_owned());
+    Arc::new(move |event| match event {
+        web_profile::Event::Data { kind, data } => handle_page_report(&app, &slot, &kind, &data),
+        web_profile::Event::Closed { lived } => resume_in_background(&app, &slot, lived),
+    })
+}
+
+fn report_personal_error(app: &AppHandle, slot: &str, message: &str) {
+    let _ = tauri::Emitter::emit(app, "messenger-personal-error", json!({ "slot": slot, "message": message }));
+}
+
+/// Moves a signed-in account's browser to the background (headless) without blocking the thread that reads its page reports.
+fn run_in_background(app: &AppHandle, slot: &str) {
+    let (app, slot) = (app.clone(), slot.to_owned());
+    std::thread::spawn(move || {
+        if let Err(message) = launch_personal(&app, &slot, Mode::Headless) { report_personal_error(&app, &slot, &message); }
+    });
+}
+
+/// The user closed the visible browser (or it crashed) while the account is signed in: keep reading it in the background.
+fn resume_in_background(app: &AppHandle, slot: &str, lived: Duration) {
+    let signed_in = SLOTS.snapshot(slot).as_ref().is_some_and(personal_connected);
+    if signed_in && lived >= Duration::from_secs(5) { run_in_background(app, slot); }
+}
+
+/// What the page reported. Everything in it came from the page, so it is validated before it is used.
+fn handle_page_report(app: &AppHandle, slot: &str, kind: &str, raw: &str) {
+    match kind {
+        "reaction" => {
+            let Ok(result) = serde_json::from_str::<Value>(raw) else { return };
+            let (Some(request), Some(ok)) = (result["request"].as_str().filter(|request| valid_thread_id(request)), result["ok"].as_bool()) else { return };
+            let _ = tauri::Emitter::emit(app, "messenger-reaction", json!({ "request": request, "ok": ok }));
         }
-        let _ = window.show();
-        let _ = window.set_focus();
-        return Ok(());
+        "threads" => apply_snapshot(app, slot, raw),
+        _ => {}
     }
-    build_personal(&app, true)
 }
 
-/// Called at startup: if the user opened the personal window before, load it hidden so the list keeps syncing.
+fn apply_snapshot(app: &AppHandle, slot: &str, raw: &str) {
+    let Some(state) = SLOTS.get(slot) else { return };
+    let mut next = parse_personal_snapshot(raw);
+    let account = next.as_ref().and_then(|v| v["accountId"].as_str()).filter(|id| !id.is_empty()).map(str::to_owned);
+    // Checked before taking this slot's lock: slots never hold two snapshot locks at once.
+    if account.as_deref().is_some_and(|id| account_owner(slot, id).is_some()) {
+        reject_duplicate(app, slot);
+        return;
+    }
+    let Ok(mut guard) = state.snapshot.lock() else { return };
+    write_diag(app, raw);
+    let legacy = slot == DEFAULT_SLOT;
+    if let Some(value) = next.as_mut() {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+        track_self_updates(&guard, value, now);
+        let chat = &value["chat"];
+        let thread = value["threads"].as_array().and_then(|list| list.iter().find(|t| t["id"] == chat["id"]));
+        if let Some(thread) = thread {
+            let owner = value["accountId"].as_str().filter(|u| !u.is_empty());
+            if let Some(owner) = owner { mark_replied_chat(app, owner, legacy, chat); }
+            let account = owner.map(|u| (u, value["name"].as_str().unwrap_or_default()));
+            record_chat(app, chat, account, thread["name"].as_str(), legacy);
+        } else {
+            value["chat"] = Value::Null;
+        }
+    }
+    if let Some(value) = next.as_mut() { keep_known_avatars(value, &guard); keep_known_groups(value, &guard); sync_avatars(app, value); annotate_replied(app, legacy, value); publish_changes(slot, &guard, value); notify_new_messages(app, &guard, value); }
+    let was_connected = guard.as_ref().is_some_and(personal_connected);
+    let signed_in = next.as_ref().is_some_and(personal_connected);
+    *guard = next;
+    drop(guard);
+    CHAT_CHANGED.notify_one();
+    if signed_in && !was_connected { web_profile::mark_signed_in(app, CHANNEL, slot); }
+    // Signed in: the visible browser is no longer needed, the app reads the same profile in the background.
+    if signed_in && state.login_pending.swap(false, Ordering::SeqCst) { run_in_background(app, slot); }
+    let _ = tauri::Emitter::emit(app, PERSONAL_EVENT, json!({ "slot": slot }));
+}
+
+/// A second slot reported an account another slot already holds: tell the UI and drop the newer slot with its browser profile.
+fn reject_duplicate(app: &AppHandle, slot: &str) {
+    report_personal_error(app, slot, DUPLICATE_ACCOUNT);
+    let (app, slot) = (app.clone(), slot.to_owned());
+    tauri::async_runtime::spawn(async move { let _ = remove_personal_slot(&app, &slot, true).await; });
+}
+
+/// Opens the account's own the Lumina browser on facebook.com/messages; the logged-out page shows Facebook's own login, so the user signs in to their personal account themselves.
+/// The app never reads cookies or tokens; browser keeps them in the account's own profile folder.
+/// Without `slot` a new account (own profile) is added, or the first slot still waiting for a login is shown again. With the slot of a signed-in account its visible browser is brought back.
+/// Returns the slot id.
+#[tauri::command]
+pub async fn open_messenger_personal(app: tauri::AppHandle, slot: Option<String>) -> Result<String, String> {
+    let slot = match slot.filter(|s| !s.is_empty()) {
+        Some(s) => {
+            let known = SLOTS.ids();
+            if !valid_slot(&s) || !known.contains(&s) { return Err("Tài khoản Messenger không còn trong danh sách.".into()); }
+            s
+        }
+        None => match SLOTS.accounts().into_iter().find(|(_, account)| account.is_empty()) {
+            Some((pending, _)) => pending,
+            None => {
+                let mut random = [0u8; 16];
+                getrandom::fill(&mut random).map_err(|_| "Không tạo được mã an toàn.".to_owned())?;
+                random.iter().map(|b| format!("{b:02x}")).collect()
+            }
+        },
+    };
+    let created = SLOTS.get(&slot).is_none();
+    let state = SLOTS.register(&app, &slot)?;
+    let connected = state.snapshot.lock().map_err(|_| "Không đọc được phiên Messenger.")?.as_ref().is_some_and(personal_connected);
+    state.login_pending.store(!connected, Ordering::SeqCst);
+    let (opener, target) = (app.clone(), slot.clone());
+    let opened = tauri::async_runtime::spawn_blocking(move || {
+        launch_personal(&opener, &target, Mode::Headed)?;
+        web_profile::focus(CHANNEL, &target)
+    }).await.map_err(|_| "Không mở được Trình duyệt Lumina.".to_owned()).and_then(|result| result);
+    if let Err(message) = opened {
+        state.login_pending.store(false, Ordering::SeqCst);
+        if created {
+            unregister_slot(&app, &slot, true);
+            let _ = web_profile::remove_profile(&app, CHANNEL, &slot, "Không xóa được hồ sơ Trình duyệt Lumina.");
+        }
+        return Err(message);
+    }
+    Ok(slot)
+}
+
+/// Called at startup: every account that was signed in before gets its browser back in the background so its list keeps syncing.
+/// Accounts from before browser was used kept their login in the app's web view store, which browser cannot read: they stay listed and sign in again.
 pub fn restore_personal(app: &AppHandle) {
-    if personal_flag(app).is_some_and(|path| path.exists()) && app.get_webview_window(PERSONAL_LABEL).is_none() { let _ = build_personal(app, false); }
+    let slots = stored_slots(app);
+    for slot in &slots { let _ = SLOTS.register(app, slot); }
+    // The registry now holds the migrated flag, so the flag file is no longer needed.
+    if slots.iter().any(|slot| slot == DEFAULT_SLOT) && SLOTS.save(app).is_ok() {
+        if let Some(path) = personal_flag(app) { let _ = std::fs::remove_file(path); }
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for slot in slots.iter().filter(|slot| SLOTS.get(slot).is_some() && web_profile::was_signed_in(&app, CHANNEL, slot)) {
+            if let Err(message) = launch_personal(&app, slot, Mode::Headless) { report_personal_error(&app, slot, &message); }
+        }
+    });
 }
 
-// A previous reply rules out first contact. Silence alone proves nothing.
-static REPLIED: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+// A previous reply rules out first contact. Silence alone proves nothing. One set per Facebook account.
+static REPLIED: Mutex<BTreeMap<String, std::collections::HashSet<String>>> = Mutex::new(BTreeMap::new());
 
-fn replied_path(app: &AppHandle) -> Option<PathBuf> { app.path().app_data_dir().ok().map(|dir| dir.join("messenger-personal-replied.json")) }
+fn valid_account_id(id: &str) -> bool { !id.is_empty() && id.len() <= 30 && id.bytes().all(|b| b.is_ascii_digit()) }
 
-/// Runs `change` on the set of answered conversation ids (loaded on first use) and saves it when it grew.
-fn with_replied<R>(app: &AppHandle, change: impl FnOnce(&mut std::collections::HashSet<String>) -> R) -> Option<R> {
+/// `legacy` is true for the default slot, which may still hold the file written before accounts were separated.
+fn replied_path(app: &AppHandle, account: &str, legacy: bool) -> Option<PathBuf> {
+    if !valid_account_id(account) { return None; }
+    let dir = app.path().app_data_dir().ok()?;
+    let own = dir.join(format!("messenger-personal-replied-{account}.json"));
+    Some(if legacy && !own.exists() { dir.join("messenger-personal-replied.json") } else { own })
+}
+
+/// Runs `change` on the set of answered conversation ids of one account (loaded on first use) and saves it when it grew.
+fn with_replied<R>(app: &AppHandle, account: &str, legacy: bool, change: impl FnOnce(&mut std::collections::HashSet<String>) -> R) -> Option<R> {
+    if !valid_account_id(account) { return None; }
     let mut guard = REPLIED.lock().ok()?;
-    let set = guard.get_or_insert_with(|| replied_path(app).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok()).unwrap_or_default().into_iter().collect());
+    let set = guard.entry(account.to_owned()).or_insert_with(|| replied_path(app, account, legacy).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok()).unwrap_or_default().into_iter().collect());
     let before = set.len();
     let out = change(set);
     if set.len() != before {
-        if let Some(path) = replied_path(app) {
+        if let Some(path) = app.path().app_data_dir().ok().map(|dir| dir.join(format!("messenger-personal-replied-{account}.json"))) {
             if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
             let mut ids: Vec<&String> = set.iter().collect();
             ids.sort();
@@ -1071,21 +1212,22 @@ fn is_own_preview(preview: &str) -> bool {
     ["Bạn:", "You:", "Bạn đã gửi", "Bạn đã trả lời", "Bạn đã thả cảm xúc", "Bạn đã chuyển tiếp", "You sent", "You replied"].iter().any(|prefix| p.starts_with(prefix))
 }
 
-fn mark_replied_chat(app: &AppHandle, chat: &Value) {
+fn mark_replied_chat(app: &AppHandle, account: &str, legacy: bool, chat: &Value) {
     if !chat["messages"].as_array().is_some_and(|l| l.iter().any(|m| m["self"] == true)) { return; }
-    if let Some(id) = chat["id"].as_str() { let id = id.to_owned(); with_replied(app, |set| { set.insert(id); }); }
+    if let Some(id) = chat["id"].as_str() { let id = id.to_owned(); with_replied(app, account, legacy, |set| { set.insert(id); }); }
 }
 
 /// Adds `replied` to every thread: true when the user answered, false when we read the conversation and found no message of theirs,
 /// null while the conversation has not been read yet.
-fn annotate_replied(app: &AppHandle, snapshot: &mut Value) {
+fn annotate_replied(app: &AppHandle, legacy: bool, snapshot: &mut Value) {
+    let account = snapshot["accountId"].as_str().unwrap_or_default().to_owned();
     let Some(list) = snapshot["threads"].as_array_mut() else { return };
-    with_replied(app, |set| {
+    with_replied(app, &account, legacy, |set| {
         for t in list.iter_mut() {
             let id = t["id"].as_str().unwrap_or("").to_owned();
             if t["preview"].as_str().is_some_and(is_own_preview) { set.insert(id.clone()); }
             if set.contains(&id) { t["firstRequest"] = json!(false); }
-            let read = history_path(app, &id).is_some_and(|p| p.exists());
+            let read = history_path(app, &account, &id).is_some_and(|p| p.exists()) || (legacy && legacy_history_path(app, &id).is_some_and(|p| p.exists()));
             t["replied"] = if set.contains(&id) { json!(true) } else if read { json!(false) } else { Value::Null };
         }
     });
@@ -1095,7 +1237,14 @@ fn annotate_replied(app: &AppHandle, snapshot: &mut Value) {
 static HISTORY_LOCK: Mutex<()> = Mutex::new(());
 const MAX_HISTORY: usize = 2000;
 
-fn history_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
+/// History is kept per Facebook account: two accounts can talk to the same person under the same thread id.
+fn history_path(app: &AppHandle, account: &str, id: &str) -> Option<PathBuf> {
+    if !valid_thread_id(id) || !valid_account_id(account) { return None; }
+    app.path().app_data_dir().ok().map(|dir| dir.join("messenger-personal-history").join(account).join(format!("{id}.json")))
+}
+
+/// The flat file written before accounts were separated; only the default slot may read it.
+fn legacy_history_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
     if !valid_thread_id(id) { return None; }
     app.path().app_data_dir().ok().map(|dir| dir.join("messenger-personal-history").join(format!("{id}.json")))
 }
@@ -1140,8 +1289,10 @@ fn merge_messages(existing: Vec<Value>, incoming: &[Value]) -> Vec<Value> {
     out
 }
 
-fn load_history(app: &AppHandle, id: &str) -> Vec<Value> {
-    history_path(app, id).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok()).unwrap_or_default()
+fn load_history(app: &AppHandle, account: &str, id: &str, legacy: bool) -> Vec<Value> {
+    let bytes = history_path(app, account, id).and_then(|p| std::fs::read(p).ok())
+        .or_else(|| if legacy { legacy_history_path(app, id).and_then(|p| std::fs::read(p).ok()) } else { None });
+    bytes.and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok()).unwrap_or_default()
 }
 
 static DB_LAST_WRITE: Mutex<std::collections::BTreeMap<String, std::time::Instant>> = Mutex::new(std::collections::BTreeMap::new());
@@ -1161,11 +1312,12 @@ fn db_rows(history: &[Value], incoming: &[Value]) -> Vec<(usize, crate::chat_db:
 }
 
 /// Only write the current scan. Opening a chat must not reimport the JSON archive.
-fn record_chat(app: &AppHandle, chat: &Value, account: Option<(&str, &str)>, subject: Option<&str>) {
+fn record_chat(app: &AppHandle, chat: &Value, account: Option<(&str, &str)>, subject: Option<&str>, legacy: bool) {
     let (Some(id), Some(incoming)) = (chat["id"].as_str(), chat["messages"].as_array()) else { return };
-    let Some(path) = history_path(app, id) else { return };
+    let Some((user, name)) = account else { return };
+    let Some(path) = history_path(app, user, id) else { return };
     let Ok(_guard) = HISTORY_LOCK.lock() else { return };
-    let before = load_history(app, id);
+    let before = load_history(app, user, id, legacy);
     let merged = merge_messages(before.clone(), incoming);
     let changed = merged != before;
     if changed {
@@ -1176,10 +1328,10 @@ fn record_chat(app: &AppHandle, chat: &Value, account: Option<(&str, &str)>, sub
     if !(changed || new_photo) { return; }
     // A photo on screen is resolved on every scan; do not rewrite the whole conversation each time.
     if !changed {
-        let recent = DB_LAST_WRITE.lock().map(|mut map| { let now = std::time::Instant::now(); let recent = map.get(id).is_some_and(|at| now.duration_since(*at) < Duration::from_secs(30)); if !recent { map.insert(id.to_owned(), now); } recent }).unwrap_or(true);
+        let key = format!("{user}|{id}");
+        let recent = DB_LAST_WRITE.lock().map(|mut map| { let now = std::time::Instant::now(); let recent = map.get(&key).is_some_and(|at| now.duration_since(*at) < Duration::from_secs(30)); if !recent { map.insert(key, now); } recent }).unwrap_or(true);
         if recent { return; }
     }
-    let Some((user, name)) = account else { return };
     let rows: Vec<crate::chat_db::SavedMessage> = db_rows(incoming, incoming).into_iter().map(|(_, row)| row).collect();
     let _ = crate::chat_db::save_conversation(app, "messenger", "personal", user, name, id, subject, None, &rows);
 }
@@ -1193,14 +1345,14 @@ fn encryption_notice(message: &Value) -> bool {
         && text.contains("mã hóa đầu cuối")
 }
 
-/// Use the account captured with the snapshot. Never lock PERSONAL_SNAPSHOT inside HISTORY_LOCK.
-pub fn personal_history(app: &AppHandle, user: &str, id: &str, live: &[Value]) -> Vec<Value> {
+/// Use the account captured with the snapshot. Never lock a slot snapshot inside HISTORY_LOCK.
+pub fn personal_history(app: &AppHandle, user: &str, id: &str, live: &[Value], legacy: bool) -> Vec<Value> {
     use base64::Engine;
     if user.is_empty() { return live.to_vec(); }
     let Some(store) = crate::chat_db::personal_store(app) else { return live.to_vec() };
     let history = {
         let Ok(_guard) = HISTORY_LOCK.lock() else { return live.to_vec() };
-        load_history(app, id)
+        load_history(app, user, id, legacy)
     };
     let positions = crate::chat_db::saved_positions(&store, user, id, &db_rows(&history, &[]));
     let mut photos = HashMap::new();
@@ -1245,10 +1397,15 @@ pub fn personal_history(app: &AppHandle, user: &str, id: &str, live: &[Value]) -
     messages
 }
 
-/// Opens one conversation inside the personal window (an in-page click on its list entry), then asks the page to report it.
-pub fn open_personal_thread(app: &AppHandle, thread_id: &str) -> Result<(), String> {
+/// Runs a script in the account's browser page; the outcome is confirmed by the next page report, not by this call.
+fn page_eval(slot: &str, script: &str, failure: &str) -> Result<(), String> {
+    if !web_profile::is_running(CHANNEL, slot) { return Err(NO_PERSONAL_PAGE.into()); }
+    web_profile::eval(CHANNEL, slot, script).map_err(|_| failure.to_owned())
+}
+
+/// Opens one conversation inside the personal page (an in-page click on its list entry), then asks the page to report it.
+pub fn open_personal_thread(slot: &str, thread_id: &str) -> Result<(), String> {
     if !valid_thread_id(thread_id) { return Err("Hội thoại không hợp lệ.".into()); }
-    let window = app.get_webview_window(PERSONAL_LABEL).ok_or_else(|| "Hãy mở Messenger cá nhân trước.".to_owned())?;
     let script = format!(r#"(() => {{
       const id = '{thread_id}';
       if (location.pathname.split('/t/')[1]?.split('/')[0] !== id) {{
@@ -1257,13 +1414,12 @@ pub fn open_personal_thread(app: &AppHandle, thread_id: &str) -> Result<(), Stri
       }}
       setTimeout(() => window.__luminaScan?.(), 300);
     }})();"#);
-    window.eval(script).map_err(|_| "Không mở được hội thoại.".to_owned())
+    page_eval(slot, &script, "Không mở được hội thoại.")
 }
 
 /// Attaches a file to the open conversation by giving the page's own file input the bytes, then presses Enter to send, like the user would.
-pub fn send_file_personal(app: &AppHandle, thread_id: &str, name: &str, mime: &str, data_base64: &str) -> Result<(), String> {
+pub fn send_file_personal(slot: &str, thread_id: &str, name: &str, mime: &str, data_base64: &str) -> Result<(), String> {
     if !valid_thread_id(thread_id) { return Err("Hội thoại không hợp lệ.".into()); }
-    let window = app.get_webview_window(PERSONAL_LABEL).ok_or_else(|| "Hãy mở Messenger cá nhân trước.".to_owned())?;
     let name_literal = serde_json::to_string(name).map_err(|_| "Tên tệp không hợp lệ.".to_owned())?;
     let mime_literal = serde_json::to_string(mime).map_err(|_| "Loại tệp không hợp lệ.".to_owned())?;
     let script = format!(r#"(async () => {{
@@ -1297,33 +1453,7 @@ pub fn send_file_personal(app: &AppHandle, thread_id: &str, name: &str, mime: &s
   key('keydown'); key('keypress'); key('keyup');
   setTimeout(() => window.__luminaScan && window.__luminaScan(), 2000);
 }})();"#);
-    window.eval(script).map_err(|_| "Không gửi được tệp.".to_owned())
-}
-
-/// Starts a voice or video call with the person of the conversation. Calls live in the Messenger page itself, so the window is brought to the front
-/// and the page's own call button is pressed.
-pub fn call_personal(app: &AppHandle, thread_id: &str, video: bool) -> Result<(), String> {
-    if !valid_thread_id(thread_id) { return Err("Hội thoại không hợp lệ.".into()); }
-    let window = app.get_webview_window(PERSONAL_LABEL).ok_or_else(|| "Hãy mở Messenger cá nhân trước.".to_owned())?;
-    LOGIN_PENDING.store(false, std::sync::atomic::Ordering::SeqCst);
-    let kind = if video { "video" } else { "voice" };
-    let script = format!(r#"(async () => {{
-  const id = '{thread_id}', kind = '{kind}', wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  if (location.pathname.split('/t/')[1]?.split('/')[0] !== id) {{
-    const a = [...document.querySelectorAll('a[href*="/t/"]')].find(a => a.pathname.split('/t/')[1]?.split('/')[0] === id); if (!a) return; a.click();
-    for (let i = 0; i < 20 && location.pathname.split('/t/')[1]?.split('/')[0] !== id; i++) await wait(250);
-    await wait(800);
-    if (location.pathname.split('/t/')[1]?.split('/')[0] !== id) return;
-  }}
-  const videoRx = /video/i, voiceRx = /(cuộc gọi thoại|gọi thoại|voice|audio|phone)/i;
-  for (let i = 0; i < 20; i++) {{
-    const buttons = [...document.querySelectorAll('[role="main"] [role="button"][aria-label], [role="main"] a[aria-label]')];
-    const target = buttons.find((b) => {{ const label = b.getAttribute('aria-label') || ''; return kind === 'video' ? videoRx.test(label) && /(gọi|call|chat)/i.test(label) : voiceRx.test(label) && !videoRx.test(label); }});
-    if (target) {{ target.click(); return; }}
-    await wait(250);
-  }}
-}})();"#);
-    window.eval(script).map_err(|_| "Không bắt đầu được cuộc gọi.".to_owned())
+    page_eval(slot, &script, "Không gửi được tệp.")
 }
 
 pub(crate) fn valid_reaction(emoji: &str, request: &str) -> bool {
@@ -1331,16 +1461,27 @@ pub(crate) fn valid_reaction(emoji: &str, request: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn messenger_react(app: AppHandle, thread_id: String, message_id: String, emoji: String, request_id: String) -> Result<(), String> {
+pub fn messenger_react(thread_id: String, message_id: String, emoji: String, request_id: String, account: Option<String>) -> Result<(), String> {
     if !valid_thread_id(&thread_id) || !valid_thread_id(&message_id) || !valid_reaction(&emoji, &request_id) {
         return Err("Cảm xúc không hợp lệ.".into());
     }
-    let window = app.get_webview_window(PERSONAL_LABEL).ok_or("Messenger chưa kết nối.")?;
-    window.eval(format!("window.__luminaReact?.('{thread_id}','{message_id}','{emoji}','{request_id}')"))
+    // The inbox names the account "personal:<Facebook id>" ("personal" for the first one).
+    let wanted = account.as_deref().map(|a| a.strip_prefix("personal:").unwrap_or(a)).filter(|a| *a != "personal");
+    let slot = resolve_personal(wanted).ok_or("Messenger chưa kết nối.")?;
+    if !web_profile::is_running(CHANNEL, &slot) { return Err("Messenger chưa kết nối.".into()); }
+    web_profile::eval(CHANNEL, &slot, &format!("window.__luminaReact?.('{thread_id}','{message_id}','{emoji}','{request_id}')"))
         .map_err(|_| "Không thể gửi cảm xúc.".to_owned())
 }
 
-pub fn personal_snapshot() -> Value { PERSONAL_SNAPSHOT.lock().ok().and_then(|g| g.clone()).unwrap_or_else(|| json!({ "name": "", "avatar": "", "threads": [], "chat": null })) }
+pub fn personal_snapshot(slot: &str) -> Value { SLOTS.snapshot(slot).unwrap_or_else(|| json!({ "name": "", "avatar": "", "threads": [], "chat": null })) }
+
+/// Every registered account for the API and the UI: the slot, the Facebook account once known, and whether it is signed in.
+pub fn personal_accounts() -> Vec<Value> {
+    SLOTS.ids().into_iter().map(|slot| {
+        let snap = personal_snapshot(&slot);
+        json!({ "slot": slot, "id": snap["accountId"], "name": snap["name"].as_str().unwrap_or_default(), "hasAvatar": snap["avatar"] != "", "avatar": snap["avatar"], "connected": personal_connected(&snap) })
+    }).collect()
+}
 
 // The API serializes sends. Wait for a new outgoing occurrence in the same
 // conversation, even if the user repeats the same text within one minute.
@@ -1352,12 +1493,12 @@ fn outgoing_count(chat: &Value, id: &str, text: &str) -> Option<usize> {
         .filter(|m| m["self"] == true && m["text"] == text).count())
 }
 
-async fn wait_for_chat(id: &str, text: &str, minimum: usize, seconds: u64) -> Option<usize> {
+async fn wait_for_chat(slot: &str, id: &str, text: &str, minimum: usize, seconds: u64) -> Option<usize> {
     tokio::time::timeout(Duration::from_secs(seconds), async {
         loop {
-            let count = PERSONAL_SNAPSHOT.lock().ok().and_then(|snap| {
+            let count = SLOTS.get(slot).and_then(|state| state.snapshot.lock().ok().and_then(|snap| {
                 outgoing_count(&snap.as_ref()?["chat"], id, text)
-            });
+            }));
             if let Some(n) = count.filter(|n| *n >= minimum) { return n; }
             CHAT_CHANGED.notified().await;
         }
@@ -1365,14 +1506,14 @@ async fn wait_for_chat(id: &str, text: &str, minimum: usize, seconds: u64) -> Op
 }
 
 /// Types a message into the composer of the open conversation in the personal window and presses Enter, exactly like the user would.
-pub async fn send_personal(app: &AppHandle, thread_id: &str, text: &str, typing: bool) -> Result<(), String> {
+pub async fn send_personal(slot: &str, thread_id: &str, text: &str, typing: bool) -> Result<(), String> {
     if !valid_thread_id(thread_id) { return Err("Hội thoại không hợp lệ.".into()); }
     let body = text.trim();
-    if body.is_empty() || body.chars().count() > MAX_TEXT_CHARS || body.chars().any(|c| c == '\0') { return Err("Tin nhắn không hợp lệ.".into()); }
-    let window = app.get_webview_window(PERSONAL_LABEL).ok_or_else(|| "Hãy mở Messenger cá nhân trước.".to_owned())?;
+    if body.is_empty() || body.chars().count() > MAX_TEXT_CHARS || body.chars().any(|ch| ch == '\0') { return Err("Tin nhắn không hợp lệ.".into()); }
+    if !web_profile::is_running(CHANNEL, slot) { return Err(NO_PERSONAL_PAGE.into()); }
     let literal = serde_json::to_string(body).map_err(|_| "Tin nhắn không hợp lệ.".to_owned())?;
-    open_personal_thread(app, thread_id)?;
-    let prior = wait_for_chat(thread_id, body, 0, 5).await
+    open_personal_thread(slot, thread_id)?;
+    let prior = wait_for_chat(slot, thread_id, body, 0, 5).await
         .ok_or_else(|| "Chưa mở được đúng hội thoại để gửi.".to_owned())?;
     let delay = if typing { 3000 } else { 100 };
     let script = format!(r#"(async () => {{
@@ -1392,8 +1533,8 @@ pub async fn send_personal(app: &AppHandle, thread_id: &str, text: &str, typing:
   key('keydown'); key('keypress'); key('keyup');
   setTimeout(() => window.__luminaScan?.(), 150);
 }})();"#);
-    window.eval(script).map_err(|_| "Không gửi được tin nhắn.".to_owned())?;
-    wait_for_chat(thread_id, body, prior + 1, 10).await
+    page_eval(slot, &script, "Không gửi được tin nhắn.")?;
+    wait_for_chat(slot, thread_id, body, prior + 1, 10).await
         .map(|_| ()).ok_or_else(|| "Messenger chưa xác nhận. Kiểm tra hội thoại trước khi gửi lại.".to_owned())
 }
 
@@ -1528,10 +1669,10 @@ mod tests {
         assert_eq!(threads[1]["avatar"], "");
         assert!(parse_personal_snapshot("not json").is_none());
         let chat = json!({"threads": [], "chat": {"id": "55", "messages": [{"sender": "Bạn", "text": "a\nb", "at": 1000, "self": true}, {"sender": "x", "text": "  "}]}}).to_string();
-        let c = parse_personal_snapshot(&chat).unwrap()["chat"].clone();
-        assert_eq!(c["id"], "55");
-        assert_eq!(c["messages"].as_array().unwrap().len(), 1);
-        assert_eq!(c["messages"][0]["text"], "a\nb");
+        let snapshot_chat = parse_personal_snapshot(&chat).unwrap()["chat"].clone();
+        assert_eq!(snapshot_chat["id"], "55");
+        assert_eq!(snapshot_chat["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(snapshot_chat["messages"][0]["text"], "a\nb");
         assert!(parse_personal_snapshot(&json!({"threads": [], "chat": {"id": "../x", "messages": []}}).to_string()).unwrap()["chat"].is_null());
         let many = json!({"threads": (0..100).map(|i| json!({"id": i.to_string(), "name": "x"})).collect::<Vec<_>>()}).to_string();
         assert_eq!(parse_personal_snapshot(&many).unwrap()["threads"].as_array().unwrap().len(), MAX_PERSONAL_THREADS);
@@ -1553,12 +1694,12 @@ mod tests {
     fn live_events_never_carry_avatars_and_follow_the_open_chat() {
         let snap = json!({"name": "Tôi", "avatar": "x", "threads": [{"id": "1", "name": "An", "preview": "hi", "ageSeconds": 5, "unread": true, "avatar": "secret"}],
             "chat": {"id": "1", "messages": [{"text": "a"}]}});
-        let t = threads_event(&snap);
+        let t = threads_event(&snap, "s");
         assert_eq!(t["type"], "threads");
         assert!(t["threads"][0].get("avatar").is_none());
-        let m = messages_event(&snap).unwrap();
+        let m = messages_event(&snap, "s").unwrap();
         assert_eq!((m["type"].clone(), m["thread"]["name"].clone()), (json!("messages"), json!("An")));
-        assert!(messages_event(&json!({"threads": [], "chat": null})).is_none());
+        assert!(messages_event(&json!({"threads": [], "chat": null}), "s").is_none());
     }
 
     #[test]
@@ -1653,41 +1794,41 @@ fn personal_login_is_independent_of_thread_count() {
 
 // Account settings stay available even with the loopback API off or an empty inbox.
 #[tauri::command]
-pub fn messenger_personal_profile(app: AppHandle) -> Option<Value> {
-    app.get_webview_window(PERSONAL_LABEL)?;
-    let guard = PERSONAL_SNAPSHOT.lock().ok()?;
-    let snap = guard.as_ref().unwrap_or(&Value::Null);
-    let connected = personal_connected(snap);
-    Some(json!({ "id": snap["accountId"], "name": snap["name"].as_str().unwrap_or_default(), "avatar": snap["avatar"], "connected": connected }))
+pub fn messenger_personal_accounts() -> Vec<Value> {
+    let mut accounts = personal_accounts();
+    for account in &mut accounts {
+        let open = account["slot"].as_str().is_some_and(|slot| web_profile::is_running(CHANNEL, slot));
+        account["connected"] = json!(open && account["connected"] == true);
+        if let Some(object) = account.as_object_mut() { object.remove("hasAvatar"); }
+    }
+    accounts
 }
 
+/// Closes the account's browser, deletes its profile folder (the login) and forgets the slot. Local chat history, labels and notes stay on disk.
+async fn remove_personal_slot(app: &AppHandle, slot: &str, force: bool) -> Result<(), String> {
+    let account = personal_snapshot(slot)["accountId"].clone();
+    let (cleaner, target) = (app.clone(), slot.to_owned());
+    let cleaned = tauri::async_runtime::spawn_blocking(move || {
+        web_profile::stop(CHANNEL, &target);
+        web_profile::remove_profile(&cleaner, CHANNEL, &target, "Không xóa được phiên Trình duyệt Lumina của tài khoản này.")
+    }).await.map_err(|_| "Không đóng được Trình duyệt Lumina.".to_owned());
+    // Bỏ tài khoản trùng thì luôn quên slot đó dù dọn hồ sơ lỗi, để không còn slot "ma" trong danh sách.
+    if !force { cleaned??; }
+    if let Some(state) = SLOTS.get(slot) {
+        state.login_pending.store(false, Ordering::SeqCst);
+        *state.snapshot.lock().map_err(|_| "Không đặt lại được Messenger.")? = None;
+    }
+    unregister_slot(app, slot, true);
+    let _ = tauri::Emitter::emit(app, "messenger-logout", json!({ "slot": slot, "account": account }));
+    Ok(())
+}
+
+/// `id` is a web profile (Lumina browser). Otherwise `slot` (slot id or Facebook account id) names the personal account; none means the first one.
 #[tauri::command]
-pub async fn logout_messenger(app: AppHandle, id: Option<String>) -> Result<(), String> {
+pub async fn logout_messenger(app: AppHandle, id: Option<String>, slot: Option<String>) -> Result<(), String> {
     if let Some(id) = id {
         return crate::service_profiles::logout_messenger_profile(&app, &id).await;
     }
-    let window = app.get_webview_window(PERSONAL_LABEL).ok_or("Hãy mở Messenger trước khi đăng xuất.")?;
-    // The primary webview shares the default store. Never clear the whole store
-    // or read credential values. Delete only the provider's login cookies.
-    for domain in [".facebook.com", "www.facebook.com", ".messenger.com", "www.messenger.com"] {
-        for name in ["c_user", "xs"] {
-            let cookie = tauri::webview::Cookie::build((name, "")).domain(domain).path("/").secure(true).build();
-            window.delete_cookie(cookie).map_err(|_| "Không xóa được phiên Messenger.")?;
-        }
-    }
-    if let Some(path) = personal_flag(&app) {
-        match std::fs::remove_file(path) {
-            Ok(()) => (),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-            Err(_) => return Err("Không tắt được tự động kết nối Messenger.".into()),
-        }
-    }
-    for (label, popup) in app.webview_windows() {
-        if label.starts_with("messenger-call-") { let _ = popup.destroy(); }
-    }
-    window.destroy().map_err(|_| "Không đóng được Messenger.")?;
-    LOGIN_PENDING.store(false, std::sync::atomic::Ordering::SeqCst);
-    *PERSONAL_SNAPSHOT.lock().map_err(|_| "Không đặt lại được Messenger.")? = None;
-    let _ = tauri::Emitter::emit(&app, "messenger-logout", ());
-    Ok(())
+    let slot = resolve_personal(slot.as_deref()).ok_or("Hãy mở Messenger trước khi đăng xuất.")?;
+    remove_personal_slot(&app, &slot, false).await
 }

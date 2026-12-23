@@ -1,0 +1,14 @@
+export type DiscordAttachment = { kind: 'image' | 'file' | 'other'; name: string | null; /** Small photo as a JPEG data URL, when the page showed it. */ image?: string | null };
+export type DiscordMessage = { /** The sender's role colour ("rgb(r, g, b)"), when Discord gives one. */ senderColor?: string; /** The sender is an app (bot) and Discord marks it so. */ bot?: boolean; id: string; fromId: string; fromName: string; self: boolean; text: string; createdTime: number; attachments: DiscordAttachment[]; /** The sender's picture, on their first message of the list. */ avatar?: string | null; /** Names tagged in the text, written with the leading @. */ mentions?: string[]; reactions?: { emoji: string; count: number; image?: string | null }[]; /** The message this one answers. */ reply?: { sender: string; text: string } | null; /** Link previews Discord built for the message. */ embeds?: { author?: string; title: string; description: string; url: string; color?: string; fields?: { name: string; value: string }[] }[] };
+export type DiscordConversation = { id: string; kind: 'dm' | 'group' | 'guild'; name: string; /** People in a group direct message, when the page shows it. */ members?: number | null; avatar?: string | null; /** Server channels: the category header they sit under, how far they are indented, and the server's icon. */ category?: string; depth?: number; guildIcon?: string | null; guildId?: string; guildName: string; snippet: string; updatedTime: number; unreadCount: number | null };
+export function attachmentLabel(attachment: DiscordAttachment): string;
+export function messageText(message: Pick<DiscordMessage, 'text' | 'attachments'>): string;
+export function messageFiles(message: Pick<DiscordMessage, 'attachments'>): string[];
+export function messageImages(message: Pick<DiscordMessage, 'attachments'>): string[];
+export function messageImage(message: Pick<DiscordMessage, 'attachments'>): string | undefined;
+export function messageKind(message: Pick<DiscordMessage, 'text' | 'attachments'>): 'image' | 'file' | undefined;
+export function conversationTitle(conversation: Pick<DiscordConversation, 'kind' | 'name' | 'guildName'>): string;
+export function conversationPreview(conversation: Pick<DiscordConversation, 'kind' | 'guildName'>): string;
+export function sortConversations<T extends { updatedTime: number }>(list: T[]): T[];
+export function sortMessages<T extends { createdTime: number }>(list: T[]): T[];
+export function threadKey(accountId: string, conversationId: string): string;

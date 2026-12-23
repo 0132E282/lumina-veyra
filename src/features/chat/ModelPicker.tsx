@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
-import { EFFORT_LEVELS, allModelOptions, modelOption, providerUsable, refreshProviders, selectEffort, selectModel, useAi } from "@/features/ai/aiCli";
+import { EFFORT_LEVELS, allModelOptions, modelOption, providerIcon, providerUsable, refreshProviders, selectEffort, selectModel, useAi } from "@/features/ai/aiCli";
 
+const effortHint = "overflow-hidden text-[11.5px] text-ellipsis whitespace-nowrap text-[#7b8494]";
+const slider = "mx-0 mt-1 mb-0 h-[18px] w-full cursor-pointer appearance-none bg-transparent [&::-webkit-slider-runnable-track]:h-1.5 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-[linear-gradient(to_right,var(--blue)_var(--fill),#e3e6ee_var(--fill))] [&::-webkit-slider-thumb]:-mt-[5px] [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-(--blue) [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_1px_3px_rgba(20,30,60,.25)]";
 type Tab = "all" | "claude" | "chatgpt";
 const TABS: { id: Tab; label: string }[] = [
   { id: "all", label: "Tất cả" },
@@ -9,7 +11,12 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "chatgpt", label: "ChatGPT" },
 ];
 
-export function ModelPicker({ onConnect }: { onConnect: () => void }) {
+// "workspace" = dùng trong thanh tiêu đề của trang Lumina AI (kích thước/ màu riêng); mặc định dùng trong khung Agent.
+// Lớp viết nguyên văn để Tailwind quét được.
+const tintHover = "hover:enabled:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)]";
+const tintExpanded = "aria-expanded:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)]";
+
+export function ModelPicker({ onConnect, className = "", workspace = false }: { onConnect: () => void; className?: string; workspace?: boolean }) {
   const ai = useAi();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -36,33 +43,34 @@ export function ModelPicker({ onConnect }: { onConnect: () => void }) {
   const tabs = TABS.filter((item) => item.id === "all" || ai.providers.some((provider) => (item.id === "chatgpt" ? provider.id === "openai" || provider.id === "codex" : provider.id === "anthropic" || provider.id === "claude") && provider.installed && provider.loggedIn !== false));
 
   return (
-    <div className="model-picker" ref={rootRef}>
-      <button type="button" className="model-trigger" aria-haspopup="listbox" aria-expanded={open} onClick={() => { if (!open) void refreshProviders(); setOpen((value) => !value); }}>
-        <span aria-hidden="true">✦</span><span>{current ? current.label : "Chưa kết nối AI"}</span>{current ? <span className="effort-badge">{EFFORT_LEVELS[effortIndex]?.label}</span> : null}<Icon name="chevron" />
+    <div className={`relative ${className}`} ref={rootRef}>
+      <button type="button" className={`inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2 font-medium [&>span:first-child]:text-(--blue) [&_svg]:size-3.5 [&_svg]:text-[#6b7383] ${workspace ? `max-w-full text-[15px] text-(--ink) ${tintHover} ${tintExpanded} dark:aria-expanded:bg-(--raised) [&>span:nth-child(2)]:truncate` : "text-[13px] text-[#2a3140] hover:bg-[#eef0f5] aria-expanded:bg-[#eef0f5]"}`} aria-haspopup="listbox" aria-expanded={open} onClick={() => { if (!open) void refreshProviders(); setOpen((value) => !value); }}>
+        <span aria-hidden="true" className="grid size-4 flex-none place-items-center">{current ? <img src={providerIcon(current.provider)} alt="" className="size-4 object-contain" /> : "✦"}</span><span>{current ? current.label : "Chưa kết nối AI"}</span>{current ? <span className={workspace ? "ml-0.5 rounded-full bg-(--soft) px-2 py-[3px] text-xs text-(--muted) max-[600px]:hidden" : "ml-0.5 rounded-full bg-white px-[7px] py-px text-[11.5px] text-[#5d6575]"}>{EFFORT_LEVELS[effortIndex]?.label}</span> : null}<Icon name="chevron" />
       </button>
       {open ? (
-        <div className="model-menu" role="dialog" aria-label="Chọn model AI">
-          <input className="model-search" type="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Tìm model…" aria-label="Tìm model" autoFocus />
-          <div className="model-tabs" role="tablist">
-            {tabs.map((item) => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={"model-tab" + (tab === item.id ? " active" : "")} onClick={() => setTab(item.id)}>{item.label}</button>)}
+        <div className={`z-30 rounded-xl border border-(--line) bg-white p-2 shadow-[0_12px_32px_rgba(20,30,60,.16)] ${workspace ? "absolute left-0 top-[calc(100%+8px)] max-h-[calc(100dvh-80px)] w-[300px] max-w-[calc(100vw-32px)] overflow-auto text-sm max-[600px]:fixed max-[600px]:inset-[58px_10px_auto_auto] max-[600px]:max-w-[calc(100vw-86px)] dark:bg-(--raised) dark:text-(--ink)" : "absolute bottom-[calc(100%+8px)] left-0 w-[360px] max-w-[calc(100vw-32px)]"}`} role="dialog" aria-label="Chọn model AI">
+          <input className="box-border h-[34px] w-full rounded-[9px] border border-(--line) px-2.5 text-[13px] focus:border-(--blue) focus:shadow-[0_0_0_2px_var(--blue-soft)] dark:bg-(--raised) dark:text-(--ink)" type="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Tìm model…" aria-label="Tìm model" autoFocus />
+          <div className="mt-2 mb-1 flex gap-1" role="tablist">
+            {tabs.map((item) => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={`cursor-pointer rounded-[7px] border-0 px-2 py-1 text-xs whitespace-nowrap ${tab === item.id ? "bg-(--blue-soft) font-semibold text-(--blue)" : "bg-transparent text-[#5d6575]"}${workspace ? ` ${tintHover} dark:text-(--ink)` : ""}`} onClick={() => setTab(item.id)}>{item.label}</button>)}
           </div>
-          <div className="model-list" role="listbox">
+          <div className="max-h-[280px] overflow-y-auto [scrollbar-width:thin]" role="listbox">
             {chat.map((option) => {
               return (
-                <button key={option.id} type="button" role="option" aria-selected={option.id === ai.model} className={"model-option" + (option.id === ai.model ? " selected" : "")} onClick={() => { selectModel(option.id); setOpen(false); }}>
-                  <span className="model-check" aria-hidden="true">{option.id === ai.model ? "✓" : ""}</span>
-                  <span className="model-option-text"><strong>{option.label}</strong><small>{option.hint}</small></span>
+                <button key={option.id} type="button" role="option" aria-selected={option.id === ai.model} className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border-0 px-3 py-[9px] text-left focus-visible:outline-none! ${option.id === ai.model ? "bg-(--blue-soft)" : "bg-transparent hover:bg-[#f1f4fb] focus-visible:bg-[#f1f4fb]"}${workspace ? ` ${tintHover} dark:text-(--ink)${option.id === ai.model ? "" : " dark:bg-(--raised)"}` : ""}`} onClick={() => { selectModel(option.id); setOpen(false); }}>
+                  <span className="order-2 ml-auto w-3.5 flex-none text-[13px] font-bold text-(--blue)" aria-hidden="true">{option.id === ai.model ? "✓" : ""}</span>
+                  <img src={providerIcon(option.provider)} alt="" className="size-5 flex-none object-contain" aria-hidden="true" />
+                  <span className="mr-auto flex min-w-0 flex-col items-start gap-px"><strong className={`block text-[13.5px] font-semibold whitespace-nowrap text-(--ink)`}>{option.label}</strong><small className="m-0 block max-w-full overflow-hidden text-xs text-ellipsis text-[#7b8494]">{option.hint}</small></span>
                 </button>
               );
             })}
-            {!chat.length ? <p className="model-empty">{ai.checking ? "Đang kiểm tra CLI trên máy…" : ai.error ?? (ai.providers.some((item) => item.installed) ? "Không có model phù hợp." : "Chưa kết nối. Mở Quản lý kết nối để đăng nhập gói Claude/ChatGPT hoặc nhập API key.")}</p> : null}
+            {!chat.length ? <p className={`m-0 px-2.5 py-3 text-[12.5px] ${workspace ? "text-[#8a91a0] dark:text-(--ink)" : "text-[#8a91a0]"}`}>{ai.checking ? "Đang kiểm tra CLI trên máy…" : ai.error ?? (ai.providers.some((item) => item.installed) ? "Không có model phù hợp." : "Chưa kết nối. Mở Quản lý kết nối để đăng nhập gói Claude/ChatGPT hoặc nhập API key.")}</p> : null}
           </div>
-          <div className="effort-block">
-            <div className="effort-title"><strong>Mức suy nghĩ</strong>{current?.provider === "anthropic" ? <span>Claude bỏ qua mức này</span> : <span>{EFFORT_LEVELS[effortIndex]?.hint}</span>}</div>
-            <input className="effort-slider" type="range" min={0} max={EFFORT_LEVELS.length - 1} step={1} value={effortIndex} style={{ "--fill": `${(effortIndex / (EFFORT_LEVELS.length - 1)) * 100}%` } as React.CSSProperties} onChange={(event) => { const level = EFFORT_LEVELS[Number(event.currentTarget.value)]; if (level) selectEffort(level.id); }} aria-label="Mức độ suy nghĩ" aria-valuetext={EFFORT_LEVELS[effortIndex]?.label} />
-            <div className="effort-labels" aria-hidden="true">{EFFORT_LEVELS.map((level, index) => <span key={level.id} className={index === effortIndex ? "active" : ""}>{level.label}</span>)}</div>
+          <div className="mt-1 border-t border-(--line) px-1.5 pt-2 pb-1">
+            <div className="mb-1.5 flex items-baseline justify-between gap-2"><strong className="text-[12.5px] whitespace-nowrap text-(--ink)">Mức suy nghĩ</strong>{current?.provider === "anthropic" ? <span className={effortHint}>Claude bỏ qua mức này</span> : <span className={effortHint}>{EFFORT_LEVELS[effortIndex]?.hint}</span>}</div>
+            <input className={slider} type="range" min={0} max={EFFORT_LEVELS.length - 1} step={1} value={effortIndex} style={{ "--fill": `${(effortIndex / (EFFORT_LEVELS.length - 1)) * 100}%` } as React.CSSProperties} onChange={(event) => { const level = EFFORT_LEVELS[Number(event.currentTarget.value)]; if (level) selectEffort(level.id); }} aria-label="Mức độ suy nghĩ" aria-valuetext={EFFORT_LEVELS[effortIndex]?.label} />
+            <div className="mt-1 grid grid-cols-4 text-center text-[11.5px] text-[#8a91a0]" aria-hidden="true">{EFFORT_LEVELS.map((level, index) => <span key={level.id} className={index === effortIndex ? "font-semibold text-(--ink)" : ""}>{level.label}</span>)}</div>
           </div>
-          <button type="button" className="model-connect-link" onClick={() => { setOpen(false); onConnect(); }}>Quản lý kết nối…</button>
+          <button type="button" className="mt-1 w-full cursor-pointer border-0 border-t border-(--line) bg-transparent px-1.5 pt-[7px] pb-[3px] text-left text-[12.5px] text-(--blue)" onClick={() => { setOpen(false); onConnect(); }}>Quản lý kết nối…</button>
         </div>
       ) : null}
     </div>

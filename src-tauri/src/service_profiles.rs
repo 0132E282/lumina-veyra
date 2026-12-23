@@ -1,6 +1,12 @@
 // Remote pages have no IPC permissions. Each service/account pair gets a distinct cookie store.
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+/// Web profiles of the account manager that run in the Lumina browser (sign-in only, no page script): channel and slot (the profile id) name their folder.
+const WEB_CHANNEL: &str = "messenger-web";
+const WEB_URL: &str = "https://www.facebook.com/messages/";
+const WEB_HOSTS: &[&str] = &["facebook.com", "messenger.com"];
 
 fn target(service: &str, id: &str) -> Result<(&'static str, [u8; 16]), String> {
     let url = match service {
@@ -24,11 +30,20 @@ fn target(service: &str, id: &str) -> Result<(&'static str, [u8; 16]), String> {
     Ok((url, profile))
 }
 
+/// Separate cookie stores need macOS 14 (other systems always support them).
+pub fn profiles_supported() -> bool {
+    #[cfg(target_os = "macos")]
+    return std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output().ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok()).and_then(|s| s.split('.').next()?.parse::<u32>().ok()).is_some_and(|v| v >= 14);
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
 #[tauri::command]
 pub async fn open_service_profile(app: AppHandle, service: String, id: String, playwright: Option<bool>) -> Result<(), String> {
     let (url, profile) = target(&service, &id)?;
     if service == "messenger" && playwright == Some(true) {
-        return run_profile(&app, &id, false).await;
+        return open_web_profile(&app, &id).await;
     }
     let label = format!("account-{service}-{id}");
     if let Some(window) = app.get_webview_window(&label) {
@@ -38,11 +53,7 @@ pub async fn open_service_profile(app: AppHandle, service: String, id: String, p
     }
     let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url.parse().map_err(|_| "Địa chỉ không hợp lệ.")?))
         .title(format!("Veyra · {service}")).inner_size(1120., 800.);
-    #[cfg(target_os = "macos")]
-    if !std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output().ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok()).and_then(|s| s.split('.').next()?.parse::<u32>().ok()).is_some_and(|v| v >= 14) {
-        return Err("Cần macOS 14 trở lên để mở hồ sơ riêng.".into());
-    }
+    if !profiles_supported() { return Err("Cần macOS 14 trở lên để mở hồ sơ riêng.".into()); }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let builder = builder.profile_identifier(profile);
     #[cfg(target_os = "linux")]
@@ -62,8 +73,11 @@ fn accounts_are_isolated_and_urls_fixed() {
 
 pub async fn logout_messenger_profile(app: &AppHandle, id: &str) -> Result<(), String> {
     let (_, profile) = target("messenger", id)?;
-    if profile_dir(app, id)?.exists() {
-        return run_profile(app, id, true).await;
+    // Chrome profile folder of the time before the Lumina browser.
+    let legacy = app.path().app_local_data_dir().map_err(|_| "Không tìm được thư mục hồ sơ.")?.join("messenger-chrome").join(id);
+    if legacy.exists() { std::fs::remove_dir_all(legacy).map_err(|_| "Không xóa được phiên Messenger riêng.")?; }
+    if crate::web_profile::has_profile(app, WEB_CHANNEL, id) {
+        return close_web_profile(app, id).await;
     }
     let label = format!("account-messenger-{id}");
     if let Some(window) = app.get_webview_window(&label) {
@@ -80,44 +94,21 @@ pub async fn logout_messenger_profile(app: &AppHandle, id: &str) -> Result<(), S
     }
 }
 
-use std::{collections::HashMap, io::{BufRead, BufReader, Write}, path::PathBuf, process::{Child, Command, Stdio}, sync::{Mutex, OnceLock}};
-
-fn profile_dir(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
-    target("messenger", id)?;
-    Ok(app.path().app_local_data_dir().map_err(|_| "Không tìm được thư mục hồ sơ.")?.join("messenger-chrome").join(id))
+/// Opens the account's own Lumina browser on Messenger (the page is not read), or shows it again when it is already open.
+async fn open_web_profile(app: &AppHandle, id: &str) -> Result<(), String> {
+    let (app, slot) = (app.clone(), id.to_owned());
+    tauri::async_runtime::spawn_blocking(move || {
+        let launch = crate::web_profile::Launch { channel: WEB_CHANNEL, slot: &slot, url: WEB_URL, hosts: WEB_HOSTS, script: "", mode: crate::web_profile::Mode::Headed };
+        crate::web_profile::ensure(&app, &launch, Arc::new(|_| {}))?;
+        crate::web_profile::focus(WEB_CHANNEL, &slot)
+    }).await.map_err(|_| "Không thể chạy Trình duyệt Lumina.")?
 }
 
-async fn run_profile(app: &AppHandle, id: &str, logout: bool) -> Result<(), String> {
-    static BROWSERS: OnceLock<Mutex<HashMap<PathBuf, Child>>> = OnceLock::new();
-    let path = profile_dir(app, id)?;
-    let root = if cfg!(debug_assertions) { PathBuf::from(env!("CARGO_MANIFEST_DIR")) }
-        else { app.path().resource_dir().map_err(|_| "Không tìm thấy Playwright.")? };
+/// Closes the account's Lumina browser and deletes its profile (the login).
+async fn close_web_profile(app: &AppHandle, id: &str) -> Result<(), String> {
+    let (app, slot) = (app.clone(), id.to_owned());
     tauri::async_runtime::spawn_blocking(move || {
-        let mut browsers = BROWSERS.get_or_init(Default::default).lock().map_err(|_| "Không quản lý được Chrome.")?;
-        browsers.retain(|_, child| !matches!(child.try_wait(), Ok(Some(_))));
-        if let Some(child) = browsers.get_mut(&path) {
-            let input = child.stdin.as_mut().ok_or("Mất kết nối Chrome.")?;
-            if !logout {
-                return input.write_all(b"focus\n").map_err(|_| "Không mở lại được Chrome.".to_string());
-            }
-            input.write_all(b"close\n").map_err(|_| "Không đóng được Chrome.")?;
-            child.wait().map_err(|_| "Không đóng được Chrome.")?;
-            browsers.remove(&path);
-        }
-        if logout {
-            return std::fs::remove_dir_all(&path).map_err(|_| "Không xóa được phiên Chrome.".to_string());
-        }
-        let mut child = Command::new(crate::zalo::find_node()).arg(root.join("messenger-profile.cjs")).arg(&path)
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()
-            .map_err(|_| "Không mở được Playwright. Cần Node.js trên máy.")?;
-        let mut line = String::new();
-        let mut output = BufReader::new(child.stdout.take().ok_or("Không kết nối được Playwright.")?);
-        if output.read_line(&mut line).is_err() || line.trim() != "ready" {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Không mở được Messenger. Kiểm tra kết nối mạng và Chrome hoặc Chromium.".into());
-        }
-        browsers.insert(path, child);
-        Ok(())
-    }).await.map_err(|_| "Không thể chạy Playwright.")?
+        crate::web_profile::stop(WEB_CHANNEL, &slot);
+        crate::web_profile::remove_profile(&app, WEB_CHANNEL, &slot, "Không xóa được phiên Messenger riêng.")
+    }).await.map_err(|_| "Không đóng được Trình duyệt Lumina.")?
 }

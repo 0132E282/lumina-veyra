@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
 import { isSessionExpiredError, sortConversations, sortMessages, threadKey, type LinkedInMessage } from '@/features/linkedin/helpers.mjs';
+import { createChannelPolling } from '@/features/inbox/channelPolling';
+import type { JsonObject } from '@/shared/json';
 
 export type LinkedInAccount = { id: string; name: string };
 export type LinkedInConversation = { id: string; participantId: string; participantName: string; snippet: string; updatedTime: number; unread: boolean };
@@ -28,8 +30,10 @@ function update(patch: Partial<Model>) { model = { ...model, ...patch }; subscri
 const subscribe = (fn: () => void) => { subscribers.add(fn); return () => { subscribers.delete(fn); }; };
 export const useLinkedIn = () => useSyncExternalStore(subscribe, () => model);
 
-const errorText = (e: unknown) => !isTauri() ? DESKTOP_ONLY : typeof e === 'string' ? e : e instanceof Error ? e.message : 'Không thể sử dụng LinkedIn.';
-function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+function errorText<Thrown>(failure: Thrown): string {
+  return !isTauri() ? DESKTOP_ONLY : typeof failure === 'string' ? failure : failure instanceof Error ? failure.message : 'Không thể sử dụng LinkedIn.';
+}
+function call<T>(command: string, args?: JsonObject): Promise<T> {
   if (!isTauri()) return Promise.reject(new Error(DESKTOP_ONLY));
   return tauriInvoke<T>(command, args);
 }
@@ -42,7 +46,7 @@ export async function loadLinkedInAccounts() {
   accountsRequested = true;
   if (!isTauri()) { update({ accountsLoaded: true }); return; }
   try { update({ accounts: await call<LinkedInAccount[]>('linkedin_accounts'), accountsLoaded: true }); }
-  catch (e) { accountsRequested = false; update({ accountsLoaded: true, error: errorText(e) }); }
+  catch (error) { accountsRequested = false; update({ accountsLoaded: true, error: errorText(error) }); }
 }
 
 /** The cookies only live in this call's arguments; they are never put in the store or logged. */
@@ -61,20 +65,20 @@ async function connectWith(connect: () => Promise<LinkedInAccount>): Promise<boo
   try {
     const account = await connect();
     const { [account.id]: _stale, ...expired } = model.expired;
-    update({ accounts: [...model.accounts.filter((a) => a.id !== account.id), { id: account.id, name: account.name }], connecting: false, expired });
+    update({ accounts: [...model.accounts.filter((item) => item.id !== account.id), { id: account.id, name: account.name }], connecting: false, expired });
     void refreshLinkedInConversations({ accountId: account.id, manual: true });
     return true;
-  } catch (e) { update({ connecting: false }); throw new Error(errorText(e)); }
+  } catch (error) { update({ connecting: false }); throw new Error(errorText(error)); }
 }
 
 export async function forgetLinkedIn(accountId: string) {
   try { await call<void>('linkedin_forget', { accountId }); }
-  catch (e) { update({ error: errorText(e) }); return; }
+  catch (error) { update({ error: errorText(error) }); return; }
   const { [accountId]: _c, ...conversations } = model.conversations;
   const { [accountId]: _e, ...expired } = model.expired;
   const prefix = `${accountId}:`;
   const messages = Object.fromEntries(Object.entries(model.messages).filter(([key]) => !key.startsWith(prefix)));
-  update({ accounts: model.accounts.filter((a) => a.id !== accountId), conversations, messages, expired, error: null, ...(model.open?.accountId === accountId ? { open: null, loadingKey: null } : {}) });
+  update({ accounts: model.accounts.filter((account) => account.id !== accountId), conversations, messages, expired, error: null, ...(model.open?.accountId === accountId ? { open: null, loadingKey: null } : {}) });
 }
 
 const listBusy = new Set<string>();
@@ -86,15 +90,15 @@ export async function refreshLinkedInConversations(options: { manual?: boolean; 
   try {
     const list = await call<LinkedInConversation[]>('linkedin_conversations', { accountId });
     if (options.manual) clearExpired(accountId);
-    if (!model.accounts.some((a) => a.id === accountId)) return;
+    if (!model.accounts.some((account) => account.id === accountId)) return;
     update({ conversations: { ...model.conversations, [accountId]: sortConversations(list) }, error: null });
-  } catch (e) {
-    const text = errorText(e);
+  } catch (error) {
+    const text = errorText(error);
     markExpired(accountId, text);
     update({ error: text });
   } finally { listBusy.delete(accountId); }
 }
-export const refreshAllLinkedIn = (options: { manual?: boolean } = {}) => Promise.all(model.accounts.map((a) => refreshLinkedInConversations({ ...options, accountId: a.id }))).then(() => undefined);
+export const refreshAllLinkedIn = (options: { manual?: boolean } = {}) => Promise.all(model.accounts.map((account) => refreshLinkedInConversations({ ...options, accountId: account.id }))).then(() => undefined);
 
 const messagesBusy = new Set<string>();
 async function loadMessages(accountId: string, conversationId: string, quiet: boolean, manual = false) {
@@ -105,10 +109,10 @@ async function loadMessages(accountId: string, conversationId: string, quiet: bo
   if (!quiet && !model.messages[key]) update({ loadingKey: key });
   try {
     const list = await call<LinkedInMessage[]>('linkedin_messages', { accountId, conversationId });
-    if (!model.accounts.some((a) => a.id === accountId)) return;
+    if (!model.accounts.some((account) => account.id === accountId)) return;
     update({ messages: { ...model.messages, [key]: sortMessages(list) }, error: null });
-  } catch (e) {
-    const text = errorText(e);
+  } catch (error) {
+    const text = errorText(error);
     markExpired(accountId, text);
     update({ error: text });
   } finally { messagesBusy.delete(key); if (model.loadingKey === key) update({ loadingKey: null }); }
@@ -126,7 +130,7 @@ export async function sendLinkedInText(accountId: string, conversationId: string
   sending = true;
   const key = threadKey(accountId, conversationId);
   const pendingId = `pending-${Date.now()}`;
-  const withoutPending = () => (model.messages[key] ?? []).filter((m) => m.id !== pendingId);
+  const withoutPending = () => (model.messages[key] ?? []).filter((message) => message.id !== pendingId);
   const pending: LinkedInMessage = { id: pendingId, fromId: accountId, fromName: '', self: true, text: body, createdTime: Date.now(), attachments: [] };
   update({ error: null, messages: { ...model.messages, [key]: [...(model.messages[key] ?? []), pending] } });
   try {
@@ -136,8 +140,8 @@ export async function sendLinkedInText(accountId: string, conversationId: string
     void loadMessages(accountId, conversationId, true, true);
     void refreshLinkedInConversations({ accountId, manual: true });
     return true;
-  } catch (e) {
-    const text = errorText(e);
+  } catch (error) {
+    const text = errorText(error);
     markExpired(accountId, text);
     update({ error: text, messages: { ...model.messages, [key]: withoutPending() } });
     return false;
@@ -145,21 +149,10 @@ export async function sendLinkedInText(accountId: string, conversationId: string
 }
 
 // Polling runs only while at least one controller consumer is mounted (reference counted). Overlap is prevented by the busy sets.
-let consumers = 0;
-let timers: ReturnType<typeof setInterval>[] = [];
-function stopTimers() { timers.forEach(clearInterval); timers = []; }
-function startTimers() {
-  stopTimers();
-  void refreshAllLinkedIn();
-  timers = [
-    setInterval(() => { if (!document.hidden) void refreshAllLinkedIn(); }, LIST_MS),
-    setInterval(() => { const o = model.open; if (!document.hidden && o) void loadMessages(o.accountId, o.conversationId, true); }, OPEN_MS),
-  ];
-}
 /** Returns the release function. */
-export function acquireLinkedInPolling(): () => void {
-  consumers += 1;
-  if (consumers === 1) startTimers();
-  let released = false;
-  return () => { if (released) return; released = true; consumers -= 1; if (consumers === 0) stopTimers(); };
-}
+export const acquireLinkedInPolling = createChannelPolling({
+  listMs: LIST_MS,
+  openMs: OPEN_MS,
+  refreshList: refreshAllLinkedIn,
+  refreshOpen: function refreshOpenMessages() { const option = model.open; if (option) void loadMessages(option.accountId, option.conversationId, true); },
+});

@@ -1,8 +1,9 @@
-import { VoiceRecorder } from '@/features/inbox/VoiceRecorder';
+import { VoiceRecorder, toolButton } from '@/features/inbox/VoiceRecorder';
 import { MediaHints } from '@/features/inbox/ReactionPicker';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { EmojiPicker } from '@/features/inbox/EmojiPicker';
+import { ui } from "@/components/ui";
 
 // Browser speech recognition (not available in every webview); turns speech into text typed into the message box.
 type Recognition = {
@@ -20,12 +21,14 @@ type Recognition = {
   start: () => void;
   stop: () => void;
 };
+const speechFeedback = 'rounded-lg! bg-(--blue-soft)! px-[9px]! py-[5px]! text-[13px]! text-(--blue)!';
+
 const speechCtor = (): (new () => Recognition) | null => {
-  const w = window as unknown as {
+  const win = window as Window & {
     SpeechRecognition?: new () => Recognition;
     webkitSpeechRecognition?: new () => Recognition;
   };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 };
 
 // Emoji, attach and link buttons above the message box; the same toolbar for every channel. Text is handed back through onInsert.
@@ -52,6 +55,16 @@ export function ChatInputTools({
   const dialog = useRef<HTMLDialogElement>(null);
   const recognition = useRef<Recognition | null>(null);
   const [listening, setListening] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const more = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const away = (event: MouseEvent) => { if (!more.current?.contains(event.target as Node)) setMoreOpen(false); };
+    const esc = (event: KeyboardEvent) => { if (event.key === 'Escape') setMoreOpen(false); };
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+  }, [moreOpen]);
   const supportsSpeech = speechCtor() !== null;
   useEffect(
     () => () => {
@@ -85,8 +98,8 @@ export function ChatInputTools({
     report('');
     next.onresult = (event) => {
       const parts: string[] = [];
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
+      for (let index = event.resultIndex; index < event.results.length; index++) {
+        const result = event.results[index];
         if (result?.isFinal) parts.push(result[0].transcript.trim());
       }
       if (parts.length) insert.current(parts.join(' ') + ' ');
@@ -127,11 +140,11 @@ export function ChatInputTools({
     }
   }
   return (
-    <div className="conversation-chat-input-tools">
-      <div className="conversation-chat-input-emoji-wrap">
+    <div className="relative flex items-center gap-2.5 group-has-[[data-media-hints]]/toolbar:static dark:bg-(--surface) dark:text-(--ink)">
+      <div data-emoji-wrap className="relative group-has-[[data-media-hints]]/toolbar:static">
         <button
           type="button"
-          className="conversation-chat-input-tool"
+          className={toolButton + ' text-[22px]! text-[#1d2939]!'}
           aria-label="Chọn emoji"
           aria-expanded={emojiOpen}
           disabled={disabled}
@@ -153,23 +166,23 @@ export function ChatInputTools({
         )}
       </div>
       {speechError && (
-        <button type="button" className="speech-feedback" onClick={() => report('')}>
+        <button type="button" className={speechFeedback + ' min-h-[38px]! cursor-pointer border-0 font-semibold'} onClick={() => report('')}>
           {speechError} ×
         </button>
       )}
       {listening && (
-        <span role="status" className="speech-feedback">
+        <span role="status" className={speechFeedback}>
           Đang nghe…
         </span>
       )}
       <VoiceRecorder disabled={!!(disabled || attachDisabled || listening)} />
-      {supportsSpeech && (
+      {supportsSpeech && listening && (
         <button
           type="button"
-          className={'conversation-chat-input-tool' + (listening ? ' listening' : '')}
-          aria-label={listening ? 'Dừng ghi âm' : 'Nói để nhập chữ'}
-          aria-pressed={listening}
-          title={listening ? 'Dừng nói' : 'Nói để nhập chữ (tiếng Việt)'}
+          className={toolButton + ' text-[22px]! text-[#d92d20]! motion-safe:animate-[mic-pulse_1.2s_ease-in-out_infinite]'}
+          aria-label="Dừng ghi âm"
+          aria-pressed
+          title="Dừng nói"
           disabled={disabled}
           onClick={toggleMic}
         >
@@ -178,7 +191,7 @@ export function ChatInputTools({
       )}
       <button
         type="button"
-        className="conversation-chat-input-tool"
+        className={toolButton + ' text-[22px]! text-[#1d2939]!'}
         aria-label="Gửi tệp"
         title={attachTitle}
         disabled={attachDisabled}
@@ -189,23 +202,39 @@ export function ChatInputTools({
       >
         <Icon name="paperclip" size={20} />
       </button>
-      <button
-        type="button"
-        className="conversation-chat-input-tool conversation-chat-input-tool-link"
-        aria-label="Chèn liên kết"
-        title="Chèn liên kết"
-        disabled={disabled}
-        onClick={() => {
-          setEmojiOpen(false);
-          setLinkOpen(true);
-        }}
-      >
-        <Icon name="link" size={20} />
-      </button>
+      <div ref={more} className="relative">
+        <button
+          type="button"
+          className={toolButton + ' text-[#1d2939]!'}
+          aria-label="Thêm công cụ"
+          title="Thêm"
+          aria-haspopup="menu"
+          aria-expanded={moreOpen}
+          disabled={disabled}
+          onClick={() => {
+            setEmojiOpen(false);
+            setMoreOpen((value) => !value);
+          }}
+        >
+          <Icon name="more" size={20} />
+        </button>
+        {moreOpen && (
+          <div role="menu" className="absolute bottom-full left-0 z-30 mb-1.5 grid min-w-[190px] gap-0.5 rounded-xl border border-(--line) bg-white p-1.5 shadow-[0_10px_30px_rgba(16,24,40,.16)] dark:bg-(--surface)">
+            <button type="button" role="menuitem" className="flex cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-sm text-(--ink) hover:bg-(--blue-soft)" onClick={() => { setMoreOpen(false); setLinkOpen(true); }}>
+              <Icon name="link" size={17} />Chèn liên kết
+            </button>
+            {supportsSpeech && !listening && (
+              <button type="button" role="menuitem" className="flex cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-sm text-(--ink) hover:bg-(--blue-soft)" onClick={() => { setMoreOpen(false); toggleMic(); }}>
+                <span className="grid w-[17px] place-items-center text-[15px] font-semibold" aria-hidden="true">Aa</span>Nói để nhập chữ
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       {linkOpen && (
         <dialog
           ref={dialog}
-          className="key-dialog conversation-chat-dialog"
+          className={ui.dialog}
           aria-labelledby="chat-link-title"
           onCancel={(event) => {
             event.preventDefault();
@@ -213,10 +242,11 @@ export function ChatInputTools({
           }}
         >
           <h2 id="chat-link-title">Chèn liên kết</h2>
-          <p>Liên kết sẽ được chèn vào tin nhắn dưới dạng văn bản.</p>
-          <label htmlFor="chat-link">Liên kết</label>
+          <p className="text-sm leading-normal text-[#475467]">Liên kết sẽ được chèn vào tin nhắn dưới dạng văn bản.</p>
+          <label className="mt-4 mb-1.5 block text-sm font-semibold text-[#344054]" htmlFor="chat-link">Liên kết</label>
           <input
             id="chat-link"
+            className="w-full max-w-full rounded-lg border border-[#d0d5dd] p-2.5 text-sm dark:border-(--line) dark:bg-(--raised) dark:text-(--ink)"
             type="url"
             value={link}
             onChange={(event) => {
@@ -226,15 +256,15 @@ export function ChatInputTools({
             placeholder="https://"
           />
           {error && (
-            <p role="alert" className="conversation-chat-dialog-error">
+            <p role="alert" className="text-sm leading-normal text-[#b42318]">
               {error}
             </p>
           )}
-          <div className="key-dialog-actions">
-            <button type="button" className="chat-secondary-button" onClick={close}>
+          <div className={ui.dialogActions + " mt-5 gap-2.5!"}>
+            <button type="button" className={ui.btnSecondary} onClick={close}>
               Đóng
             </button>
-            <button type="button" className="button button-primary" onClick={add}>
+            <button type="button" className={ui.btnPrimary} onClick={add}>
               Chèn
             </button>
           </div>

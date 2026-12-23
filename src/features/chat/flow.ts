@@ -1,4 +1,5 @@
 import type { AspectRatio, SceneClip, VideoProject, VideoType } from "@/project";
+import type { JsonValue } from "@/shared/json";
 
 export type Stage = "brief" | "format" | "script" | "characters" | "setting" | "split" | "images" | "done";
 export type DraftStage = "script" | "characters" | "setting" | "split";
@@ -8,7 +9,7 @@ export const VIDEO_TYPE_LABELS: Record<VideoType, string> = {
   "product-review": "Review sản phẩm",
   "place-intro": "Giới thiệu địa điểm",
 };
-export const RATIOS: AspectRatio[] = ["9:16", "16:9", "1:1"];
+export const RATIOS: AspectRatio[] = ["9:16", "4:5", "16:9", "4:3", "1:1"];
 export const DURATIONS = [15, 30, 60, 90, 120];
 
 export const DRAFT_LABELS: Record<DraftStage, string> = {
@@ -22,14 +23,14 @@ const RULES = "Trả lời bằng tiếng Việt. Chỉ trả về nội dung đ
 
 function context(project: VideoProject): string {
   const type = project.videoType ? VIDEO_TYPE_LABELS[project.videoType] : "Kể chuyện";
-  return `Yêu cầu của người dùng: ${project.brief ?? ""}\nKhung hình: ${project.aspectRatio}. Loại video: ${type}. Tổng thời lượng: ${project.durationSeconds ?? 60} giây.${project.audience ? `\nNgười xem: ${project.audience}.` : ""}${project.style ? `\nPhong cách: ${project.style}.` : ""}`;
+  return `Yêu cầu của người dùng: ${project.brief ?? ""}\nKhung hình: ${project.aspectRatio}. Loại video: ${type}. Tổng thời lượng: tự chọn phù hợp nội dung (khoảng 30–90 giây).${project.audience ? `\nNgười xem: ${project.audience}.` : ""}${project.style ? `\nPhong cách: ${project.style}.` : ""}`;
 }
 
 const INSTRUCTIONS: Record<DraftStage, (project: VideoProject) => string> = {
-  script: (p) => `Viết kịch bản nội dung CHI TIẾT cho video. Chia theo cảnh đánh số; mỗi cảnh có: hành động/hình ảnh, lời dẫn hoặc thoại, thời lượng gợi ý. Tổng thời lượng các cảnh xấp xỉ ${p.durationSeconds ?? 60} giây.`,
+  script: () => `Viết kịch bản nội dung CHI TIẾT cho video. Chia theo cảnh đánh số; mỗi cảnh có: hành động/hình ảnh, lời dẫn hoặc thoại, thời lượng gợi ý. Tự chọn tổng thời lượng phù hợp nội dung (khoảng 30–90 giây).`,
   characters: () => "Dựa trên kịch bản, liệt kê các nhân vật cần xuất hiện. Mỗi nhân vật: tên, vai trò, ngoại hình, trang phục, tính cách. Chỉ nêu nhân vật thật sự cần.",
   setting: () => "Dựa trên kịch bản, mô tả các bối cảnh cần dựng: địa điểm, thời gian trong ngày, ánh sáng, không khí, đạo cụ chính.",
-  split: (p) => `Chia kịch bản thành các video ngắn cần tạo, mỗi video 4–10 giây, tổng xấp xỉ ${p.durationSeconds ?? 60} giây, theo đúng thứ tự cảnh; mỗi video chỉ tập trung MỘT hành động chính để dễ tạo và chỉnh sửa. Chỉ trả về MỘT mảng JSON hợp lệ, không kèm chữ nào khác và không dùng khối mã, mỗi phần tử có dạng {"title":"tên ngắn","durationSeconds":số,"description":"mô tả hình ảnh và hành động để tạo video, nhắc nhân vật và bối cảnh liên quan"}.`,
+  split: () => `Chia kịch bản thành các video ngắn cần tạo, mỗi video 4–10 giây, tổng thời lượng đúng như kịch bản, theo đúng thứ tự cảnh; mỗi video chỉ tập trung MỘT hành động chính để dễ tạo và chỉnh sửa. Chỉ trả về MỘT mảng JSON hợp lệ, không kèm chữ nào khác và không dùng khối mã, mỗi phần tử có dạng {"title":"tên ngắn","durationSeconds":số,"description":"mô tả hình ảnh và hành động để tạo video, nhắc nhân vật và bối cảnh liên quan"}.`,
 };
 
 export function draftPrompt(stage: DraftStage, project: VideoProject, previous?: string, feedback?: string): string {
@@ -47,13 +48,13 @@ export function parseScenes(text: string): SceneClip[] | null {
   const end = text.lastIndexOf("]");
   if (start < 0 || end <= start) return null;
   try {
-    const data: unknown = JSON.parse(text.slice(start, end + 1));
+    const data: JsonValue = JSON.parse(text.slice(start, end + 1));
     if (!Array.isArray(data) || !data.length) return null;
     const scenes: SceneClip[] = [];
-    for (const item of data as Record<string, unknown>[]) {
-      if (typeof item?.title !== "string" || typeof item.description !== "string") return null;
+    for (const item of data) {
+      if (!item || typeof item !== "object" || Array.isArray(item) || typeof item.title !== "string" || typeof item.description !== "string") return null;
       const seconds = Number(item.durationSeconds);
-      scenes.push({ id: crypto.randomUUID(), title: item.title.trim(), description: item.description.trim(), durationSeconds: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : 6 });
+      scenes.push({ id: crypto.randomUUID(), title: item.title.trim(), description: item.description.trim(), durationSeconds: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : 6, ...(typeof item.narration === "string" && item.narration.trim() ? { narration: item.narration.trim().slice(0, 700) } : {}) });
     }
     return scenes;
   } catch {

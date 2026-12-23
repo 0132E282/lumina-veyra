@@ -1,3 +1,4 @@
+import { byTimestamp } from './message-order.mjs';
 // Identity is scoped by thread kind and id; never infer duplicates from text alone.
 export function mergeMessages(previous, incoming, priorityThread = '', limit = 1000) {
   const items = new Map();
@@ -10,10 +11,10 @@ export function mergeMessages(previous, incoming, priorityThread = '', limit = 1
     const withQuote = old?.quotable && !identified.quotable ? { ...identified, quotable: true } : identified;
     items.set(key, old?.replyTo && !withQuote.replyTo ? { ...withQuote, replyTo: old.replyTo } : withQuote);
   }
-  const ordered = Array.from(items.values()).sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
-  const isPriority = (m) => `${m.group ? 'group' : 'user'}:${m.threadId}` === priorityThread;
+  const ordered = Array.from(items.values()).sort(byTimestamp);
+  const isPriority = (message) => `${message.group ? 'group' : 'user'}:${message.threadId}` === priorityThread;
   const priority = ordered.filter(isPriority).slice(-Math.min(50, limit));
   const remaining = Math.max(0, limit - priority.length);
-  const others = remaining ? ordered.filter((m) => !isPriority(m)).slice(-remaining) : [];
-  return [...others, ...priority].sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+  const others = remaining ? ordered.filter((message) => !isPriority(message)).slice(-remaining) : [];
+  return [...others, ...priority].sort(byTimestamp);
 }

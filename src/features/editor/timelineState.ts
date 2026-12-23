@@ -30,7 +30,7 @@ export interface EditorState {
   gesture: { base: Timeline; pushed: boolean } | null;
 }
 
-type PatchOf<T> = T extends unknown ? Partial<Omit<T, "id" | "kind">> : never;
+type PatchOf<T> = T extends TimelineItem ? Partial<Omit<T, "id" | "kind">> : never;
 export type ItemPatch = PatchOf<TimelineItem>;
 
 export type EditorAction =
@@ -68,7 +68,7 @@ function mapItems(timeline: Timeline, change: (kind: TrackKind, items: TimelineI
 }
 
 function replaceItem(timeline: Timeline, id: string, next: TimelineItem[]): Timeline {
-  return mapItems(timeline, (_, items) => {
+  return mapItems(timeline, (_kind, items) => {
     const index = items.findIndex((item) => item.id === id);
     return index < 0 ? items : [...items.slice(0, index), ...next, ...items.slice(index + 1)];
   });
@@ -91,7 +91,7 @@ function videoItems(timeline: Timeline): VideoItem[] {
 
 function transitionsValid(timeline: Timeline): boolean {
   const clips = videoItems(timeline);
-  return clips.every((_, index) => validTransitionAt(clips, index));
+  return clips.every((_clip, index) => validTransitionAt(clips, index));
 }
 
 /** Drop transitions that no longer sit between two valid neighbours (after reorder/remove/split). */
@@ -233,7 +233,7 @@ export function reducer(state: EditorState, action: EditorAction): EditorState {
     case "moveVideo": {
       const clips = videoItems(timeline);
       const { fromIdx, toIdx } = action;
-      const inRange = (i: number) => Number.isInteger(i) && i >= 0 && i < clips.length;
+      const inRange = (index: number) => Number.isInteger(index) && index >= 0 && index < clips.length;
       if (!inRange(fromIdx) || !inRange(toIdx) || fromIdx === toIdx) return state;
       const order = [...clips];
       const [moved] = order.splice(fromIdx, 1);
@@ -276,7 +276,7 @@ export function reducer(state: EditorState, action: EditorAction): EditorState {
     case "updateItem": {
       const item = findItem(timeline, action.id);
       if (!item) return state;
-      const patch: Record<string, unknown> = action.patch;
+      const patch = action.patch;
       if (Object.keys(patch).some((key) => key === "id" || key === "kind" || !(key in item))) return state;
       const next = { ...item, ...patch } as TimelineItem;
       if (!validItem(next)) return state;
@@ -286,7 +286,9 @@ export function reducer(state: EditorState, action: EditorAction): EditorState {
     case "addItem": {
       const { trackKind, item } = action;
       if (item.kind !== trackKind || !validItem(item) || findItem(timeline, item.id)) return state;
-      const next = mapItems(timeline, (kind, items) => (kind === trackKind ? [...items, item] : items));
+      // A project saved before this track existed has no such track yet.
+      const base = timeline.tracks.some((track) => track.kind === trackKind) ? timeline : { ...timeline, tracks: [...timeline.tracks, { kind: trackKind, items: [] }] };
+      const next = mapItems(base, (kind, items) => (kind === trackKind ? [...items, item] : items));
       return commit(state, next);
     }
 

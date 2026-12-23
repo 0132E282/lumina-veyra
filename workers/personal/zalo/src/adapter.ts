@@ -1,3 +1,6 @@
+import { appendFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Gender, Reactions, ThreadType, Zalo, type API, type Message, type Credentials, type SendMessageQuote } from "zca-js";
 
 // Prototype only: the process must be owned by the native core, never by the webview.
@@ -11,7 +14,7 @@ function profileGender(value: unknown): { gender?: 'male' | 'female' } {
   if (value === Gender.Female) return { gender: 'female' };
   return {};
 }
-export type ThreadProfile = { gender?: 'male' | 'female'; id: string; group: boolean; name: string | null; avatarUrl: string | null };
+export type ThreadProfile = { gender?: 'male' | 'female'; id: string; group: boolean; name: string | null; avatarUrl: string | null; /** A group without its own picture: portraits of some members (for a collage) and how many members there are. */ memberAvatars?: string[]; memberCount?: number };
 const reactions = new Map<string, Reactions>([
   ['👍', Reactions.LIKE], ['❤️', Reactions.HEART], ['😂', Reactions.HAHA],
   ['😮', Reactions.WOW], ['😢', Reactions.CRY], ['😡', Reactions.ANGRY], ['', Reactions.NONE],
@@ -84,8 +87,23 @@ export function normalizeMessage(message: Message, groupId?: string): ChatMessag
     'chat.voice': '[Tin nhắn thoại Zalo chưa được hỗ trợ]',
     'share.file': '[Tệp Zalo chưa được hỗ trợ]',
   };
-  const unsupported = Boolean(labels[data.msgType]) || typeof data.content !== 'string';
-  const text = labels[data.msgType] ?? (typeof data.content === 'string' ? data.content : '[Nội dung Zalo chưa được hỗ trợ]');
+  // Cuộc gọi Zalo ghi lại thành thẻ (chat.recommended: action chứa "call", title như "Cuộc gọi nhỡ"); thẻ khác có tiêu đề thì hiện tiêu đề.
+  const card = data.content && typeof data.content === 'object' && !Array.isArray(data.content) ? data.content as Record<string, unknown> : null;
+  const cardText = (value: unknown) => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) : '';
+  const callAction = /call/i.test(String(data.msgType)) ? String(data.msgType) : card && typeof card.action === 'string' && /call/i.test(card.action) ? card.action : '';
+  const callText = callAction ? `📞 ${cardText(card?.title) || (/miss/i.test(callAction) ? 'Cuộc gọi nhỡ' : 'Cuộc gọi')}${cardText(card?.description) ? ` · ${cardText(card?.description)}` : ''}` : '';
+  const cardTitle = !callText && card ? cardText(card.title) : '';
+  // Tạm thời: ghi hình dạng (tên trường, giá trị ngắn không phải liên kết) của tin lạ để dựng giao diện cuộc gọi; sẽ bỏ sau.
+  if (!callText && !cardTitle && !labels[data.msgType] && typeof data.content !== 'string') {
+    try {
+      const shape = (value: unknown, depth = 0): unknown => value && typeof value === 'object' && !Array.isArray(value) && depth < 3
+        ? Object.fromEntries(Object.entries(value).slice(0, 20).map(([key, item]) => [key.slice(0, 40), shape(item, depth + 1)]))
+        : typeof value === 'string' ? (/https?:/i.test(value) ? '<url>' : value.slice(0, 120)) : typeof value === 'number' || typeof value === 'boolean' ? value : Array.isArray(value) ? `<array ${value.length}>` : null;
+      appendFileSync(join(tmpdir(), 'lumina-zalo-unsupported.log'), JSON.stringify({ at: new Date().toISOString(), msgType: String(data.msgType).slice(0, 60), content: shape(data.content) }) + '\n');
+    } catch { /* chỉ để chẩn đoán */ }
+  }
+  const unsupported = !callText && !cardTitle && (Boolean(labels[data.msgType]) || typeof data.content !== 'string');
+  const text = callText || (cardTitle ? `[${cardTitle}]` : labels[data.msgType] ?? (typeof data.content === 'string' ? data.content : `[Nội dung Zalo chưa được hỗ trợ${/^[\w.]{1,40}$/.test(String(data.msgType)) ? `: ${data.msgType}` : ''}${card ? ` {${Object.entries(card).slice(0, 8).map(([key, value]) => /^\w{1,24}$/.test(key) ? `${key}${typeof value === 'string' && value.length <= 40 && /^[\w. -]+$/.test(value) ? `=${value}` : ''}` : '').filter(Boolean).join(', ')}}` : ''}]`));
   if (!text || Buffer.byteLength(text, 'utf8') > 100000) return null;
   const senderId = typeof data.uidFrom === 'string' && /^\d{1,128}$/.test(data.uidFrom) ? data.uidFrom : null;
   let attachment = groupId === undefined && data.msgType === 'chat.sticker' ? stickerImage(stickerContent(data.content)) : undefined;
@@ -142,6 +160,19 @@ export function qrImageDataUrl(image: string): string {
   const data = image.replace(/^data:image\/png;base64,/, "");
   if (!data || data.length > 1_500_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new Error("Invalid QR image");
   return `data:image/png;base64,${data}`;
+}
+
+/** Tin trả lời kiểu chữ ("> Người gửi\n> nội dung\n\nlời nhắn" hoặc "↪ Người gửi: nội dung\nlời nhắn") khi bị trích dẫn lại thì chỉ trích phần lời nhắn, không kéo theo cả khối trích dẫn cũ. */
+function cleanQuote(quote: SendMessageQuote): SendMessageQuote {
+  const content = quote.content;
+  if (typeof content !== 'string') return quote;
+  let body: string | null = null;
+  if (content.startsWith('> ')) {
+    const lines = content.split('\n');
+    const end = lines.findIndex((line) => !line.startsWith('> '));
+    if (end >= 2) body = lines.slice(end).join('\n').replace(/^\n/, '');
+  } else if (content.startsWith('↪ ') && content.includes('\n')) body = content.slice(content.indexOf('\n') + 1);
+  return body && body.trim() ? { ...quote, content: body.trim() } : quote;
 }
 
 export class ZaloAdapter {
@@ -243,6 +274,24 @@ export class ZaloAdapter {
         if (peer && peer !== '0') this.queueDirectProfile(api, generation, peer, onProfiles);
       }
     });
+    // Sau mỗi lần (nối lại) kết nối, lấy bù tin gần đây của chat 1-1 và nhóm mà phiên trước đã lỡ; tin trùng được gộp theo mã tin ở giao diện.
+    api.listener.on('connected', () => {
+      if (generation !== this.generation) return;
+      for (const type of [ThreadType.User, ThreadType.Group]) { try { api.listener.requestOldMessages(type, null); } catch { /* Bù tin chỉ là phụ trợ. */ } }
+    });
+    api.listener.on('old_messages', (messages: Message[]) => {
+      if (generation !== this.generation || this.api !== api) return;
+      for (const message of messages.slice(0, 200)) {
+        let normalized = normalizeMessage(message);
+        const quote = normalized ? this.rememberQuote(message, normalized) : null;
+        if (normalized && quote) normalized = { ...normalized, quotable: true, quote };
+        if (normalized && !(message.data.msgType === 'chat.sticker' && !normalized.attachment?.animation)) onMessage(normalized);
+        if (normalized) {
+          const peer = normalized.group ? (!normalized.self && normalized.senderId) : normalized.threadId;
+          if (peer && peer !== '0') this.queueDirectProfile(api, generation, peer, onProfiles);
+        }
+      }
+    });
     api.listener.on('reaction', event => {
       if (generation !== this.generation || this.api !== api) return;
       const emoji = [...reactions].find(([, code]) => code === event.data?.content?.rIcon)?.[0];
@@ -257,7 +306,7 @@ export class ZaloAdapter {
     api.listener.on('seen_messages', events => this.emitDelivery(api, generation, events, 'seen'));
     api.listener.on('error', () => { this.api = null; onDisconnected(); });
     api.listener.on('closed', () => { this.api = null; onDisconnected(); });
-    api.listener.start();
+    api.listener.start({ retryOnClose: true });
     this.api = api;
     void ownProfile(api, accountId).then((profile) => { if (generation === this.generation && this.api === api) onProfile(profile); })
       .catch(() => { if (generation === this.generation && this.api === api) onProfile(null); });
@@ -294,10 +343,21 @@ export class ZaloAdapter {
   }
 
   /** Friend ids, used only to tell stranger conversations apart; bounded and digits-only. */
+  private friendEntries: { id: string; name: string }[] = [];
+
+  /** Names of the friends seen by the last `listFriends` call, so the conversation list can offer them. */
+  friendNames(): { id: string; name: string }[] { return this.friendEntries; }
+
   async listFriends(): Promise<string[]> {
     if (!this.api) throw new Error('Zalo session unavailable');
     const friends = await this.api.getAllFriends();
     if (!Array.isArray(friends)) throw new Error('Unexpected friends list');
+    this.friendEntries = friends.flatMap((friend) => {
+      const id = stableId((friend as { userId?: unknown }).userId);
+      const row = friend as { displayName?: unknown; zaloName?: unknown };
+      const name = [row.displayName, row.zaloName].find((value): value is string => typeof value === 'string' && value.trim().length > 0);
+      return id && name ? [{ id, name: name.trim().slice(0, 120) }] : [];
+    }).slice(0, 1500);
     return friends.map((friend) => stableId((friend as { userId?: unknown }).userId)).filter((id): id is string => id !== null).slice(0, 5000);
   }
 
@@ -341,7 +401,12 @@ export class ZaloAdapter {
           const info = result?.gridInfoMap?.[id];
           const name = info?.name;
           const avatar = info?.fullAvt || info?.avt;
-          if (info) profiles.push({ id, group: true, name: typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : null, avatarUrl: typeof avatar === 'string' && avatar.length <= 4096 ? avatar : null });
+          if (info) {
+            const members = Array.isArray(info.currentMems) ? info.currentMems : [];
+            const memberAvatars = typeof avatar === 'string' && avatar ? [] : members.map((member: { avatar?: unknown }) => member?.avatar).filter((url: unknown): url is string => typeof url === 'string' && url.length > 0 && url.length <= 4096).slice(0, 3);
+            const memberCount = typeof info.totalMember === 'number' && Number.isInteger(info.totalMember) && info.totalMember > 0 && info.totalMember <= 100000 ? info.totalMember : undefined;
+            profiles.push({ id, group: true, name: typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : null, avatarUrl: typeof avatar === 'string' && avatar.length <= 4096 ? avatar : null, ...(memberAvatars.length >= 2 ? { memberAvatars } : {}), ...(memberCount ? { memberCount } : {}) });
+          }
           if (typeof name !== 'string' || !name.trim()) partial = true;
           groups.push({ id, name: typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : null });
         }
@@ -401,7 +466,7 @@ export class ZaloAdapter {
     const quote = quoteId ? validQuote(storedQuote, quoteId) ?? this.quotes.get(`${group ? 'g' : 'u'}:${threadId}:${quoteId}`) : undefined;
     if (quoteId && !quote) throw new Error("Quoted message unavailable");
     // No automatic retry: a rejected request may already have reached the provider.
-    const result = await this.api.sendMessage({ msg: text, ...(quote ? { quote } : {}) }, threadId, group ? ThreadType.Group : ThreadType.User);
+    const result = await this.api.sendMessage({ msg: text, ...(quote ? { quote: cleanQuote(quote) } : {}) }, threadId, group ? ThreadType.Group : ThreadType.User);
     if (!result.message?.msgId) throw new Error("Remote result unknown");
     return stableId(result.message.msgId);
   }

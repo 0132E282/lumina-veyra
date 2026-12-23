@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-discord-personal"
+description = "Enables the open_discord_personal command without any pre-configured scope."
+commands.allow = ["open_discord_personal"]
+
+[[permission]]
+identifier = "deny-open-discord-personal"
+description = "Denies the open_discord_personal command without any pre-configured scope."
+commands.deny = ["open_discord_personal"]

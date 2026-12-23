@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
+import { createChannelPolling } from '@/features/inbox/channelPolling';
 import { DESKTOP_REQUIRED } from '@/features/zalo/desktop-only.mjs';
 import { isInvalidTokenError, mergeMessages, replyWindow, sortConversations, type MessengerMessage } from '@/features/messenger/helpers.mjs';
+import type { JsonObject } from '@/shared/json';
 
 export type MessengerAccount = { id: string; name: string };
 export type MessengerConversation = { id: string; participantId: string; participantName: string; snippet: string; updatedTime: number; unreadCount: number | null };
@@ -32,8 +34,10 @@ const subscribe = (fn: () => void) => { subscribers.add(fn); return () => { subs
 export const getMessengerSnapshot = () => model;
 export const useMessenger = () => useSyncExternalStore(subscribe, () => model);
 
-const errorText = (e: unknown) => !isTauri() ? DESKTOP_REQUIRED : typeof e === 'string' ? e : e instanceof Error ? e.message : 'Không thể sử dụng Messenger.';
-function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+function errorText<Thrown>(failure: Thrown): string {
+  return !isTauri() ? DESKTOP_REQUIRED : typeof failure === 'string' ? failure : failure instanceof Error ? failure.message : 'Không thể sử dụng Messenger.';
+}
+function call<T>(command: string, args?: JsonObject): Promise<T> {
   if (!isTauri()) return Promise.reject(new Error(DESKTOP_REQUIRED));
   return tauriInvoke<T>(command, args);
 }
@@ -45,9 +49,9 @@ export async function loadMessengerAccounts() {
   if (!isTauri()) { update({ accountsLoaded: true }); return; }
   try {
     const accounts = await call<MessengerAccount[]>('messenger_accounts');
-    const keep = accounts.some((a) => a.id === model.selectedAccountId);
+    const keep = accounts.some((account) => account.id === model.selectedAccountId);
     update({ accounts, accountsLoaded: true, selectedAccountId: keep ? model.selectedAccountId : accounts[0]?.id ?? null });
-  } catch (e) { update({ accountsLoaded: true, error: errorText(e) }); }
+  } catch (error) { update({ accountsLoaded: true, error: errorText(error) }); }
 }
 
 /** The token only lives in this call's arguments; it is never put in the store. */
@@ -56,18 +60,18 @@ export async function connectMessengerPage(pageId: string, token: string): Promi
   update({ connecting: true, error: null });
   try {
     const page = await call<MessengerAccount>('messenger_connect', { pageId: pageId.trim(), accessToken: token.trim() });
-    const accounts = [...model.accounts.filter((a) => a.id !== page.id), page];
+    const accounts = [...model.accounts.filter((account) => account.id !== page.id), page];
     const { [page.id]: _stale, ...invalid } = model.invalid;
     update({ accounts, selectedAccountId: page.id, openConversationId: null, connecting: false, invalid });
     void refreshConversations();
     return true;
-  } catch (e) { update({ connecting: false }); throw new Error(errorText(e)); }
+  } catch (error) { update({ connecting: false }); throw new Error(errorText(error)); }
 }
 
 export async function forgetMessengerPage(id: string) {
   try { await call<void>('messenger_forget', { pageId: id }); }
-  catch (e) { update({ error: errorText(e) }); return; }
-  const accounts = model.accounts.filter((a) => a.id !== id);
+  catch (error) { update({ error: errorText(error) }); return; }
+  const accounts = model.accounts.filter((account) => account.id !== id);
   const { [id]: _c, ...conversations } = model.conversations;
   const { [id]: _i, ...invalid } = model.invalid;
   const prefix = `${id}|`;
@@ -93,10 +97,10 @@ export async function refreshConversations(options: { manual?: boolean; pageId?:
   try {
     const list = await call<MessengerConversation[]>('messenger_conversations', { pageId });
     if (options.manual) clearInvalid(pageId);
-    if (!model.accounts.some((a) => a.id === pageId)) { update({ loadingList: false }); return; }
+    if (!model.accounts.some((account) => account.id === pageId)) { update({ loadingList: false }); return; }
     update({ conversations: { ...model.conversations, [pageId]: sortConversations(list) }, loadingList: false, error: null });
-  } catch (e) {
-    const text = errorText(e);
+  } catch (error) {
+    const text = errorText(error);
     markInvalid(pageId, text);
     update({ loadingList: false, error: text });
   } finally { listBusy.delete(pageId); }
@@ -115,8 +119,8 @@ async function loadOpenMessages(pageId: string, conversationId: string, quiet: b
   try {
     const list = await call<MessengerMessage[]>('messenger_messages', { pageId, conversationId });
     update({ messages: { ...model.messages, [key]: mergeMessages([], list) }, loadingMessages: false, error: null });
-  } catch (e) {
-    const text = errorText(e);
+  } catch (error) {
+    const text = errorText(error);
     markInvalid(pageId, text);
     update({ loadingMessages: false, error: text });
   } finally { messagesBusy = false; }
@@ -136,7 +140,7 @@ export async function sendMessengerText(conversation: MessengerConversation, tex
   if (!pageId || !body || model.sending) return false;
   const key = msgKey(pageId, conversation.id);
   if (!replyWindow(model.messages[key] ?? [], Date.now()).open) { update({ error: 'Đã quá 24 giờ kể từ tin cuối của khách; chưa thể trả lời.' }); return false; }
-  const withoutPending = (id: string) => (model.messages[key] ?? []).filter((m) => m.id !== id);
+  const withoutPending = (id: string) => (model.messages[key] ?? []).filter((message) => message.id !== id);
   const pendingId = `pending-${Date.now()}`;
   const pending: MessengerMessage = { id: pendingId, fromId: pageId, fromName: '', self: true, text: body, createdTime: Date.now(), attachments: [] };
   update({ sending: true, error: null, messages: { ...model.messages, [key]: mergeMessages(model.messages[key] ?? [], [pending]) } });
@@ -148,25 +152,24 @@ export async function sendMessengerText(conversation: MessengerConversation, tex
     void loadOpenMessages(pageId, conversation.id, true);
     void refreshConversations({ pageId });
     return true;
-  } catch (e) { update({ sending: false, error: errorText(e), messages: { ...model.messages, [key]: withoutPending(pendingId) } }); return false; }
+  } catch (error) { update({ sending: false, error: errorText(error), messages: { ...model.messages, [key]: withoutPending(pendingId) } }); return false; }
 }
 
 // Polling runs only while the Messenger view is mounted. Overlap is prevented by the busy flags above.
-let timers: ReturnType<typeof setInterval>[] = [];
-export function startMessengerPolling() {
-  stopMessengerPolling();
-  void refreshAllConversations();
-  timers = [
-    setInterval(() => { if (!document.hidden) void refreshAllConversations(); }, LIST_MS),
-    setInterval(() => {
-      const pageId = model.selectedAccountId;
-      const id = model.openConversationId;
-      if (document.hidden || !pageId || !id || model.invalid[pageId]) return;
-      void loadOpenMessages(pageId, id, true);
-    }, OPEN_MS),
-  ];
-}
-export function stopMessengerPolling() { timers.forEach(clearInterval); timers = []; }
+const acquirePolling = createChannelPolling({
+  listMs: LIST_MS,
+  openMs: OPEN_MS,
+  refreshList: refreshAllConversations,
+  refreshOpen: function refreshOpenMessages() {
+    const pageId = model.selectedAccountId;
+    const id = model.openConversationId;
+    if (!pageId || !id || model.invalid[pageId]) return;
+    void loadOpenMessages(pageId, id, true);
+  },
+});
+let releasePolling: (() => void) | undefined;
+export function stopMessengerPolling() { releasePolling?.(); releasePolling = undefined; }
+export function startMessengerPolling() { stopMessengerPolling(); releasePolling = acquirePolling(); }
 /** The inbox calls this with true while the Messenger channel is on screen and false when it is left. */
 let active = false;
 export function setMessengerActive(next: boolean) {

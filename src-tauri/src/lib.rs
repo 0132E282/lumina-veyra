@@ -6,6 +6,8 @@ mod cleanup;
 mod system_tools;
 mod resources;
 pub mod media_gen;
+pub mod project_store;
+pub mod remotion_gen;
 pub mod secrets;
 pub mod video_export;
 pub mod boundaries;
@@ -13,12 +15,15 @@ mod commands;
 pub mod ipc;
 pub mod lifecycle;
 pub mod notifications;
+mod discord_personal;
+mod slot_registry;
 mod linkedin;
 mod linkedin_vault;
 mod mail;
 mod mail_avatar;
 mod secret_store;
 mod service_profiles;
+mod web_profile;
 mod sticker;
 mod mail_google;
 mod chat_db;
@@ -49,6 +54,21 @@ async fn facebook_publish_page(page_id: String, token: String, message: String) 
     if !response.status().is_success() { return Err("Facebook từ chối yêu cầu hoặc xảy ra lỗi. Hãy kiểm tra quyền và Page trước khi thử lại.".into()); }
     let body: serde_json::Value = response.json().await.map_err(|_| "Chưa xác định kết quả. Hãy kiểm tra Page trước khi thử lại.".to_owned())?;
     body.get("id").and_then(|v| v.as_str()).map(str::to_owned).ok_or_else(|| "Chưa xác định kết quả. Hãy kiểm tra Page trước khi thử lại.".to_owned())
+}
+
+/// Opens a web address from a chat message in the system browser. Only plain http(s) addresses are accepted, never anything else a message could carry.
+#[tauri::command]
+fn open_external_link(url: String) -> Result<(), String> {
+    let parsed = reqwest::Url::parse(&url).map_err(|_| "Địa chỉ không hợp lệ.".to_owned())?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none_or(str::is_empty) || url.len() > 2000 || url.chars().any(char::is_control) { return Err("Chỉ mở được địa chỉ web http hoặc https.".into()); }
+    let target = parsed.as_str();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(target).spawn();
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("explorer").arg(target).spawn();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let result = std::process::Command::new("xdg-open").arg(target).spawn();
+    result.map(|_| ()).map_err(|_| "Không mở được trình duyệt.".into())
 }
 
 /// Zalo cannot place calls through its web API, so the call buttons open the installed Zalo desktop app.
@@ -254,13 +274,14 @@ pub fn run() {
     env_file::load();
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
-        .manage(zalo::ZaloWorker::default())
+        .manage(zalo::ZaloWorkers::default())
         .invoke_handler(tauri::generate_handler![
-open_personal_service, open_zalo_app, facebook_publish_page,
+open_personal_service, open_zalo_app, open_external_link, facebook_publish_page,
             sticker::sticker_png,
-            zalo::zalo_start, zalo::zalo_accounts, zalo::zalo_download_attachment, zalo::zalo_verify_direct, zalo::zalo_typing, zalo::zalo_react, zalo::zalo_send, zalo::zalo_send_file, zalo::zalo_group_history, zalo::zalo_groups_sync, zalo::zalo_cached_load, zalo::zalo_restore, zalo::zalo_forget_session, zalo::zalo_cleanup_sessions, zalo::zalo_stop,
+            zalo::zalo_start, zalo::zalo_restore_background, zalo::zalo_accounts, zalo::zalo_download_attachment, zalo::zalo_verify_direct, zalo::zalo_typing, zalo::zalo_react, zalo::zalo_send, zalo::zalo_send_file, zalo::zalo_group_history, zalo::zalo_groups_sync, zalo::zalo_cached_load, zalo::zalo_restore, zalo::zalo_forget_session, zalo::zalo_cleanup_sessions, zalo::zalo_stop,
             mail::mail_connect, mail::mail_connect_google, mail::mail_google_env_configured, mail::mail_google_cancel, mail::mail_open_link,mail_avatar::mail_sender_avatar, mail::mail_accounts, mail::mail_google_signature, mail::mail_list, mail::mail_fetch, mail::mail_send, mail::mail_fetch_many, mail::mail_compose, mail::mail_remove,
-            messenger::messenger_connect, messenger::messenger_accounts, messenger::messenger_forget, messenger::messenger_conversations, messenger::messenger_messages, messenger::messenger_send, messenger::messenger_react, messenger::open_messenger_personal, messenger::logout_messenger, messenger::messenger_personal_profile, events::events_publish, chat_db::chat_search, notify::notifications_configure, notify::notifications_message, messenger_api::messenger_api_start, messenger_api::messenger_api_stop, messenger_api::messenger_api_status,
+            messenger::messenger_connect, messenger::messenger_accounts, messenger::messenger_forget, messenger::messenger_conversations, messenger::messenger_messages, messenger::messenger_send, messenger::messenger_react, messenger::open_messenger_personal, messenger::logout_messenger, messenger::messenger_personal_accounts, events::events_publish, chat_db::chat_search, notify::notifications_configure, notify::notifications_message, messenger_api::messenger_api_start, messenger_api::messenger_api_stop, messenger_api::messenger_api_status,
+            discord_personal::open_discord_personal, discord_personal::discord_personal_accounts, discord_personal::discord_personal_conversations, discord_personal::discord_personal_guilds, discord_personal::discord_personal_open_guild, discord_personal::discord_personal_messages, discord_personal::discord_personal_send, discord_personal::discord_personal_send_file, discord_personal::discord_personal_pins, discord_personal::discord_personal_edit, discord_personal::discord_personal_delete, discord_personal::discord_personal_react, discord_personal::logout_discord_personal,
             linkedin::linkedin_connect, linkedin::linkedin_connect_browser, linkedin::linkedin_accounts, linkedin::linkedin_forget, linkedin::linkedin_conversations, linkedin::linkedin_messages, linkedin::linkedin_send,
             commands::app_ping,
             ai_cli::ai_cli_detect,
@@ -279,6 +300,20 @@ media_gen::media_gen_configured,
 media_gen::media_gen_providers,
 media_gen::media_gen_start,
 media_gen::media_gen_poll,
+remotion_gen::remotion_gen_providers,
+remotion_gen::remotion_gen_start,
+remotion_gen::remotion_gen_poll,
+project_store::project_store_list,
+project_store::project_store_save,
+project_store::project_store_blob_put,
+project_store::project_store_blob_get,
+project_store::project_store_remove,
+project_store::app_state_get,
+project_store::app_state_put,
+project_store::storage_location_get,
+project_store::storage_location_pick,
+project_store::storage_location_set,
+project_store::storage_location_suggestions,
 media_gen::open_gemini_window,
 video_export::video_export_available,
 video_export::video_export_start,
@@ -288,9 +323,10 @@ video_export::reveal_export,
             everai_tts_create,
             everai_tts_get_request,
         ])
-        .setup(|app| { messenger::restore_personal(app.handle()); Ok(()) })
-        .run(tauri::generate_context!())
-        .expect("failed to run Lumina Veyra desktop app");
+        .setup(|app| { { use tauri_plugin_notification::NotificationExt; let _ = app.notification().request_permission(); } messenger::restore_personal(app.handle()); discord_personal::restore(app.handle()); Ok(()) })
+        .build(tauri::generate_context!())
+        .expect("failed to build Lumina Veyra desktop app")
+        .run(|_, event| { if matches!(event, tauri::RunEvent::Exit) { web_profile::stop_all(); } });
 }
 
 /// Development-only, explicit loopback Zalo web host.

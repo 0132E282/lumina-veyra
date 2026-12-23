@@ -14,8 +14,8 @@ export function getSignatures(account: string): SignatureBook {
     const saved = readAll()[account.toLowerCase()];
     if (!saved) return empty;
     if (Array.isArray(saved.items)) {
-      const items = saved.items.filter((s: Signature) => typeof s?.id === 'string' && typeof s.name === 'string' && typeof s.text === 'string');
-      const ids = new Set(items.map((s: Signature) => s.id));
+      const items = saved.items.filter((signature: Signature) => typeof signature?.id === 'string' && typeof signature.name === 'string' && typeof signature.text === 'string');
+      const ids = new Set(items.map((signature: Signature) => signature.id));
       return { items, newMail: ids.has(saved.newMail) ? saved.newMail : '', replies: ids.has(saved.replies) ? saved.replies : '' };
     }
     // Read the previous single signature until the user saves the new list.

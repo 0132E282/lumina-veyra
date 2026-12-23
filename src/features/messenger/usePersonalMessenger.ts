@@ -1,72 +1,78 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { fetchPersonalMessages, fetchPersonalThreads, sendPersonalMessage, uploadPersonalFile, callPersonal, type PersonalChat, type PersonalThreads } from '@/features/messenger/personalApi';
+import { fetchPersonalMessages, fetchPersonalThreads, sendPersonalMessage, uploadPersonalFile, type PersonalChat, type PersonalThreads } from '@/features/messenger/personalApi';
 
 const POLL_MS = 15_000; // safety net only; the native side pushes an event on every change
-const EMPTY: PersonalThreads = { account: { name: '', hasAvatar: false }, threads: [] };
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const same = <Value,>(previous: Value, next: Value) => JSON.stringify(previous) === JSON.stringify(next);
 
-// Personal Messenger state. Everything is read from and written through the app's loopback HTTP API (personalApi.ts).
+/** A signed-in or pending personal account as the native side reports it. One slot owns one window and one cookie store. */
+export type PersonalSlot = { slot: string; id?: string | null; name: string; avatar?: string; connected: boolean };
+type SlotList = PersonalThreads & { seen: number };
+type OpenChat = PersonalChat & { slot: string };
+type Outgoing = { slot: string; id: string; text: string; at: number; prior: number; failed: boolean };
+
+// Personal Messenger state for every account. Lists and chats are read from and written through the app's loopback HTTP API (personalApi.ts);
+// every call names its slot, and anything cached (avatars, the open chat, a message being sent) is keyed by the slot so accounts never mix.
 export function usePersonalMessenger() {
-  const [list, setList] = useState<PersonalThreads>(EMPTY);
-  const [seen, setSeen] = useState(0);
-  const [chat, setChat] = useState<PersonalChat | null>(null);
+  const [slots, setSlots] = useState<PersonalSlot[]>([]);
+  const [lists, setLists] = useState<Record<string, SlotList>>({});
+  const [chat, setChat] = useState<OpenChat | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loadingId, setLoadingId] = useState<string | null>(null);
-  const [outgoing, setOutgoing] = useState<{ id: string; text: string; at: number; prior: number; failed: boolean } | null>(null);
-  const openId = useRef<string | null>(null);
+  const [loading, setLoading] = useState<{ slot: string; id: string } | null>(null);
+  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
+  const openRef = useRef<{ slot: string; id: string } | null>(null);
 
-  // Avatars are big, so they are fetched only when a thread has one we do not hold yet.
+  // Avatars are big, so they are fetched only when a thread has one we do not hold yet. Keys start with the slot.
   const avatars = useRef(new Map<string, string>());
   const session = useRef(0);
-  const pullList = useCallback(async () => {
+  const pullList = useCallback(async (slot: string) => {
     try {
       const version = session.current;
-      let next = await fetchPersonalThreads(false);
+      let next = await fetchPersonalThreads(slot, false);
       if (version !== session.current) return;
       const cache = avatars.current;
-      if ((next.account.hasAvatar && !cache.has('self')) || next.threads.some((t) => t.hasAvatar && !cache.has(t.id))) {
-        const full = await fetchPersonalThreads(true);
+      if ((next.account.hasAvatar && !cache.has(`${slot}|self`)) || next.threads.some((thread) => thread.hasAvatar && !cache.has(`${slot}|${thread.id}`))) {
+        const full = await fetchPersonalThreads(slot, true);
         if (version !== session.current) return;
-        if (full.account.avatar) cache.set('self', full.account.avatar);
-        for (const t of full.threads) if (t.avatar) cache.set(t.id, t.avatar);
+        if (full.account.avatar) cache.set(`${slot}|self`, full.account.avatar);
+        for (const thread of full.threads) if (thread.avatar) cache.set(`${slot}|${thread.id}`, thread.avatar);
         next = full;
       }
-      const merged: PersonalThreads = { account: { ...next.account, avatar: cache.get('self') }, threads: next.threads.map((t) => ({ ...t, avatar: cache.get(t.id) })) };
-      setList((prev) => (same(prev, merged) ? prev : merged));
-      setSeen(Date.now());
+      const merged: SlotList = { account: { ...next.account, avatar: cache.get(`${slot}|self`) }, threads: next.threads.map((thread) => ({ ...thread, avatar: cache.get(`${slot}|${thread.id}`) })), seen: Date.now() };
+      setLists((prev) => (prev[slot] && same({ ...prev[slot], seen: 0 }, { ...merged, seen: 0 }) ? { ...prev, [slot]: { ...prev[slot]!, seen: merged.seen } } : { ...prev, [slot]: merged }));
     } catch { /* 503 until the Messenger window is open and signed in */ }
   }, []);
 
   const requestId = useRef(0);
-  const pullChat = useCallback(async (id: string, activate = false) => {
-    if (openId.current !== id) return;
+  const pullChat = useCallback(async (slot: string, id: string, activate = false) => {
+    const current = openRef.current;
+    if (current?.slot !== slot || current.id !== id) return;
     const request = ++requestId.current;
     try {
-      const next = await fetchPersonalMessages(id, activate);
+      const next = await fetchPersonalMessages(slot, id, activate);
       if (request !== requestId.current || next.thread.id !== id) return;
       // The native window can still be switching threads. Keep any history already shown.
       if (next.pending && !next.messages.length) return;
-      setChat(prev => same(prev, next) ? prev : next);
-      setOutgoing(item => item?.id === id && next.messages.filter(m => m.self && m.text === item.text).length > item.prior ? null : item);
-      setLoadingId(null);
+      setChat(prev => same(prev, { ...next, slot }) ? prev : { ...next, slot });
+      setOutgoing(item => item?.slot === slot && item.id === id && next.messages.filter(message => message.self && message.text === item.text).length > item.prior ? null : item);
+      setLoading(null);
       setError(null);
-    } catch (e) {
+    } catch (failure) {
       if (request !== requestId.current) return;
-      setLoadingId(null);
-      setError(e instanceof Error ? e.message : 'Không đọc được hội thoại.');
+      setLoading(null);
+      setError(failure instanceof Error ? failure.message : 'Không đọc được hội thoại.');
     }
   }, []);
 
   useEffect(() => {
-    if (!loadingId) return;
+    if (!loading) return;
     const timer = setTimeout(() => {
-      setLoadingId(null);
+      setLoading(null);
       setError('Messenger chưa trả về nội dung hội thoại. Hãy kiểm tra kết nối.');
     }, POLL_MS);
     return () => clearTimeout(timer);
-  }, [loadingId]);
+  }, [loading]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -74,67 +80,76 @@ export function usePersonalMessenger() {
     const refresh = async () => {
       if (busy) { again = true; return; }
       busy = true;
-      try { await Promise.all([pullList(), openId.current ? pullChat(openId.current) : Promise.resolve()]); } finally { busy = false; }
+      try {
+        const known = await invoke<PersonalSlot[]>('messenger_personal_accounts').catch(() => [] as PersonalSlot[]);
+        if (!alive) return;
+        setSlots((prev) => (same(prev, known) ? prev : known));
+        const open = openRef.current;
+        await Promise.all([...known.filter((entry) => entry.connected).map((entry) => pullList(entry.slot)), open && known.some((entry) => entry.slot === open.slot) ? pullChat(open.slot, open.id) : Promise.resolve()]);
+      } finally { busy = false; }
       if (again && alive) { again = false; void refresh(); }
     };
     void refresh();
     const timer = setInterval(() => { if (!document.hidden) void refresh(); }, POLL_MS);
     const unlisten = listen('messenger-personal', () => { void refresh(); });
-    const logout = listen('messenger-logout', () => {
+    const failed = listen<{ message?: string }>('messenger-personal-error', (event) => { setError(event.payload?.message ?? 'Không thêm được tài khoản Messenger.'); void refresh(); });
+    const logout = listen<{ slot?: string }>('messenger-logout', (event) => {
+      const slot = event.payload?.slot;
       session.current++;
       requestId.current++;
-      openId.current = null;
-      avatars.current.clear();
-      setList(EMPTY);
-      setSeen(0);
-      setChat(null);
-      setOutgoing(null);
-      setLoadingId(null);
-      setError(null);
+      for (const key of [...avatars.current.keys()]) if (!slot || key.startsWith(`${slot}|`)) avatars.current.delete(key);
+      if (!slot || openRef.current?.slot === slot) { openRef.current = null; setChat(null); setLoading(null); setError(null); }
+      setOutgoing((item) => (!slot || item?.slot === slot ? null : item));
+      setLists((prev) => { if (!slot) return {}; const { [slot]: _gone, ...rest } = prev; return rest; });
+      setSlots((prev) => (slot ? prev.filter((entry) => entry.slot !== slot) : []));
+      void refresh();
     });
-    return () => { alive = false; void logout.then(off => off()); clearInterval(timer); void unlisten.then((off) => off()); };
+    return () => { alive = false; void logout.then(off => off()); void failed.then(off => off()); clearInterval(timer); void unlisten.then((off) => off()); };
   }, [pullList, pullChat]);
 
-  const open = useCallback(async (id: string) => {
-    openId.current = id;
-    setChat(prev => prev?.thread.id === id ? prev : null);
+  const open = useCallback(async (slot: string, id: string) => {
+    openRef.current = { slot, id };
+    setChat(prev => prev?.slot === slot && prev.thread.id === id ? prev : null);
     setError(null);
-    setLoadingId(id);
-    await pullChat(id, true);
+    setLoading({ slot, id });
+    await pullChat(slot, id, true);
   }, [pullChat]);
 
-  const send = useCallback(async (id: string, text: string, typing = false) => {
+  const send = useCallback(async (slot: string, id: string, text: string, typing = false) => {
     const body = text.trim();
     if (!body) return false;
-    const prior = chat?.thread.id === id ? chat.messages.filter(m => m.self && m.text === body).length : 0;
-    const item = { id, text: body, at: Date.now(), prior, failed: false };
+    const prior = chat?.slot === slot && chat.thread.id === id ? chat.messages.filter(message => message.self && message.text === body).length : 0;
+    const item: Outgoing = { slot, id, text: body, at: Date.now(), prior, failed: false };
     setOutgoing(item);
+    const shown = () => openRef.current?.slot === slot && openRef.current.id === id;
     try {
       if (!navigator.onLine) throw new Error('Mất kết nối mạng. Tin nhắn chưa gửi.');
-      await sendPersonalMessage(id, body, typing);
-      await pullChat(id);
+      await sendPersonalMessage(slot, id, body, typing);
+      await pullChat(slot, id);
       setOutgoing(current => current === item ? null : current);
       return true;
-    } catch (e) {
+    } catch (failure) {
       setOutgoing(current => current === item ? { ...item, failed: true } : current);
-      if (openId.current === id) setError(e instanceof Error ? e.message : 'Không gửi được tin nhắn.');
+      if (shown()) setError(failure instanceof Error ? failure.message : 'Không gửi được tin nhắn.');
       return false;
     }
   }, [chat, pullChat]);
 
-  const sendFile = useCallback(async (id: string, file: File) => {
+  const sendFile = useCallback(async (slot: string, id: string, file: File) => {
     try {
-      await uploadPersonalFile(id, file);
-      setTimeout(() => { void pullChat(id); }, 4000);
+      await uploadPersonalFile(slot, id, file);
+      setTimeout(() => { void pullChat(slot, id); }, 4000);
       setError(null);
       return true;
-    } catch (e) { setError(e instanceof Error ? e.message : 'Không gửi được tệp.'); return false; }
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Không gửi được tệp.'); return false; }
   }, [pullChat]);
 
-  const call = useCallback(async (id: string, kind: 'voice' | 'video') => {
-    try { await callPersonal(id, kind); setError(null); return true; }
-    catch (e) { setError(e instanceof Error ? e.message : 'Không bắt đầu được cuộc gọi.'); return false; }
-  }, []);
+  const refresh = useCallback(async () => {
+    if (!isTauri()) return;
+    const known = await invoke<PersonalSlot[]>('messenger_personal_accounts').catch(() => [] as PersonalSlot[]);
+    setSlots((prev) => (same(prev, known) ? prev : known));
+    await Promise.all(known.filter((entry) => entry.connected).map((entry) => pullList(entry.slot)));
+  }, [pullList]);
 
-  return { account: list.account, threads: list.threads, seen, chat, outgoing, error, loadingId, open, send, sendFile, call, refresh: pullList };
+  return { slots, lists, chat, outgoing, error, loading, open, send, sendFile, refresh };
 }

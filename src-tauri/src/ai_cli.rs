@@ -200,6 +200,18 @@ fn sandbox_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// Giải mã một ảnh dạng data URL (png, jpeg, webp, gif; tối đa 5 MB) và ghi vào thư mục chạy AI an toàn.
+fn write_attached_image(sandbox: &Path, request_id: &str, index: usize, data: &str) -> Result<PathBuf, String> {
+    use base64::Engine;
+    let (head, body) = data.strip_prefix("data:image/").and_then(|rest| rest.split_once(";base64,")).ok_or_else(|| "Ảnh đính kèm không hợp lệ.".to_owned())?;
+    let ext = match head { "png" => "png", "jpeg" | "jpg" => "jpg", "webp" => "webp", "gif" => "gif", _ => return Err("Chỉ nhận ảnh png, jpeg, webp hoặc gif.".to_owned()) };
+    let bytes = base64::engine::general_purpose::STANDARD.decode(body).map_err(|_| "Ảnh đính kèm không hợp lệ.".to_owned())?;
+    if bytes.is_empty() || bytes.len() > 5 * 1024 * 1024 { return Err("Mỗi ảnh phải nhỏ hơn 5 MB.".to_owned()); }
+    let path = sandbox.join(format!("img-{request_id}-{index}.{ext}"));
+    std::fs::write(&path, &bytes).map_err(|_| "Không lưu được ảnh đính kèm.".to_owned())?;
+    Ok(path)
+}
+
 fn valid_request_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
@@ -766,7 +778,7 @@ pub fn ai_cli_detect() -> Vec<ProviderStatus> {
 }
 
 #[tauri::command]
-pub fn ai_cli_start(app: tauri::AppHandle, request_id: String, provider: String, model: String, effort: Option<String>, prompt: String, use_apps: Option<bool>) -> Result<(), String> {
+pub fn ai_cli_start(app: tauri::AppHandle, request_id: String, provider: String, model: String, effort: Option<String>, prompt: String, use_apps: Option<bool>, images: Option<Vec<String>>) -> Result<(), String> {
     if !valid_request_id(&request_id) {
         return Err("Mã yêu cầu AI không hợp lệ.".to_owned());
     }
@@ -821,6 +833,21 @@ pub fn ai_cli_start(app: tauri::AppHandle, request_id: String, provider: String,
     let binary = find_binary(provider).ok_or_else(|| format!("Chưa tìm thấy {} trên máy này.", provider.label()))?;
     let sandbox = sandbox_dir()?;
     let mut args = build_args(provider, &model, effort.as_deref().unwrap_or(""), &sandbox)?;
+    // Ảnh đính kèm (data URL) ghi thành tệp tạm trong thư mục chạy AI an toàn rồi truyền cho Codex bằng `--image`; xóa ngay khi phiên kết thúc.
+    let mut image_files: Vec<PathBuf> = Vec::new();
+    if let Some(list) = images.filter(|list| !list.is_empty()) {
+        if provider != Provider::Codex { return Err("Model này chưa nhận ảnh. Chọn ChatGPT (Codex) để đính kèm ảnh.".to_owned()); }
+        if list.len() > 4 { return Err("Chỉ đính kèm tối đa 4 ảnh.".to_owned()); }
+        for (index, data) in list.iter().enumerate() {
+            let written = write_attached_image(&sandbox, &request_id, index, data);
+            match written {
+                Ok(path) => image_files.push(path),
+                Err(message) => { for file in &image_files { let _ = std::fs::remove_file(file); } return Err(message); }
+            }
+        }
+        let at = args.iter().position(|arg| arg == "-C").unwrap_or(args.len());
+        for (offset, path) in image_files.iter().enumerate() { args.insert(at + offset, format!("--image={}", path.display())); }
+    }
     // Ứng dụng cho Agent (MCP): chỉ khi giao diện yêu cầu (khung Agent) và CLI có cờ truyền cấu hình đã kiểm chứng.
     // Hiện chỉ Claude Code (`--mcp-config`); Codex/Gemini chưa hỗ trợ nên không nhận ứng dụng nào.
     let mut temp_config: Option<PathBuf> = None;
@@ -844,6 +871,7 @@ pub fn ai_cli_start(app: tauri::AppHandle, request_id: String, provider: String,
         prune_finished(&mut map);
         if map.contains_key(&request_id) {
             if let Some(file) = &temp_config { let _ = std::fs::remove_file(file); }
+            for file in &image_files { let _ = std::fs::remove_file(file); }
             return Err("Mã yêu cầu AI đã tồn tại.".to_owned());
         }
         map.insert(request_id, Arc::clone(&job));
@@ -852,6 +880,7 @@ pub fn ai_cli_start(app: tauri::AppHandle, request_id: String, provider: String,
         run_job(job, provider, binary, args, prompt, sandbox);
         // Cấu hình tạm có thể chứa token: xóa ngay khi phiên kết thúc.
         if let Some(file) = temp_config { let _ = std::fs::remove_file(file); }
+        for file in image_files { let _ = std::fs::remove_file(file); }
     });
     Ok(())
 }

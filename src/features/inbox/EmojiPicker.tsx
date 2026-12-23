@@ -1,4 +1,4 @@
-import { MediaContext, ReactionPicker } from '@/features/inbox/ReactionPicker';
+import { MediaContext, ReactionPicker, pickerStyle } from '@/features/inbox/ReactionPicker';
 import { useContext, useLayoutEffect } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -15,7 +15,7 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
   const target=useContext(MediaContext);
   const RECENT_KEY='chat-recent-emoji.' + (target?.scope || 'local');
   const [recent,setRecent]=useState<string[]>(()=>{
-    try {const saved=JSON.parse(localStorage.getItem(RECENT_KEY)||'[]');return Array.isArray(saved)?saved.filter(e=>typeof e==='string').slice(0,16):[];} catch{return [];}
+    try {const saved=JSON.parse(localStorage.getItem(RECENT_KEY)||'[]');return Array.isArray(saved)?saved.filter(event=>typeof event==='string').slice(0,16):[];} catch{return [];}
   });
   const [mode,setMode]=useState(target?'Sticker':'Emoji');
   const [wide,expand]=useState(false);
@@ -36,35 +36,35 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
     return ()=>window.removeEventListener('resize',place);
   },[wide]);
   useEffect(() => {
-    const away = (event: Event) => { if (!root.current?.contains(event.target as Node) && !(event.target as Element).closest?.('.conversation-chat-input-emoji-wrap')) onClose(); };
+    const away = (event: Event) => { if (!root.current?.contains(event.target as Node) && !(event.target as Element).closest?.('[data-emoji-wrap]')) onClose(); };
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape' && !root.current?.querySelector('dialog[open]')) onClose(); };
     document.addEventListener('pointerdown', away); document.addEventListener('keydown', key);
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key); };
   }, [onClose]);
   const tabs = [...(recent.length ? [{ id: 'recent', label: 'Gần đây', icon: '🕘', emojis: recent }] : []), ...CATEGORIES];
   function pick(emoji: string) {
-    const next = [emoji, ...recent.filter((e) => e !== emoji)].slice(0, 16);
+    const next = [emoji, ...recent.filter((text) => text !== emoji)].slice(0, 16);
     setRecent(next);
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* Storage is optional. */ }
     onPick(emoji);
   }
-  return <div ref={root} popover="manual" className="emoji-picker media-picker" data-wide={wide} role="dialog" aria-label="Biểu cảm"
-    onKeyDown={e=>{if(e.key==='Enter' && e.target instanceof HTMLInputElement)e.preventDefault();}}>
-    <div className="reaction-modes">{(target?['Sticker','Emoji','GIF']:['Emoji']).map(name=>
-      <button type="button" key={name} aria-pressed={name===mode} onClick={()=>setMode(name)}>{name}</button>)}
-      <button type="button" aria-label={wide?'Thu nhỏ':'Mở rộng'} onClick={()=>expand(!wide)}>{wide?'↙':'↗'}</button>
+  return <div ref={root} popover="manual" className="fixed inset-auto z-10 m-0 flex h-[min(440px,60vh)] w-[min(356px,calc(100vw-32px))] flex-col gap-0 overflow-hidden rounded-xl border border-(--line) bg-(--surface) p-0 text-left text-(--ink) shadow-[0_8px_32px_#08183124] data-[wide=true]:h-[min(570px,68vh)] data-[wide=true]:w-[min(528px,calc(100vw-32px))] [&_h4]:mx-1 [&_h4]:my-2.5 [&_h4]:text-[15px] [&_h4]:font-semibold [&_h4]:text-(--ink) [&_small]:px-1 [&_small]:py-0.5 [&_small]:text-[13px] [&_small]:leading-[1.45] [&_small]:text-(--muted)" data-wide={wide} role="dialog" aria-label="Biểu cảm"
+    onKeyDown={event=>{if(event.key==='Enter' && event.target instanceof HTMLInputElement)event.preventDefault();}}>
+    <div className={pickerStyle.modes}>{(target?['Sticker','Emoji','GIF']:['Emoji']).map(name=>
+      <button type="button" key={name} className={pickerStyle.mode} aria-pressed={name===mode} onClick={()=>setMode(name)}>{name}</button>)}
+      <button type="button" className={pickerStyle.expand} aria-label={wide?'Thu nhỏ':'Mở rộng'} onClick={()=>expand(!wide)}>{wide?'↙':'↗'}</button>
     </div>
     {mode==='Emoji'||!target ? <>
-      <div className="reaction-scroll" ref={scroll} onScroll={e=>{
-        const area=e.currentTarget;
-        const i=Array.from(area.children).filter(el=>el.getBoundingClientRect().top<=area.getBoundingClientRect().top+12).length-1;
-        setCategory(tabs[Math.max(0,i)]!.id);
+      <div className={pickerStyle.scroll} ref={scroll} onScroll={event=>{
+        const area=event.currentTarget;
+        const index=Array.from(area.children).filter(el=>el.getBoundingClientRect().top<=area.getBoundingClientRect().top+12).length-1;
+        setCategory(tabs[Math.max(0,index)]!.id);
       }}>
         {tabs.map(tab=><section key={tab.id}><h4>{tab.label}</h4>
-          <div className="emoji-picker-grid">{tab.emojis.map((emoji,i)=><button type="button" key={i} aria-label={'Chèn '+emoji} onClick={()=>pick(emoji)}>{emoji}</button>)}</div>
+          <div className={pickerStyle.emojiGrid}>{tab.emojis.map((emoji,index)=><button type="button" key={index} className={pickerStyle.emoji} aria-label={'Chèn '+emoji} onClick={()=>pick(emoji)}>{emoji}</button>)}</div>
         </section>)}
       </div>
-      <div className="emoji-picker-tabs">{tabs.map((tab,i)=><button type="button" key={tab.id} aria-label={tab.label} title={tab.label} className={category===tab.id?'active':''} onClick={()=>scroll.current?.children[i]?.scrollIntoView({block:'start'})}>{tab.icon}</button>)}</div>
+      <div className={pickerStyle.bar}>{tabs.map((tab,index)=><button type="button" key={tab.id} aria-label={tab.label} title={tab.label} className={pickerStyle.tab+(category===tab.id?' border-b-[#175cd3]! opacity-100':' border-b-transparent! grayscale-[.6] opacity-75')} onClick={()=>scroll.current?.children[index]?.scrollIntoView({block:'start'})}>{tab.icon}</button>)}</div>
     </> : <ReactionPicker key={mode} target={target} gif={mode==='GIF'} close={onClose}/>}
   </div>;
 }

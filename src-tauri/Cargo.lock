@@ -2228,12 +2228,14 @@ dependencies = [
  "dirs 6.0.0",
  "fs2",
  "getrandom 0.3.4",
+ "gtk",
  "imap",
  "keyring",
  "lettre",
  "lumina-sticker",
  "lumina-veyra-store",
  "mailparse",
+ "muda",
  "png",
  "reqwest 0.12.28",
  "rustls-connector",
@@ -2241,10 +2243,13 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sysinfo",
+ "tao",
  "tauri",
  "tauri-build",
  "tauri-plugin-notification",
  "tokio",
+ "url",
+ "wry",
 ]
 
 [[package]]

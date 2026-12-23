@@ -4,6 +4,7 @@ import { Icon } from "@/components/Icon";
 import { Select } from "@/components/Select";
 import { openCalendar, ReminderForm } from "@/features/inbox/Reminders";
 import { byTime, getReminders, saveReminders, useAllReminders, type Reminder } from "@/features/inbox/reminderStore";
+import { ui } from "@/components/ui";
 
 /**
  * Nguồn dữ liệu: nhắc hẹn Lumina lưu cục bộ (localStorage `veyra.reminders.v1`, xem reminderStore).
@@ -14,20 +15,38 @@ type View = "month" | "week" | "day";
 type Occurrence = { key: string; at: number; reminder: Reminder };
 type Kind = "reminder" | "post" | "google";
 
+// Lớp Tailwind. "!" ở màu/cỡ chữ/viền của <button> vì `button { color: inherit; font-size }` và `font: inherit` toàn cục không nằm trong layer.
+const OUTLINE = "focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-(--blue)!";
+const PAGE_VARS = "[--cal-sub:#5a6270] [--cal-hour:#c3cad6] [--cal-half:#e4e8ef] [--cal-off:rgba(100,116,139,.07)] [--cal-today:rgba(32,97,222,.06)] [--cal-now:#c92a2a] dark:[--cal-sub:#c9c9c9] dark:[--cal-hour:#4d4d4d] dark:[--cal-half:#2a2a2a] dark:[--cal-off:rgba(255,255,255,.045)] dark:[--cal-today:rgba(130,180,255,.09)] dark:[--cal-now:#ff8a8a]";
+const GRID_BOX = "min-h-0 min-w-0 rounded-[14px] border border-(--line) bg-(--surface) shadow-[0_1px_2px_rgba(16,24,40,.05)] max-[900px]:h-[70vh] max-[900px]:min-h-[420px]";
+const RAISED = "bg-[var(--raised,#f2f4f7)]";
+const NAV_BTN = "grid size-[34px] cursor-pointer place-items-center rounded-lg border border-(--line) bg-transparent hover:border-(--blue-line) hover:bg-(--blue-soft) hover:text-(--blue)! focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-(--blue)!";
+const VIEW_BTN = "h-8 min-w-16 cursor-pointer rounded-[7px] border border-transparent bg-transparent px-3.5 text-[14px]! leading-none! font-medium! whitespace-nowrap text-(--ink)! opacity-[.78] hover:bg-(--blue-soft) hover:opacity-100 aria-pressed:border-(--blue-line) aria-pressed:bg-(--blue-soft) aria-pressed:font-bold! aria-pressed:text-(--blue)! aria-pressed:opacity-100 aria-pressed:shadow-[0_1px_3px_rgba(16,24,40,.18)] max-[640px]:min-w-0 max-[640px]:flex-[1_1_0] " + OUTLINE;
+const KIND_BTN = "group inline-flex h-8 cursor-pointer items-center gap-[7px] rounded-full border border-(--line) bg-transparent pr-3.5 pl-[11px] text-[13px]! font-medium! text-(--muted)! transition-[background-color,border-color,color] duration-[120ms] hover:border-(--blue-line) motion-reduce:transition-none aria-pressed:border-(--blue-line) aria-pressed:bg-(--blue-soft) aria-pressed:font-semibold! aria-pressed:text-(--blue)! " + OUTLINE;
+const KIND_DOT: Record<Kind, string> = { reminder: "[--dot:#2061de]", post: "[--dot:#d9822b]", google: "[--dot:#1a9d5c]" };
+const WEEKDAY = "border-b border-(--line) px-2 py-2.5 text-center text-[12px] font-semibold tracking-[.06em] text-(--cal-sub) uppercase max-[900px]:px-0.5 max-[900px]:py-2 max-[900px]:tracking-[.02em]";
+const CHIP = "cursor-pointer overflow-hidden rounded-md text-left whitespace-nowrap text-ellipsis hover:brightness-[.96] focus-visible:outline-3! focus-visible:outline-offset-2! focus-visible:outline-(--blue)!";
+const CHIP_ON = " border-0 border-l-[3px] border-l-(--blue) bg-(--blue-soft) font-medium! text-(--blue)!";
+const CHIP_DONE = " border border-(--line) border-l-transparent bg-[rgba(100,116,139,.12)] font-normal! text-(--cal-sub)!";
+const GROUP_TITLE = "m-0 flex items-center gap-2 text-[14px] font-bold tracking-[.01em] text-[var(--ink,#101828)] [&_svg]:box-content [&_svg]:size-4 [&_svg]:flex-none [&_svg]:rounded-lg [&_svg]:bg-[color-mix(in_srgb,var(--dot,var(--blue))_16%,transparent)] [&_svg]:p-[5px] [&_svg]:text-(--dot,var(--blue))";
+const NOTE = "flex flex-col items-start gap-2 rounded-[10px] border border-(--line) bg-[var(--raised,#f8fafc)] p-3 ";
+const NOTE_P = "m-0 text-[13px] leading-normal text-(--cal-sub)";
+const DETAIL_BTN = "box-border inline-flex min-h-[38px]! items-center justify-center gap-1.5! px-3.5! text-[14px]! leading-[1.2]! font-semibold! whitespace-nowrap no-underline focus:outline-none! focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-(--blue)!";
+
 const CALENDAR_SCOPE = "lumina:calendar";
 const NO_ACCOUNT = "__none";
 const SHORT = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 const FULL = ["Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy", "Chủ nhật"];
 const DAY = 86400000;
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-const dayKey = (d: Date) => d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
-const mondayOf = (d: Date) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
+const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+const addDays = (date: Date, count: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + count);
+const dayKey = (date: Date) => date.getFullYear() + "-" + date.getMonth() + "-" + date.getDate();
+const mondayOf = (date: Date) => addDays(startOfDay(date), -((date.getDay() + 6) % 7));
 const time = (ms: number) => new Date(ms).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
-const longDate = (d: Date) => d.toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric", year: "numeric" });
-const accountOf = (r: Reminder) => r.account || NO_ACCOUNT;
+const longDate = (date: Date) => date.toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric", year: "numeric" });
+const accountOf = (reminder: Reminder) => reminder.account || NO_ACCOUNT;
 const accountLabel = (id: string) => id === NO_ACCOUNT ? "Tạo từ Lịch (không gắn tài khoản)" : id.replace(/-/g, " · ");
-const repeatLabel = (r?: string) => r === "DAILY" ? "Hằng ngày" : r === "WEEKLY" ? "Hằng tuần" : "";
+const repeatLabel = (row?: string) => row === "DAILY" ? "Hằng ngày" : row === "WEEKLY" ? "Hằng tuần" : "";
 /** Mốc tương đối so với giờ hiện tại, tính từ `at`; không lưu vào dữ liệu. */
 function relativeLabel(at: number, now: number) {
   const diff = at - now, mins = Math.floor(Math.abs(diff) / 60000);
@@ -39,22 +58,22 @@ function relativeLabel(at: number, now: number) {
 /** Nhắc hẹn lặp chỉ lưu lần tới, các lần sau được suy ra từ đó. */
 function expand(rows: readonly Reminder[], from: Date, to: Date): Map<string, Occurrence[]> {
   const out = new Map<string, Occurrence[]>();
-  const push = (r: Reminder, at: number, n: number) => {
-    const k = dayKey(new Date(at));
-    const list = out.get(k) ?? [];
-    list.push({ key: r.id + ":" + n, at, reminder: r });
-    out.set(k, list);
+  const push = (reminder: Reminder, at: number, count: number) => {
+    const key = dayKey(new Date(at));
+    const list = out.get(key) ?? [];
+    list.push({ key: reminder.id + ":" + count, at, reminder: reminder });
+    out.set(key, list);
   };
   const end = to.getTime();
-  for (const r of rows) {
-    if (!r.repeat || r.done) { if (r.at >= from.getTime() && r.at < end) push(r, r.at, 0); continue; }
-    const step = r.repeat === "WEEKLY" ? 7 : 1;
-    const date = new Date(r.at);
-    for (let n = 0; date.getTime() < end && n < 400; n++, date.setDate(date.getDate() + step)) {
-      if (date.getTime() >= from.getTime()) push(r, date.getTime(), n);
+  for (const reminder of rows) {
+    if (!reminder.repeat || reminder.done) { if (reminder.at >= from.getTime() && reminder.at < end) push(reminder, reminder.at, 0); continue; }
+    const step = reminder.repeat === "WEEKLY" ? 7 : 1;
+    const date = new Date(reminder.at);
+    for (let count = 0; date.getTime() < end && count < 400; count++, date.setDate(date.getDate() + step)) {
+      if (date.getTime() >= from.getTime()) push(reminder, date.getTime(), count);
     }
   }
-  for (const list of out.values()) list.sort((a, b) => a.at - b.at);
+  for (const list of out.values()) list.sort((left, right) => left.at - right.at);
   return out;
 }
 
@@ -80,15 +99,15 @@ export function CalendarPage({ onGoContent }: { onGoContent: () => void }) {
   const refocus = useRef(false);
 
   const accounts = useMemo(() => [...new Set(rows.map(accountOf))].sort(), [rows]);
-  const filtered = useMemo(() => kinds.reminder ? rows.filter(r => account === "all" || accountOf(r) === account) : [], [rows, kinds.reminder, account]);
+  const filtered = useMemo(() => kinds.reminder ? rows.filter(reminder => account === "all" || accountOf(reminder) === account) : [], [rows, kinds.reminder, account]);
 
   const days = useMemo(() => {
     if (view === "day") return [selected];
-    if (view === "week") { const s = mondayOf(selected); return Array.from({ length: 7 }, (_, i) => addDays(s, i)); }
+    if (view === "week") { const date = mondayOf(selected); return Array.from({ length: 7 }, (_ignored, index) => addDays(date, index)); }
     const first = mondayOf(new Date(selected.getFullYear(), selected.getMonth(), 1));
     const last = new Date(selected.getFullYear(), selected.getMonth() + 1, 0);
     const count = Math.ceil((Math.round((last.getTime() - first.getTime()) / DAY) + 1) / 7) * 7;
-    return Array.from({ length: count }, (_, i) => addDays(first, i));
+    return Array.from({ length: count }, (_ignored, index) => addDays(first, index));
   }, [view, selected]);
   const events = useMemo(() => expand(filtered, days[0] ?? selected, addDays(days[days.length - 1] ?? selected, 1)), [filtered, days]);
 
@@ -113,114 +132,117 @@ export function CalendarPage({ onGoContent }: { onGoContent: () => void }) {
     const max = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
     setSelected(new Date(target.getFullYear(), target.getMonth(), Math.min(selected.getDate(), max)));
   }
-  function onKey(e: KeyboardEvent) {
+  function onKey(event: KeyboardEvent) {
     const step = view === "day" ? { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -1, ArrowRight: 1 } : { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
-    const delta = (step as Record<string, number>)[e.key];
-    if (delta) { e.preventDefault(); refocus.current = true; setSelected(addDays(selected, delta)); }
+    const delta = (step as Record<string, number>)[event.key];
+    if (delta) { event.preventDefault(); refocus.current = true; setSelected(addDays(selected, delta)); }
   }
-  function activate(d: Date) {
-    if (d.getTime() === selected.getTime()) setCreating({ day: d });
-    else setSelected(d);
+  function activate(date: Date) {
+    if (date.getTime() === selected.getTime()) setCreating({ day: date });
+    else setSelected(date);
   }
-  const toggle = (k: Kind) => setKinds(v => ({ ...v, [k]: !v[k] }));
+  const toggle = (kind: Kind) => setKinds(record => ({ ...record, [kind]: !record[kind] }));
 
   const dayEvents = events.get(dayKey(selected)) ?? [];
   const now = tick;
-  const isFired = (o: Occurrence) => o.reminder.done || o.at <= now;
-  const ariaRows = Array.from({ length: Math.ceil(days.length / 7) }, (_, i) => days.slice(i * 7, i * 7 + 7));
-  const colName = (d: Date) => (view === "day" ? FULL : SHORT)[(d.getDay() + 6) % 7];
+  const isFired = (occurrence: Occurrence) => occurrence.reminder.done || occurrence.at <= now;
+  const ariaRows = Array.from({ length: Math.ceil(days.length / 7) }, (_ignored, index) => days.slice(index * 7, index * 7 + 7));
+  const colName = (date: Date) => (view === "day" ? FULL : SHORT)[(date.getDay() + 6) % 7];
   const headers = view === "day" ? [selected] : days.slice(0, 7);
 
-  return <main className="calendar-page">
-    <header className="calendar-toolbar">
-      <div className="calendar-nav">
-        <button type="button" className="chat-secondary-button" onClick={() => setSelected(today)}>Hôm nay</button>
-        <button type="button" className="calendar-prev" aria-label={"Xem " + unit + " trước"} title={"Xem " + unit + " trước"} onClick={() => shift(-1)}><Icon name="chevron" size={18} /></button>
-        <button type="button" className="calendar-next" aria-label={"Xem " + unit + " sau"} title={"Xem " + unit + " sau"} onClick={() => shift(1)}><Icon name="chevron" size={18} /></button>
-        <h1 aria-live="polite">{title}</h1>
+  return <main className={"m-0 box-border flex h-dvh min-h-0 w-full max-w-none flex-1 flex-col gap-3 overflow-hidden px-5 py-4 text-(--ink) max-[900px]:h-auto max-[900px]:min-h-screen max-[900px]:overflow-visible max-[900px]:p-3 " + PAGE_VARS}>
+    <header className="flex flex-none flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-1.5 max-[900px]:flex-wrap">
+        <button type="button" className={ui.btnSecondary + " h-[34px]! rounded-lg! px-3.5! text-[14px]!"} onClick={() => setSelected(today)}>Hôm nay</button>
+        <button type="button" className={NAV_BTN + " [&_svg]:rotate-90"} aria-label={"Xem " + unit + " trước"} title={"Xem " + unit + " trước"} onClick={() => shift(-1)}><Icon name="chevron" size={18} /></button>
+        <button type="button" className={NAV_BTN + " [&_svg]:-rotate-90"} aria-label={"Xem " + unit + " sau"} title={"Xem " + unit + " sau"} onClick={() => shift(1)}><Icon name="chevron" size={18} /></button>
+        <h1 className="m-0 ml-2.5 text-[22px] font-bold tracking-[-.01em] capitalize max-[900px]:text-[18px]" aria-live="polite">{title}</h1>
       </div>
-      <div className="calendar-views" role="group" aria-label="Chế độ xem">
-        {(["month", "week", "day"] as const).map(v => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{v === "month" ? "Tháng" : v === "week" ? "Tuần" : "Ngày"}</button>)}
+      <div className={"ml-auto box-border inline-flex h-10 max-w-full flex-none flex-nowrap items-stretch gap-0.5 overflow-hidden rounded-[10px] border border-(--line) p-[3px] max-[640px]:ml-0 max-[640px]:w-full " + RAISED} role="group" aria-label="Chế độ xem">
+        {(["month", "week", "day"] as const).map(value => <button key={value} type="button" className={VIEW_BTN} aria-pressed={view === value} onClick={() => setView(value)}>{value === "month" ? "Tháng" : value === "week" ? "Tuần" : "Ngày"}</button>)}
       </div>
     </header>
-    <div className="calendar-filters">
-      <div role="group" aria-label="Loại sự kiện">
-        <button type="button" className="kind-reminder" aria-pressed={kinds.reminder} onClick={() => toggle("reminder")}><i aria-hidden="true" />Nhắc hẹn</button>
-        <button type="button" className="kind-post" aria-pressed={kinds.post} onClick={() => toggle("post")}><i aria-hidden="true" />Bài đăng</button>
-        <button type="button" className="kind-google" aria-pressed={kinds.google} onClick={() => toggle("google")}><i aria-hidden="true" />Google Calendar</button>
+    <div className="flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      <div className="inline-flex flex-wrap gap-2" role="group" aria-label="Loại sự kiện">
+        {([["reminder", "Nhắc hẹn"], ["post", "Bài đăng"], ["google", "Google Calendar"]] as const).map(([kind, label]) =>
+          <button key={kind} type="button" className={KIND_BTN + KIND_DOT[kind]} aria-pressed={kinds[kind]} onClick={() => toggle(kind)}><i className="size-[9px] flex-none rounded-full bg-[var(--dot,#2061de)] opacity-45 group-aria-pressed:opacity-100" aria-hidden="true" />{label}</button>)}
       </div>
-      <label>Tài khoản
-        <Select value={account} onChange={e => setAccount(e.target.value)} disabled={!accounts.length}>
+      <label className="ml-auto flex min-w-0 flex-[0_1_auto] items-center gap-2.5 text-[13px] max-[640px]:ml-0 max-[640px]:w-full max-[640px]:justify-between [&>span]:min-w-[200px]! max-[640px]:[&>span]:min-w-0! max-[640px]:[&>span]:flex-[1_1_auto]!">Tài khoản
+        <Select value={account} onChange={event => setAccount(event.target.value)} disabled={!accounts.length}>
           <option value="all">Tất cả tài khoản</option>
-          {accounts.map(a => <option key={a} value={a}>{accountLabel(a)}</option>)}
+          {accounts.map(value => <option key={value} value={value}>{accountLabel(value)}</option>)}
         </Select>
       </label>
     </div>
-    <div className="calendar-body">
+    <div className="grid min-h-0 flex-[1_1_0] grid-cols-[minmax(0,1fr)_320px] items-stretch gap-4 max-[900px]:grid-cols-[minmax(0,1fr)]">
       {view !== "month" ? <Timeline days={days} view={view} today={today} selected={selected} events={events} now={now} isFired={isFired}
-        onSelect={setSelected} onOpen={(o, d) => { setSelected(d); setDetail(o); }} onCreate={at => setCreating({ day: startOfDay(new Date(at)), at })} />
-      : <div className={"calendar-grid " + view} role="grid" aria-label={title} ref={grid} onKeyDown={onKey}>
-        <div role="row" className="calendar-weekdays">
-          {headers.map(d => <div key={dayKey(d)} role="columnheader">{colName(d)}</div>)}
+        onSelect={setSelected} onOpen={(occurrence, date) => { setSelected(date); setDetail(occurrence); }} onCreate={at => setCreating({ day: startOfDay(new Date(at)), at })} />
+      : <div className={"grid grid-rows-[auto] auto-rows-[minmax(88px,1fr)] overflow-auto " + GRID_BOX} role="grid" aria-label={title} ref={grid} onKeyDown={onKey}>
+        <div role="row" className="grid min-h-0 grid-cols-[repeat(7,minmax(0,1fr))]">
+          {headers.map(date => <div key={dayKey(date)} className={WEEKDAY} role="columnheader">{colName(date)}</div>)}
         </div>
-        {ariaRows.map((week, wi) => <div role="row" className="calendar-week" key={wi}>
-          {week.map(d => {
-            const list = events.get(dayKey(d)) ?? [];
-            const isToday = d.getTime() === today.getTime();
-            const isSel = d.getTime() === selected.getTime();
-            const outside = view === "month" && d.getMonth() !== selected.getMonth();
+        {ariaRows.map((week, wi) => <div role="row" className="grid min-h-0 grid-cols-[repeat(7,minmax(0,1fr))]" key={wi}>
+          {week.map((date, di) => {
+            const list = events.get(dayKey(date)) ?? [];
+            const isToday = date.getTime() === today.getTime();
+            const isSel = date.getTime() === selected.getTime();
+            const outside = view === "month" && date.getMonth() !== selected.getMonth();
             const max = view === "month" ? 3 : 8;
-            return <div role="gridcell" key={dayKey(d)} tabIndex={isSel ? 0 : -1} aria-selected={isSel}
+            return <div role="gridcell" key={dayKey(date)} tabIndex={isSel ? 0 : -1} aria-selected={isSel}
               aria-current={isToday ? "date" : undefined}
-              aria-label={longDate(d) + (isToday ? ", hôm nay" : "") + ", " + (list.length ? list.length + " nhắc hẹn" : "không có nhắc hẹn") + (isSel ? ". Nhấn Enter để tạo nhắc hẹn" : "")}
-              className={"calendar-cell" + (isToday ? " today" : "") + (isSel ? " selected" : "") + (outside ? " outside" : "")}
-              onClick={() => activate(d)}
-              onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); activate(d); } }}>
-              <span className="calendar-date"><b>{d.getDate()}</b>{isToday && <em>Hôm nay</em>}</span>
-              {list.slice(0, max).map(o => <button type="button" key={o.key} className={"calendar-chip" + (isFired(o) ? " done" : "")} title={o.reminder.text}
-                onClick={e => { e.stopPropagation(); setSelected(d); setDetail(o); }}
-                onKeyDown={e => { if (e.key === "Enter") e.stopPropagation(); }}>{time(o.at)} {o.reminder.text}</button>)}
-              {list.length > max && <span className="calendar-more">+{list.length - max} nữa</span>}
+              aria-label={longDate(date) + (isToday ? ", hôm nay" : "") + ", " + (list.length ? list.length + " nhắc hẹn" : "không có nhắc hẹn") + (isSel ? ". Nhấn Enter để tạo nhắc hẹn" : "")}
+              className={"flex min-h-0 min-w-0 cursor-pointer flex-col gap-[3px] overflow-hidden border-(--line) px-1.5 pt-1.5 pb-1 transition-colors duration-[120ms] focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-(--blue) motion-reduce:transition-none"
+                + (di < 6 ? " border-r" : "") + (wi < ariaRows.length - 1 ? " border-b" : "")
+                + (isSel ? " bg-(--blue-soft) shadow-[inset_0_0_0_1px_var(--blue-line,var(--blue))] outline-2 -outline-offset-2 outline-(--blue)" : (di >= 5 ? " bg-[rgba(100,116,139,.04)]" : "") + " hover:bg-[rgba(32,97,222,.05)]")}
+              onClick={() => activate(date)}
+              onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); activate(date); } }}>
+              <span className={"flex h-6 min-h-[26px] min-w-6 items-center gap-1.5 self-start rounded-xl text-[13px] font-semibold " + (isToday ? "bg-[#215ed5] text-(--blue)" : "")}>
+                <b className={"box-border inline-grid h-[26px] min-w-[26px] place-items-center rounded-full px-0.5 text-[14px] tabular-nums max-[900px]:h-[22px] max-[900px]:min-w-[22px] max-[900px]:text-[12px] " + (outside ? "font-medium opacity-[.55] " : "font-semibold ") + (isToday ? "bg-(--blue) text-white dark:text-[#0b1b33]" : outside ? "text-(--muted)" : "")}>{date.getDate()}</b>
+                {isToday && <em className="text-[11px] font-semibold not-italic text-(--blue) max-[900px]:hidden">Hôm nay</em>}</span>
+              {list.slice(0, max).map(occurrence => <button type="button" key={occurrence.key} className={"block w-full px-[7px] py-[3px] text-[12px]! leading-[1.35]! max-[900px]:px-1 max-[900px]:py-px max-[900px]:text-[11px]! " + CHIP + (isFired(occurrence) ? CHIP_DONE : CHIP_ON) + (outside ? " opacity-60" : "")} title={occurrence.reminder.text}
+                onClick={event => { event.stopPropagation(); setSelected(date); setDetail(occurrence); }}
+                onKeyDown={event => { if (event.key === "Enter") event.stopPropagation(); }}>{time(occurrence.at)} {occurrence.reminder.text}</button>)}
+              {list.length > max && <span className="px-[7px] text-[12px] font-semibold text-(--cal-sub)">+{list.length - max} nữa</span>}
             </div>;
           })}
         </div>)}
       </div>}
-      <aside className="calendar-day" aria-label="Sự kiện trong ngày">
-        <h2>{longDate(selected)}{selected.getTime() === today.getTime() && <em> · Hôm nay</em>}</h2>
-        <button type="button" className="button button-primary" onClick={() => setCreating({ day: selected })}><Icon name="plus" size={16} />Tạo nhắc hẹn</button>
+      <aside className="flex min-h-0 min-w-0 flex-col gap-3.5 overflow-auto rounded-[14px] border border-(--line) bg-(--surface) p-4.5 shadow-[0_1px_2px_rgba(16,24,40,.05)] [scrollbar-width:thin] max-[900px]:overflow-visible" aria-label="Sự kiện trong ngày">
+        <h2 className="m-0 text-[18px] leading-[1.3] font-bold capitalize">{longDate(selected)}{selected.getTime() === today.getTime() && <em className="not-italic text-(--blue)"> · Hôm nay</em>}</h2>
+        <button type="button" className={ui.btnPrimary + " box-border inline-flex min-h-[38px]! items-center justify-center gap-1.5! self-stretch px-3.5! text-[14px]! font-semibold! " + OUTLINE} onClick={() => setCreating({ day: selected })}><Icon name="plus" size={16} />Tạo nhắc hẹn</button>
         {kinds.reminder && <>
-          {!dayEvents.length && <p className="calendar-empty"><Icon name="calendar" size={22} />{rows.length ? "Không có nhắc hẹn trong ngày này." : "Chưa có nhắc hẹn. Bấm ô ngày đang chọn hoặc nút Tạo nhắc hẹn."}</p>}
-          <h3 className="calendar-group-title kind-reminder"><Icon name="calendar" size={16} />Nhắc hẹn{dayEvents.length > 0 && <span>{dayEvents.length}</span>}</h3>
-          <ul>
-            {dayEvents.map(o => {
-              const fired = isFired(o), acc = accountOf(o.reminder);
+          {!dayEvents.length && <p className="m-0 flex flex-col items-center gap-2 rounded-[10px] border border-dashed border-(--line) px-3 py-5 text-center text-[13px] leading-normal text-(--cal-sub) [&_svg]:opacity-60"><Icon name="calendar" size={22} />{rows.length ? "Không có nhắc hẹn trong ngày này." : "Chưa có nhắc hẹn. Bấm ô ngày đang chọn hoặc nút Tạo nhắc hẹn."}</p>}
+          <h3 className={GROUP_TITLE + " " + KIND_DOT.reminder}><Icon name="calendar" size={16} />Nhắc hẹn{dayEvents.length > 0 && <span className={"ml-auto box-border min-w-[22px] rounded-full px-[7px] py-px text-center text-[12px] font-semibold text-(--cal-sub) " + RAISED}>{dayEvents.length}</span>}</h3>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {dayEvents.map(occurrence => {
+              const fired = isFired(occurrence), acc = accountOf(occurrence.reminder);
               const [channel, ...rest] = acc === NO_ACCOUNT ? [] : acc.split("-");
-              const chips = [o.reminder.name, channel && channel.charAt(0).toUpperCase() + channel.slice(1), rest.length ? rest.join(" · ") : acc === NO_ACCOUNT ? "Từ Lịch" : ""].filter(Boolean);
-              const status = (fired ? "Đã nhắc" : "Sắp tới") + (o.reminder.repeat ? " · " + repeatLabel(o.reminder.repeat) : "");
-              return <li key={o.key}><button type="button" className={"calendar-item" + (fired ? " done" : "")} onClick={() => setDetail(o)}>
-                <span className="calendar-item-head">
-                  <time dateTime={new Date(o.at).toISOString()}>{time(o.at)}</time>
-                  <strong title={o.reminder.text}>{o.reminder.text}</strong>
-                  <em className="calendar-badge" title={status}>{status}</em>
+              const chips = [occurrence.reminder.name, channel && channel.charAt(0).toUpperCase() + channel.slice(1), rest.length ? rest.join(" · ") : acc === NO_ACCOUNT ? "Từ Lịch" : ""].filter(Boolean);
+              const status = (fired ? "Đã nhắc" : "Sắp tới") + (occurrence.reminder.repeat ? " · " + repeatLabel(occurrence.reminder.repeat) : "");
+              return <li key={occurrence.key} className="block min-w-0"><button type="button" className={"relative box-border flex w-full min-w-0 cursor-pointer flex-col gap-1.5 overflow-hidden rounded-[10px] border border-(--line) bg-transparent py-2.5 pr-3 pl-4 text-left text-[length:inherit]! leading-[inherit]! before:absolute before:inset-y-0 before:left-0 before:w-1 before:content-[''] hover:border-(--blue-line) hover:bg-(--blue-soft) focus-visible:outline-3! focus-visible:outline-offset-2! focus-visible:outline-(--blue)! " + (fired ? "before:bg-(--muted) [&_time]:opacity-[.78] [&_strong]:opacity-[.78]" : "before:bg-(--blue)")} onClick={() => setDetail(occurrence)}>
+                <span className="flex min-w-0 items-center gap-2">
+                  <time className="flex-none text-[14px] font-bold tabular-nums" dateTime={new Date(occurrence.at).toISOString()}>{time(occurrence.at)}</time>
+                  <strong className="min-w-0 flex-auto overflow-hidden text-[14px] font-semibold text-ellipsis whitespace-nowrap" title={occurrence.reminder.text}>{occurrence.reminder.text}</strong>
+                  <em className={"max-w-[45%] flex-none overflow-hidden rounded-full px-2 py-px text-[12px] leading-[1.4] font-semibold not-italic text-ellipsis whitespace-nowrap " + (fired ? RAISED + " text-(--cal-sub)" : "bg-(--blue-soft) text-(--blue)")} title={status}>{status}</em>
                 </span>
-                <span className="calendar-item-meta">
-                  <small className="calendar-rel">{relativeLabel(o.at, now)}</small>
-                  {chips.map((c, i) => <small key={i} className="calendar-meta-chip" title={i === chips.length - 1 ? accountLabel(acc) : String(c)}>{c}</small>)}
+                <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <small className="m-0 self-center text-[12px] font-semibold text-(--cal-sub)">{relativeLabel(occurrence.at, now)}</small>
+                  {chips.map((character, index) => <small key={index} className={"m-0 box-border max-w-full overflow-hidden rounded-full border border-transparent px-2 py-px text-[12px] leading-normal text-ellipsis whitespace-nowrap text-(--cal-sub) " + RAISED} title={index === chips.length - 1 ? accountLabel(acc) : String(character)}>{character}</small>)}
                 </span>
               </button></li>;
             })}
           </ul>
         </>}
-        {kinds.post && <section className="calendar-note kind-post">
-          <h3><Icon name="content" size={16} />Bài đăng hẹn giờ</h3>
-          <p>Chưa có bài đăng nào được hẹn giờ. Bản nháp ở trang Nội dung chỉ giữ trong phiên và chưa có giờ đăng.</p>
-          <button type="button" className="chat-secondary-button" onClick={onGoContent}>Đi tới trang Nội dung</button>
+        {kinds.post && <section className={NOTE + KIND_DOT.post}>
+          <h3 className={GROUP_TITLE}><Icon name="content" size={16} />Bài đăng hẹn giờ</h3>
+          <p className={NOTE_P}>Chưa có bài đăng nào được hẹn giờ. Bản nháp ở trang Nội dung chỉ giữ trong phiên và chưa có giờ đăng.</p>
+          <button type="button" className={ui.btnSecondary + " h-[34px]! px-3.5! text-[13px]! " + OUTLINE} onClick={onGoContent}>Đi tới trang Nội dung</button>
         </section>}
-        {kinds.google && <section className="calendar-note kind-google">
-          <h3><Icon name="calendar" size={16} />Google Calendar</h3>
-          <p>Lumina chưa đọc lịch từ Google Calendar. Mở một nhắc hẹn và chọn Thêm vào Google Calendar để tạo sự kiện trên Google.</p>
+        {kinds.google && <section className={NOTE + KIND_DOT.google}>
+          <h3 className={GROUP_TITLE}><Icon name="calendar" size={16} />Google Calendar</h3>
+          <p className={NOTE_P}>Lumina chưa đọc lịch từ Google Calendar. Mở một nhắc hẹn và chọn Thêm vào Google Calendar để tạo sự kiện trên Google.</p>
         </section>}
-        <small className="calendar-source">Nhắc hẹn lưu trên máy này, chỉ có hiệu lực trong Lumina.</small>
+        <small className="m-0 pt-0.5 text-[12px] leading-normal text-(--cal-sub)">Nhắc hẹn lưu trên máy này, chỉ có hiệu lực trong Lumina.</small>
       </aside>
     </div>
     {creating && createPortal(<ReminderForm key={creating.at ?? creating.day.getTime()} initial={creating.at ? toLocalInput(creating.at) : defaultTime(creating.day)} close={() => setCreating(null)}
@@ -229,12 +251,15 @@ export function CalendarPage({ onGoContent }: { onGoContent: () => void }) {
   </main>;
 }
 
+const TL_ROW = "grid grid-cols-[64px_repeat(var(--tl-cols,7),minmax(0,1fr))]";
+// Nhãn giờ và nhãn "giờ hiện tại" (`.tl-hours span` thắng `.tl-now-label` nên dùng chung cỡ/màu chữ).
+const HOUR_LABEL = "absolute right-2.5 -translate-y-1/2 text-[12.5px] leading-none font-semibold text-(--cal-sub) tabular-nums";
 const HOUR_PX = 56, MIN_EVENT_PX = 40, TOTAL_PX = HOUR_PX * 24;
-const minutesOf = (ms: number) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
+const minutesOf = (ms: number) => { const date = new Date(ms); return date.getHours() * 60 + date.getMinutes(); };
 
 /** Xếp sự kiện trùng giờ thành các làn ngang trong từng cụm chồng lấn. */
 function layoutDay(list: readonly Occurrence[]) {
-  const items = list.map(o => ({ o, top: Math.min(minutesOf(o.at) / 60 * HOUR_PX, TOTAL_PX - MIN_EVENT_PX), lane: 0, lanes: 1 }));
+  const items = list.map(occurrence => ({ occurrence, top: Math.min(minutesOf(occurrence.at) / 60 * HOUR_PX, TOTAL_PX - MIN_EVENT_PX), lane: 0, lanes: 1 }));
   let cluster: typeof items = [], laneEnds: number[] = [], clusterEnd = -1;
   const close = () => { for (const it of cluster) it.lanes = laneEnds.length; cluster = []; laneEnds = []; };
   for (const it of items) {
@@ -252,57 +277,59 @@ function layoutDay(list: readonly Occurrence[]) {
 
 type TimelineProps = {
   days: Date[]; view: View; today: Date; selected: Date; events: Map<string, Occurrence[]>; now: number;
-  isFired: (o: Occurrence) => boolean; onSelect: (d: Date) => void; onOpen: (o: Occurrence, d: Date) => void; onCreate: (at: number) => void;
+  isFired: (occurrence: Occurrence) => boolean; onSelect: (date: Date) => void; onOpen: (occurrence: Occurrence, date: Date) => void; onCreate: (at: number) => void;
 };
 
 /** Trục giờ 00:00–23:59 dùng chung cho chế độ Ngày và Tuần. */
 function Timeline({ days, view, today, selected, events, now, isFired, onSelect, onOpen, onCreate }: TimelineProps) {
   const scroller = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
-  const hasToday = days.some(d => d.getTime() === today.getTime());
+  const hasToday = days.some(date => date.getTime() === today.getTime());
   const scrollKey = view + (days[0] ? dayKey(days[0]) : "");
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const hour = hasToday ? new Date().getHours() + new Date().getMinutes() / 60 - 1 : 7;
-    const head = el.querySelector<HTMLElement>(".tl-head")?.offsetHeight ?? 0;
+    const head = headRef.current?.offsetHeight ?? 0;
     el.scrollTop = Math.max(0, hour * HOUR_PX - head / 2);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollKey, hasToday]);
   const nowTop = minutesOf(now) / 60 * HOUR_PX;
-  return <div className={"calendar-grid timeline " + view} role="group" aria-label={view === "day" ? "Lịch theo giờ trong ngày" : "Lịch theo giờ trong tuần"}>
-    <div className="tl-scroll" ref={scroller} onScroll={e => setScrolled(e.currentTarget.scrollTop > 0)}>
-      <div className="tl-inner">
-        <div className={"tl-head tl-row" + (scrolled ? " scrolled" : "")}>
-          <div className="tl-corner" aria-hidden="true" />
-          {days.map(d => {
-            const isToday = d.getTime() === today.getTime(), isSel = d.getTime() === selected.getTime();
-            const weekend = d.getDay() === 0 || d.getDay() === 6;
-            return <button type="button" key={dayKey(d)} className={"tl-day" + (isToday ? " today" : "") + (isSel ? " selected" : "") + (weekend ? " weekend" : "")}
-              aria-pressed={isSel} aria-current={isToday ? "date" : undefined} aria-label={longDate(d) + (isToday ? ", hôm nay" : "")} onClick={() => onSelect(d)}>
-              <span>{FULL[(d.getDay() + 6) % 7]}</span><b>{d.getDate()}</b>
+  return <div className={"flex flex-col overflow-hidden " + GRID_BOX + (view === "day" ? " [--tl-cols:1]" : "")} role="group" aria-label={view === "day" ? "Lịch theo giờ trong ngày" : "Lịch theo giờ trong tuần"}>
+    <div className="min-h-0 flex-[1_1_0] overflow-auto [scrollbar-width:thin]" ref={scroller} onScroll={event => setScrolled(event.currentTarget.scrollTop > 0)}>
+      <div className={view === "week" ? "min-w-[720px]" : "min-w-[260px]"}>
+        <div ref={headRef} className={TL_ROW + " sticky top-0 z-3 border-b border-(--line) bg-(--surface) transition-shadow duration-150 motion-reduce:transition-none" + (scrolled ? " shadow-[0_3px_8px_-2px_rgba(16,24,40,.18)]" : "")}>
+          <div className="border-r border-(--line)" aria-hidden="true" />
+          {days.map(date => {
+            const isToday = date.getTime() === today.getTime(), isSel = date.getTime() === selected.getTime();
+            const weekend = date.getDay() === 0 || date.getDay() === 6;
+            return <button type="button" key={dayKey(date)} className={"flex min-w-0 cursor-pointer flex-col items-center gap-[3px] border-0 border-r border-(--line) px-1 pt-2 pb-2.5 text-(--ink)! last:border-r-0 focus-visible:outline-3! focus-visible:-outline-offset-4! focus-visible:outline-(--blue)! " + (isSel ? "bg-(--blue-soft)" : "bg-transparent hover:bg-[rgba(32,97,222,.05)]")}
+              aria-pressed={isSel} aria-current={isToday ? "date" : undefined} aria-label={longDate(date) + (isToday ? ", hôm nay" : "")} onClick={() => onSelect(date)}>
+              <span className={"max-w-full overflow-hidden text-[12px] text-ellipsis whitespace-nowrap " + (isToday ? "font-bold text-(--blue)" : "font-semibold text-(--cal-sub)")}>{FULL[(date.getDay() + 6) % 7]}</span>
+              <b className={"box-border grid h-9 min-w-9 place-items-center rounded-full px-1 text-[20px] tabular-nums " + (isToday ? "bg-(--blue) font-bold text-white dark:text-[#0b1b33]" : weekend ? "font-medium text-(--cal-sub)" : "font-semibold text-[var(--ink,#101828)]")}>{date.getDate()}</b>
             </button>;
           })}
         </div>
-        <div className="tl-body tl-row" style={{ height: TOTAL_PX }}>
-          <div className="tl-hours" aria-hidden="true">
-            {Array.from({ length: 24 }, (_, h) => <span key={h} style={{ top: h * HOUR_PX }}>{String(h).padStart(2, "0")}:00</span>)}
-            {hasToday && <span className="tl-now-label" style={{ top: nowTop }}>{time(now)}</span>}
+        <div className={TL_ROW} style={{ height: TOTAL_PX }}>
+          <div className="relative border-r border-(--line) [&>span:first-child]:translate-y-0 [&>span:first-child]:top-1.5!" aria-hidden="true">
+            {Array.from({ length: 24 }, (_ignored, height) => <span key={height} className={HOUR_LABEL} style={{ top: height * HOUR_PX }}>{String(height).padStart(2, "0")}:00</span>)}
+            {hasToday && <span className={HOUR_LABEL + " z-2 rounded-sm bg-(--cal-now) px-[5px] py-0.5 dark:text-[#2b0a0a]"} style={{ top: nowTop }}>{time(now)}</span>}
           </div>
-          {days.map(d => {
-            const isToday = d.getTime() === today.getTime();
-            return <div key={dayKey(d)} className={"tl-col" + (isToday ? " today" : "")}
-              onClick={e => {
-                if (e.target !== e.currentTarget) return;
-                const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
-                const hour = Math.min(23, Math.max(0, Math.floor(y / HOUR_PX)));
-                onCreate(new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour).getTime());
+          {days.map(date => {
+            const isToday = date.getTime() === today.getTime();
+            return <div key={dayKey(date)} className={"relative min-w-0 cursor-pointer border-r border-(--line) before:pointer-events-none before:absolute before:inset-0 before:content-[''] before:[-webkit-mask-image:repeating-linear-gradient(to_right,#000_0_4px,transparent_4px_8px)] before:[background:linear-gradient(to_bottom,transparent_27px,var(--cal-half)_27px,var(--cal-half)_28px,transparent_28px)_0_0/100%_56px_repeat-y] before:[mask-image:repeating-linear-gradient(to_right,#000_0_4px,transparent_4px_8px)] last:border-r-0 bg-[image:repeating-linear-gradient(to_bottom,transparent_0,transparent_55px,var(--cal-hour)_55px,var(--cal-hour)_56px),linear-gradient(to_bottom,var(--cal-off)_0,var(--cal-off)_448px,transparent_448px,transparent_1008px,var(--cal-off)_1008px,var(--cal-off)_100%)] " + (isToday ? "bg-(--cal-today)" : "hover:bg-[rgba(32,97,222,.04)]")}
+              onClick={event => {
+                if (event.target !== event.currentTarget) return;
+                const vertical = event.clientY - event.currentTarget.getBoundingClientRect().top;
+                const hour = Math.min(23, Math.max(0, Math.floor(vertical / HOUR_PX)));
+                onCreate(new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour).getTime());
               }}>
-              {layoutDay(events.get(dayKey(d)) ?? []).map(({ o, top, lane, lanes }) => <button type="button" key={o.key}
-                className={"calendar-chip tl-event kind-reminder" + (isFired(o) ? " done" : "")} title={time(o.at) + " " + o.reminder.text}
+              {layoutDay(events.get(dayKey(date)) ?? []).map(({ occurrence, top, lane, lanes }) => <button type="button" key={occurrence.key}
+                className={"absolute z-1 my-px box-border flex flex-col justify-center gap-px px-[7px] py-0.5 pr-2 text-[13px]! leading-tight! hover:z-2 focus-visible:z-3 [--dot:#2061de] [&_b]:flex-none [&_b]:text-[13px] [&_b]:font-bold [&_b]:tabular-nums [&_span]:block [&_span]:min-w-0 [&_span]:overflow-hidden [&_span]:text-ellipsis " + CHIP + (isFired(occurrence) ? " border border-(--line) border-l-(--cal-sub) bg-[rgba(100,116,139,.14)] font-normal! text-(--cal-sub)! [&_b]:text-(--cal-sub)" : " border-0 border-l-4 border-l-(--dot) bg-(--blue-soft) font-medium! text-(--ink)! [&_b]:text-(--blue)")} title={time(occurrence.at) + " " + occurrence.reminder.text}
                 style={{ top, height: MIN_EVENT_PX - 2, left: "calc(" + (lane / lanes * 100) + "% + 2px)", width: "calc(" + (100 / lanes) + "% - 4px)" }}
-                onClick={() => onOpen(o, d)}><b>{time(o.at)}</b><span>{o.reminder.text}</span></button>)}
-              {isToday && <div className="tl-now" style={{ top: nowTop }} aria-hidden="true" />}
+                onClick={() => onOpen(occurrence, date)}><b>{time(occurrence.at)}</b><span>{occurrence.reminder.text}</span></button>)}
+              {isToday && <div className="pointer-events-none absolute inset-x-0 z-2 h-0 border-t-2 border-(--cal-now) before:absolute before:-top-[7px] before:-left-1.5 before:size-3 before:rounded-full before:bg-(--cal-now) before:shadow-[0_0_0_2px_var(--surface,#fff)] before:content-['']" style={{ top: nowTop }} aria-hidden="true" />}
             </div>;
           })}
         </div>
@@ -311,23 +338,23 @@ function Timeline({ days, view, today, selected, events, now, isFired, onSelect,
   </div>;
 }
 
-function EventDetail({ occurrence: { at, reminder: r }, fired, close }: { occurrence: Occurrence; fired: boolean; close: () => void }) {
+function EventDetail({ occurrence: { at, reminder: record }, fired, close }: { occurrence: Occurrence; fired: boolean; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  return createPortal(<dialog ref={dialog} className="key-dialog calendar-detail" onCancel={close} onClose={close} aria-labelledby="calendar-detail-title">
+  return createPortal(<dialog ref={dialog} className={ui.dialog + " w-[min(440px,calc(100%_-_32px))]! focus:outline-none focus-visible:outline-none"} onCancel={close} onClose={close} aria-labelledby="calendar-detail-title">
     <h2 id="calendar-detail-title">Nhắc hẹn</h2>
-    <p className="calendar-detail-text">{r.text}</p>
-    <dl>
+    <p className="m-0 mb-3 text-[15px] [overflow-wrap:anywhere]">{record.text}</p>
+    <dl className="m-0 mb-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px] [&_dd]:m-0 [&_dt]:text-[var(--muted,#667085)]">
       <dt>Thời gian</dt><dd>{new Date(at).toLocaleString("vi-VN", { dateStyle: "full", timeStyle: "short" })}</dd>
       <dt>Trạng thái</dt><dd>{fired ? "Đã nhắc" : "Sắp tới"}</dd>
-      {r.repeat && <><dt>Lặp lại</dt><dd>{repeatLabel(r.repeat)} (xóa sẽ xóa cả chuỗi lặp)</dd></>}
-      <dt>Hội thoại</dt><dd>{r.name}</dd>
-      <dt>Tài khoản</dt><dd>{accountLabel(accountOf(r))}</dd>
+      {record.repeat && <><dt>Lặp lại</dt><dd>{repeatLabel(record.repeat)} (xóa sẽ xóa cả chuỗi lặp)</dd></>}
+      <dt>Hội thoại</dt><dd>{record.name}</dd>
+      <dt>Tài khoản</dt><dd>{accountLabel(accountOf(record))}</dd>
     </dl>
-    <div className="key-dialog-actions">
-      <button type="button" className="chat-secondary-button" onClick={() => { openCalendar({ text: r.text, at, repeat: r.repeat }, "", ""); }}>Thêm vào Google Calendar</button>
-      <button type="button" className="chat-secondary-button" onClick={() => { if (saveReminders(getReminders().filter(x => x.id !== r.id))) close(); }}><Icon name="trash" size={16} />Xóa trên máy</button>
-      <button type="button" className="button button-primary" onClick={() => dialog.current?.close()}>Đóng</button>
+    <div className={ui.dialogActions + " mt-1 flex-wrap items-center gap-2 [&_svg]:flex-none"}>
+      <button type="button" className={ui.btnSecondary + " " + DETAIL_BTN} onClick={() => { openCalendar({ text: record.text, at, repeat: record.repeat }, "", ""); }}>Thêm vào Google Calendar</button>
+      <button type="button" className={ui.btnSecondary + " " + DETAIL_BTN} onClick={() => { if (saveReminders(getReminders().filter(reminder => reminder.id !== record.id))) close(); }}><Icon name="trash" size={16} />Xóa trên máy</button>
+      <button type="button" className={ui.btnPrimary + " border-transparent! bg-(--blue)! text-white! hover:brightness-[.92]! " + DETAIL_BTN} onClick={() => dialog.current?.close()}>Đóng</button>
     </div>
   </dialog>, document.body);
 }

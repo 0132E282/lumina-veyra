@@ -1,6 +1,6 @@
 import type { SceneClip, VideoProject } from "@/project.ts";
 
-export type TrackKind = "text" | "video" | "sticker" | "audio" | "subtitle";
+export type TrackKind = "text" | "video" | "sticker" | "character" | "audio" | "subtitle";
 export type FilterId = string;
 export type TransitionId = string;
 
@@ -75,7 +75,22 @@ export interface StickerItem {
   transform: Transform;
 }
 
-export type TimelineItem = VideoItem | TextItem | SubtitleItem | AudioItem | StickerItem;
+export type CharacterAnimation = "idle" | "wave" | "dance";
+export const CHARACTER_ANIMATIONS: readonly CharacterAnimation[] = ["idle", "wave", "dance"];
+
+/** A 3D character drawn over the video (Three.js); `transform` places it in the frame like a sticker. */
+export interface CharacterItem {
+  id: string;
+  kind: "character";
+  startMs: number;
+  durationMs: number;
+  name: string;
+  animation: CharacterAnimation;
+  color: string;
+  transform: Transform;
+}
+
+export type TimelineItem = VideoItem | TextItem | SubtitleItem | AudioItem | StickerItem | CharacterItem;
 
 export interface Track {
   kind: TrackKind;
@@ -106,7 +121,7 @@ export interface MediaAsset {
   durationMs?: number;
 }
 
-export const TRACK_ORDER: readonly TrackKind[] = ["text", "video", "sticker", "audio", "subtitle"];
+export const TRACK_ORDER: readonly TrackKind[] = ["text", "video", "sticker", "character", "audio", "subtitle"];
 export const MIN_ITEM_MS = 100;
 
 export function defaultTransform(): Transform {
@@ -172,6 +187,10 @@ export function createAudioItem(assetId: string, startMs: number, sourceDuration
 
 export function createStickerItem(startMs: number, durationMs = 3000): StickerItem {
   return { id: newId(), kind: "sticker", startMs, durationMs, transform: defaultTransform() };
+}
+
+export function createCharacterItem(startMs: number, durationMs = 5000): CharacterItem {
+  return { id: newId(), kind: "character", startMs, durationMs, name: "Nhân vật 3D", animation: "wave", color: "#5b8cff", transform: { ...defaultTransform(), widthPct: 40, heightPct: 70 } };
 }
 
 export function emptyTimeline(): Timeline {
