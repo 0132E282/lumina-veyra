@@ -1,8 +1,7 @@
 import { useAgentContext } from "@/features/agent/agent-context";
+import { REPLY_REQUESTS, THREAD_QUICK_PROMPTS } from "@/prompts";
 
 type Line = { sender?: string; text: string; self: boolean };
-// Hai gợi ý này tạo ra tin để gửi: agent đưa nhiều phương án, người dùng chọn một để đưa vào ô soạn tin.
-const REPLY_PROMPTS = ["Gợi ý câu trả lời"];
 const RECENT = 15;
 const PER_MESSAGE = 300;
 
@@ -16,8 +15,8 @@ export function useThreadAgentContext({ channel, accountId, threadId, name, mess
     title: threadId && name ? `Hộp thư · ${name}` : "Hộp thư",
     scope: "inbox",
     priority: disabled ? -1 : 1,
-    actions: threadId && onUseReply ? [{ label: "Đưa vào ô soạn tin", optionsFor: REPLY_PROMPTS, run: (text) => { onUseReply(text); } }] : [],
-    quickPrompts: threadId ? ["Tóm tắt hội thoại", ...REPLY_PROMPTS] : [],
+    actions: threadId && onUseReply ? [{ label: "Đưa vào ô soạn tin", optionsFor: REPLY_REQUESTS, run: (text) => { onUseReply(text); } }] : [],
+    quickPrompts: threadId ? THREAD_QUICK_PROMPTS : [],
     summary: () => {
       if (!threadId) return "Chưa mở hội thoại nào trong hộp thư.";
       const recent = messages.filter((line) => line.text.trim()).slice(-RECENT).map((line) => `${line.self ? "Tôi" : line.sender || name || "Đối phương"}: ${line.text.trim().slice(0, PER_MESSAGE)}`);

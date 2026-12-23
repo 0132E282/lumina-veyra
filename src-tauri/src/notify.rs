@@ -118,6 +118,11 @@ fn platform(account_id: &str) -> (&'static str, &'static str) {
 
 /// Shows a notification for an incoming message unless the policy or the situation says no.
 pub fn message(app: &AppHandle, account_id: &str, event_id: &str, sender: &str, text: &str) {
+    message_with_avatar(app, account_id, event_id, sender, text, None);
+}
+
+/// Như `message`, kèm ảnh đại diện người gửi (data URL ảnh, đã kiểm tra) để thông báo trong app hiện đúng người.
+pub fn message_with_avatar(app: &AppHandle, account_id: &str, event_id: &str, sender: &str, text: &str, avatar: Option<&str>) {
     eprintln!("[notify] có tin từ {sender} cho {account_id}");
     let now = std::time::UNIX_EPOCH.elapsed().map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
     if POLICY.lock().ok().and_then(|p| p.as_ref().and_then(|settings| settings.quiet)).is_some_and(|quiet| quiet.is_quiet(now)) { eprintln!("[notify] bỏ qua {account_id}: đang trong giờ yên tĩnh"); return; }
@@ -135,7 +140,11 @@ pub fn message(app: &AppHandle, account_id: &str, event_id: &str, sender: &str, 
     let rendered = Rendered { title: format!("{label} · {}", rendered.title), body: rendered.body };
     if let Some(window) = app.get_webview_window("main").filter(|w| w.is_focused().unwrap_or(false)) {
         eprintln!("[notify] {account_id}: cửa sổ đang mở, báo trong app");
-        let _ = window.emit_to("main", "inbox-notification", serde_json::json!({"title": rendered.title, "body": rendered.body, "sound": sound, "icon": icon}));
+        // Đang xem app thì nội dung đã hiện trên màn hình: thông báo trong app kèm nội dung tin, trừ khi người dùng chọn "Ẩn tất cả".
+        let mut in_app = policy.clone();
+        if in_app.preview != Preview::Hidden { in_app.preview = Preview::Full; }
+        let shown = render(&in_app, account_id, sender, text).map(|r| Rendered { title: format!("{label} · {}", r.title), body: r.body }).unwrap_or(rendered);
+        let _ = window.emit_to("main", "inbox-notification", serde_json::json!({"title": shown.title, "body": shown.body, "sound": sound, "icon": icon, "avatar": avatar}));
         return;
     }
     let mut notification = app.notification().builder().title(rendered.title).body(rendered.body);
@@ -147,9 +156,11 @@ pub fn message(app: &AppHandle, account_id: &str, event_id: &str, sender: &str, 
 }
 
 #[tauri::command]
-pub fn notifications_message(app: AppHandle, account_id: String, event_id: Option<String>, sender: String, text: String) -> Result<(), String> {
+pub fn notifications_message(app: AppHandle, account_id: String, event_id: Option<String>, sender: String, text: String, avatar: Option<String>) -> Result<(), String> {
     let clip = |s: &str, n: usize| s.chars().filter(|c| !c.is_control()).take(n).collect::<String>();
-    message(&app, &clip(&account_id, 128), &clip(event_id.as_deref().unwrap_or_default(), 512), &clip(&sender, 80), &clip(&text, 200));
+    // Chỉ nhận ảnh dạng data URL png/jpeg/webp, tối đa ~150 KB: nội dung khác bị bỏ qua.
+    let avatar = avatar.filter(|a| a.len() <= 150_000 && (a.starts_with("data:image/png;base64,") || a.starts_with("data:image/jpeg;base64,") || a.starts_with("data:image/webp;base64,")));
+    message_with_avatar(&app, &clip(&account_id, 128), &clip(event_id.as_deref().unwrap_or_default(), 512), &clip(&sender, 80), &clip(&text, 200), avatar.as_deref());
     Ok(())
 }
 

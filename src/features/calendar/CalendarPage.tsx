@@ -198,7 +198,7 @@ export function CalendarPage({ onGoContent }: { onGoContent: () => void }) {
               onKeyDown={event => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); activate(date); } }}>
               <span className={"flex h-6 min-h-[26px] min-w-6 items-center gap-1.5 self-start rounded-xl text-[13px] font-semibold " + (isToday ? "bg-[#215ed5] text-(--blue)" : "")}>
                 <b className={"box-border inline-grid h-[26px] min-w-[26px] place-items-center rounded-full px-0.5 text-[14px] tabular-nums max-[900px]:h-[22px] max-[900px]:min-w-[22px] max-[900px]:text-[12px] " + (outside ? "font-medium opacity-[.55] " : "font-semibold ") + (isToday ? "bg-(--blue) text-white dark:text-[#0b1b33]" : outside ? "text-(--muted)" : "")}>{date.getDate()}</b>
-                {isToday && <em className="text-[11px] font-semibold not-italic text-(--blue) max-[900px]:hidden">Hôm nay</em>}</span>
+                {isToday && <em className="pr-2 text-[11px] font-semibold not-italic text-white max-[900px]:hidden">Hôm nay</em>}</span>
               {list.slice(0, max).map(occurrence => <button type="button" key={occurrence.key} className={"block w-full px-[7px] py-[3px] text-[12px]! leading-[1.35]! max-[900px]:px-1 max-[900px]:py-px max-[900px]:text-[11px]! " + CHIP + (isFired(occurrence) ? CHIP_DONE : CHIP_ON) + (outside ? " opacity-60" : "")} title={occurrence.reminder.text}
                 onClick={event => { event.stopPropagation(); setSelected(date); setDetail(occurrence); }}
                 onKeyDown={event => { if (event.key === "Enter") event.stopPropagation(); }}>{time(occurrence.at)} {occurrence.reminder.text}</button>)}

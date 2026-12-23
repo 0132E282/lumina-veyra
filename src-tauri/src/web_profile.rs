@@ -97,7 +97,16 @@ pub fn has_profile(app: &AppHandle, channel: &str, slot: &str) -> bool { profile
 /// The store of this slot only is erased, so the other accounts keep their login.
 pub fn remove_profile(app: &AppHandle, channel: &str, slot: &str, failure: &str) -> Result<(), String> {
     let dir = profile_dir(app, channel, slot)?;
-    if cfg!(target_os = "macos") && dir.exists() { erase_store(&dir, failure)?; }
+    if cfg!(target_os = "macos") && dir.exists() {
+        // Kho dữ liệu có thể còn bị giữ vài trăm mili giây sau khi trình duyệt thoát: thử lại tối đa 3 lần.
+        let mut result = erase_store(&dir, failure);
+        for _ in 0..2 {
+            if result.is_ok() { break; }
+            std::thread::sleep(Duration::from_millis(1200));
+            result = erase_store(&dir, failure);
+        }
+        result?;
+    }
     if dir.exists() { std::fs::remove_dir_all(&dir).map_err(|_| failure.to_owned())?; }
     // Profile folder of the Chrome time (before the Lumina browser).
     let legacy = app.path().app_local_data_dir().map_err(|_| "Không tìm được thư mục hồ sơ.")?.join("personal-chrome").join(channel).join(slot);

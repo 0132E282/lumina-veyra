@@ -388,7 +388,7 @@ fn notify_new_messages(app: &AppHandle, previous: &Option<Value>, next: &Value) 
         let changed = by_id.get(id).is_none_or(|o| o["preview"] != t["preview"] || o["unread"] != true);
         let owner = next["accountId"].as_str().unwrap_or_default();
         if changed && !crate::notify::personal_muted(owner, id) {
-            crate::notify::message(app, &format!("messenger:personal:{owner}"), id, t["name"].as_str().unwrap_or("Messenger"), t["preview"].as_str().unwrap_or(""));
+            crate::notify::message_with_avatar(app, &format!("messenger:personal:{owner}"), id, t["name"].as_str().unwrap_or("Messenger"), t["preview"].as_str().unwrap_or(""), t["avatar"].as_str().filter(|a| a.starts_with("data:image/jpeg;base64,")));
         }
     }
 }
@@ -420,7 +420,29 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
       if (Date.now() - last > 15000) { sessionStorage.setItem('__luminaToMessages', String(Date.now())); location.replace('https://www.facebook.com/messages/'); return; }
     } catch { /* storage unavailable */ }
   }
-  const NONCE = '__NONCE__'; let last = '', busy = false, rescan = false, listed = [];
+  // Cửa sổ chạy nền (ẩn) bị WebKit báo là "không hiển thị" nên Facebook ngừng cập nhật tin mới. Báo luôn là đang hiển thị và có tiêu điểm.
+  try {
+    Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true });
+    document.hasFocus = () => true;
+    for (const target of [document, window]) target.addEventListener('visibilitychange', event => event.stopImmediatePropagation(), true);
+  } catch { /* trang không cho đổi: bỏ qua */ }
+  const NONCE = '__NONCE__';
+  // Tin mới của Messenger đi qua WebSocket (gateway.facebook.com/ws/lightspeed, edge-chat.facebook.com/chat), không qua GraphQL.
+  // Mỗi khung dữ liệu đến là dấu hiệu có thay đổi: gọi quét ngay (giới hạn 1 lần mỗi 0,6 giây) thay vì chờ chu kỳ.
+  let poked = 0;
+  window.__luminaPoke = () => { const now = Date.now(); if (now - poked < 600) return; poked = now; setTimeout(() => window.__luminaScan?.(), 120); };
+  try {
+    const NativeSocket = window.WebSocket;
+    window.WebSocket = function (url, protocols) {
+      const socket = protocols === undefined ? new NativeSocket(url) : new NativeSocket(url, protocols);
+      try { if (/\/(ws\/lightspeed|ws\/realtime|chat)(\?|$)/.test(String(url))) socket.addEventListener('message', () => window.__luminaPoke?.()); } catch { /* bỏ qua */ }
+      return socket;
+    };
+    window.WebSocket.prototype = NativeSocket.prototype;
+    for (const k of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED']) window.WebSocket[k] = NativeSocket[k];
+  } catch { /* trang không cho đổi: bỏ qua */ }
+let last = '', busy = false, rescan = false, listed = [];
   const loadingAvatars = new Set(), retryAvatar = new Map();
   const SEL = 'a[href*="/messages/t/"],a[href*="/messages/e2ee/t/"],a[href*="/messages/requests/t/"],a[href*="/messages/requests/e2ee/t/"]';
   const clip = (t, n) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -785,7 +807,22 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
         if (rows.length >= 40) break;
       }
       listed = rows;
-      if (!rows.length) return;
+      if (!rows.length) {
+        // Trang đã đăng nhập nhưng đang ở chỗ khác (bảng tin, video…) do chuyển trang trong Facebook không nạp lại script: quay về hộp thư, mỗi lần cách nhau 15 giây.
+        if (/(^|\.)facebook\.com$/.test(location.hostname) && /(^|;\s*)c_user=/.test(document.cookie)
+            && !/^\/(messages|login|checkpoint|two_step_verification|recover|device-based|privacy|policies|help)/.test(location.pathname)) {
+          try {
+            const lastBack = Number(sessionStorage.getItem('__luminaToMessages') || 0);
+            if (Date.now() - lastBack > 15000) { sessionStorage.setItem('__luminaToMessages', String(Date.now())); location.replace('https://www.facebook.com/messages/'); return; }
+          } catch { /* storage unavailable */ }
+        }
+        // Không đọc được hàng hội thoại nào (chưa đăng nhập, bị Facebook chặn hoặc giao diện đổi): báo về để app ghi log, tối đa mỗi 60 giây.
+        if (Date.now() - (window.__luminaEmptyAt || 0) > 60000) {
+          window.__luminaEmptyAt = Date.now();
+          void window.__luminaBridge('empty', NONCE, JSON.stringify({ path: location.pathname.slice(0, 40), title: document.title.slice(0, 40), hidden: document.hidden }));
+        }
+        return;
+      }
       const selfUrl = imgUrl(document.querySelector('[role="banner"] svg[role="img"]'));
       const pending = new Map();
       // Fetch list portraits independently of chat navigation and unread status.
@@ -843,6 +880,7 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
       const json = JSON.stringify({ self: { id: selfId(), name: clip(selfName(), 80), avatar: selfAvatar }, threads: rows, chat: opened });
       if (json === last) return;
       last = json;
+      window.__luminaChangedAt = Date.now();
       for (const [k, v] of pending) sentAvatar.set(k, v);
       void window.__luminaBridge('threads', NONCE, json);
     } finally { busy = false; if (rescan) { rescan = false; soon(); } }
@@ -851,7 +889,17 @@ const PERSONAL_SCRIPT: &str = r#"(() => {
   let timer = 0, lastRun = 0;
   const soon = () => { if (timer) return; timer = setTimeout(() => { timer = 0; lastRun = Date.now(); void scan(); }, Math.max(50, 250 - (Date.now() - lastRun))); };
   new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributeFilter: ['aria-hidden', 'aria-label', 'hidden', 'src', 'href'] });
-  setInterval(scan, 8000);
+  setInterval(scan, 4000);
+  // Chốt an toàn: nếu bản đọc được không đổi trong 10 phút (trang có thể đã ngừng nhận tin mới), nạp lại trang hộp thư; tối đa mỗi 10 phút một lần.
+  const startedAt = Date.now();
+  setInterval(() => {
+    try {
+      if (!/(^|\.)facebook\.com$/.test(location.hostname) || !/^\/messages/.test(location.pathname) || !/(^|;\s*)c_user=/.test(document.cookie)) return;
+      const quiet = Date.now() - (window.__luminaChangedAt || startedAt);
+      const lastReload = Number(sessionStorage.getItem('__luminaReloaded') || 0);
+      if (quiet > 600000 && Date.now() - lastReload > 600000) { sessionStorage.setItem('__luminaReloaded', String(Date.now())); location.reload(); }
+    } catch { /* storage unavailable */ }
+  }, 60000);
   soon();
 })();"#;
 
@@ -1068,6 +1116,14 @@ fn handle_page_report(app: &AppHandle, slot: &str, kind: &str, raw: &str) {
             let _ = tauri::Emitter::emit(app, "messenger-reaction", json!({ "request": request, "ok": ok }));
         }
         "threads" => apply_snapshot(app, slot, raw),
+        "empty" => {
+            eprintln!("[messenger] {slot}: không đọc được danh sách hội thoại từ trang Messenger ({raw}) nên không có gì để cập nhật");
+            // Trang đang ở màn đăng nhập hoặc xác minh: phiên Facebook đã hết hạn hoặc bị yêu cầu xác minh lại, báo cho người dùng thay vì im lặng.
+            let path = serde_json::from_str::<Value>(raw).ok().and_then(|v| v["path"].as_str().map(str::to_owned)).unwrap_or_default();
+            if ["/login", "/checkpoint", "/two_step_verification", "/recover", "/device-based"].iter().any(|p| path.starts_with(p)) {
+                report_personal_error(app, slot, "Phiên Facebook của tài khoản này đã hết hạn hoặc cần xác minh. Hãy đăng nhập lại Messenger cá nhân.");
+            }
+        }
         _ => {}
     }
 }
@@ -1531,10 +1587,11 @@ pub async fn send_personal(slot: &str, thread_id: &str, text: &str, typing: bool
   if (!navigator.onLine || window.__luminaPane?.(id) !== pane || !pane.contains(box) || box.innerText.trim() !== text) return;
   const key = (type) => box.dispatchEvent(new KeyboardEvent(type, {{ key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }}));
   key('keydown'); key('keypress'); key('keyup');
-  setTimeout(() => window.__luminaScan?.(), 150);
+  // Quét lại nhiều lần sau khi gửi để tin vừa gửi sớm xuất hiện trong bản đọc và được xác nhận.
+  for (const ms of [150, 700, 1500, 3000, 5000, 8000, 12000]) setTimeout(() => window.__luminaScan?.(), ms);
 }})();"#);
     page_eval(slot, &script, "Không gửi được tin nhắn.")?;
-    wait_for_chat(slot, thread_id, body, prior + 1, 10).await
+    wait_for_chat(slot, thread_id, body, prior + 1, 20).await
         .map(|_| ()).ok_or_else(|| "Messenger chưa xác nhận. Kiểm tra hội thoại trước khi gửi lại.".to_owned())
 }
 
@@ -1807,6 +1864,12 @@ pub fn messenger_personal_accounts() -> Vec<Value> {
 /// Closes the account's browser, deletes its profile folder (the login) and forgets the slot. Local chat history, labels and notes stay on disk.
 async fn remove_personal_slot(app: &AppHandle, slot: &str, force: bool) -> Result<(), String> {
     let account = personal_snapshot(slot)["accountId"].clone();
+    // Quên bản đọc hiện tại trước khi đóng trình duyệt: nếu không, khi trình duyệt thoát app tưởng tài khoản vẫn đăng nhập và mở lại nó chạy nền,
+    // làm việc xóa phiên ngay sau đó thất bại ("Không xóa được phiên Trình duyệt Lumina").
+    if let Some(state) = SLOTS.get(slot) {
+        state.login_pending.store(false, Ordering::SeqCst);
+        if let Ok(mut snapshot) = state.snapshot.lock() { *snapshot = None; }
+    }
     let (cleaner, target) = (app.clone(), slot.to_owned());
     let cleaned = tauri::async_runtime::spawn_blocking(move || {
         web_profile::stop(CHANNEL, &target);

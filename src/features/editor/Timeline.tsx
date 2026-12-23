@@ -7,7 +7,7 @@ import { SNAP_MS, findItem, type EditorAction } from "@/features/editor/timeline
 
 // Lớp Tailwind dùng lặp lại. Nút trong timeline nằm trong khung workspace (container query @max-[860px] = cột trái hẹp).
 const tlTool = "inline-flex h-9 items-center gap-[7px] rounded-lg border border-(--line) text-sm! text-(--ink) disabled:cursor-not-allowed disabled:opacity-75";
-const toolBtn = "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[9px] border border-(--line) bg-white px-[11px] text-[13px]! text-[#2a3140] disabled:cursor-not-allowed disabled:bg-white disabled:text-[#8a91a0]";
+const toolBtn = "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[9px] border border-(--line) bg-(--surface) px-[11px] text-[13px]! text-(--ink) hover:enabled:bg-(--raised) disabled:cursor-not-allowed disabled:bg-(--surface) disabled:text-(--muted) disabled:opacity-60";
 const narrowIcon = " @max-[860px]:w-9 @max-[860px]:justify-center @max-[860px]:p-0";
 const gutter = "sticky left-0 z-5 box-border flex-none bg-white pl-3.5";
 const handle = "absolute inset-y-0 cursor-ew-resize";

@@ -10,6 +10,11 @@ const emit = (event) => {
   process.stdout.write(JSON.stringify(event) + '\n');
 };
 const adapter = new ZaloAdapter();
+// Mã lỗi gửi không chứa dữ liệu nhạy cảm, chỉ để giao diện nói rõ lý do khi biết.
+const sendErrorCode = (error) => {
+  const text = error instanceof Error ? error.message : '';
+  return text === 'Zalo session unavailable' ? 'SESSION' : text === 'Voice unavailable' ? 'VOICE' : text === 'Quoted message unavailable' ? 'QUOTE' : text === 'Remote result unknown' ? 'UNKNOWN' : 'FAILED';
+};
 adapter.onReaction = event => emit({ type: 'reaction', ...event });
 adapter.onDelivery = event => emit({ type: 'delivery', ...event });
 let cancelConnection = () => {};
@@ -36,11 +41,11 @@ input.on('line', (line) => {
   } else if (request.action === 'send') {
     void adapter.send(request.threadId, request.group, request.text, typeof request.quoteId === 'string' ? request.quoteId : undefined, request.quote ?? undefined)
       .then((messageId) => emit({ type: 'sent', requestId: request.requestId, messageId }))
-      .catch(() => emit({ type: 'send_error', requestId: request.requestId, message: 'Chưa xác định kết quả gửi. Kiểm tra Zalo trước khi thử lại.' }));
+      .catch((error) => emit({ type: 'send_error', requestId: request.requestId, code: sendErrorCode(error), message: 'Chưa xác định kết quả gửi. Kiểm tra Zalo trước khi thử lại.' }));
   } else if (request.action === 'send_file') {
     void adapter.sendFile(request.threadId, request.group, request.filename, Buffer.from(request.data, 'base64'), request.width, request.height)
       .then((messageId) => emit({ type: 'sent', requestId: request.requestId, messageId }))
-      .catch(() => emit({ type: 'send_error', requestId: request.requestId, message: 'Chưa xác định kết quả gửi. Kiểm tra Zalo trước khi thử lại.' }));
+      .catch((error) => emit({ type: 'send_error', requestId: request.requestId, code: sendErrorCode(error), message: 'Chưa xác định kết quả gửi. Kiểm tra Zalo trước khi thử lại.' }));
   } else if (request.action === 'group_history') {
     const epoch = sessionEpoch;
     void bounded(adapter.groupHistory(request.threadId), 20000)

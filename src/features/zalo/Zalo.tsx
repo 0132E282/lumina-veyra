@@ -162,7 +162,7 @@ function init() {
         update({ attachments: { ...model.attachments, [key]: { kind: message.preview.startsWith('data:audio/') ? 'file' : 'image', filename: message.message.text, available: false, size: null, preview: message.preview, previewStatus: 'ready' } } });
       }
       message.resolve(true); const canPlace = !!event.messageId || !!message.message.kind; update({ ...(canPlace ? mergeIncoming([{ ...message.message, id: event.messageId || message.message.id }]) : {}), notice: canPlace ? null : 'Đã gửi; tin nhắn có thể xuất hiện khi đồng bộ.', error: null, sending: false }); } }
-    else if (event.type === 'send_error') { if (event.requestId) { pending.get(event.requestId)?.resolve(false); pending.delete(event.requestId); } update({ error: 'Chưa xác định kết quả gửi. Kiểm tra Zalo trước khi thử lại.', sending: false }); }
+    else if (event.type === 'send_error') { if (event.requestId) { pending.get(event.requestId)?.resolve(false); pending.delete(event.requestId); } update({ error: ({ SESSION: 'Tài khoản chưa kết nối nên chưa gửi được. Kết nối lại rồi thử lại.', VOICE: 'Zalo không nhận đoạn ghi âm này. Hãy ghi lại một đoạn ngắn hơn.', QUOTE: 'Không trích dẫn được tin này. Bỏ phần trả lời rồi gửi lại.' } as Record<string, string>)[event.code ?? ''] ?? 'Chưa xác định kết quả gửi. Kiểm tra Zalo trước khi thử lại.', sending: false }); }
     else if (event.type === 'error') update({ status: 'Kết nối thất bại', qr: null, accountName: model.cacheStatus === 'ready' ? model.accountName : null, accountStatusText: model.cacheStatus === 'ready' ? model.accountStatusText : null, accountAvatar: null, threadProfiles: {}, attachments: {}, deadline: event.code === 'timeout' ? model.deadline : null, error: typeof event.message === 'string' ? event.message : 'Lỗi kết nối' });
     else if (event.type === 'disconnected' || event.type === 'stopped') {
       const unconfirmed = pending.size > 0;
@@ -446,10 +446,16 @@ export async function downloadZaloAttachment(thread: Pick<Message, 'threadId' | 
   const link = document.createElement('a'); link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+// Tin thoại của Zalo thường là AAC thô (khung ADTS, bắt đầu 0xFFF) dù tên là .m4a; nhận ra bằng vài byte đầu để trình phát chọn đúng bộ giải mã.
+function audioType(bytes: Uint8Array): string {
+  if (bytes.length > 2 && bytes[0] === 0xff && (bytes[1]! & 0xf0) === 0xf0) return 'audio/aac';
+  if (bytes.length > 4 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) return 'audio/mpeg';
+  return 'audio/mp4';
+}
 // Videos play inline from a temporary object URL; the caller revokes it.
 export async function loadZaloVideo(thread: Pick<Message, 'threadId' | 'group'>, messageId: string): Promise<string> {
   const { filename, bytes } = await fetchAttachment(thread, messageId);
-  return URL.createObjectURL(new Blob([bytes], { type: /\.webm$/i.test(filename) ? 'video/webm' : /\.mov$/i.test(filename) ? 'video/quicktime' : 'video/mp4' }));
+  return URL.createObjectURL(new Blob([bytes], { type: /\.webm$/i.test(filename) ? 'video/webm' : /\.mov$/i.test(filename) ? 'video/quicktime' : /\.(m4a|aac)$/i.test(filename) ? audioType(bytes) : 'video/mp4' }));
 }
 
 // Module-level so mini chat windows can send without the inbox being mounted.

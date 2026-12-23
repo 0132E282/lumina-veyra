@@ -1,4 +1,4 @@
-import { PASTE_MARK, SPLIT_RULE, characterPrompt, scriptPrompt, settingPrompt } from "@/features/chat/prompts";
+import { PASTE_MARK, SPLIT_RULE, characterPrompt, scriptPrompt, settingPrompt } from "@/prompts/video";
 import { VIDEO_STYLES, parseStyle, styleByLabel } from "@/features/chat/video-styles";
 import { RETRY_STEP, useAgentContext } from "@/features/agent/agent-context";
 import { VIDEO_TYPE_LABELS, formatScenes, parseScenes } from "@/features/chat/flow";

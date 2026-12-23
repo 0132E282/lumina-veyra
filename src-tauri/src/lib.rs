@@ -323,7 +323,7 @@ video_export::reveal_export,
             everai_tts_create,
             everai_tts_get_request,
         ])
-        .setup(|app| { { use tauri_plugin_notification::NotificationExt; let _ = app.notification().request_permission(); } messenger::restore_personal(app.handle()); discord_personal::restore(app.handle()); Ok(()) })
+        .setup(|app| { #[cfg(all(target_os = "macos", debug_assertions))] { if let Ok(id) = std::env::var("__CFBundleIdentifier") { if !id.is_empty() { let _ = notify_rust::set_application(&id); } } } { use tauri_plugin_notification::NotificationExt; let _ = app.notification().request_permission(); } messenger::restore_personal(app.handle()); discord_personal::restore(app.handle()); Ok(()) })
         .build(tauri::generate_context!())
         .expect("failed to build Lumina Veyra desktop app")
         .run(|_, event| { if matches!(event, tauri::RunEvent::Exit) { web_profile::stop_all(); } });

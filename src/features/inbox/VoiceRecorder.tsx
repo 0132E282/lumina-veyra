@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from '@/components/Icon';
 import { MediaContext } from '@/features/inbox/ReactionPicker';
 
@@ -20,6 +21,12 @@ export function VoiceRecorder({ disabled }: { disabled: boolean }) {
 
 function RecordingControls({ disabled, send }: { disabled: boolean; send: (files: File[]) => void }) {
   const session = useRef<AbortController | null>(null);
+  // Bấm gửi ngay khi đang ghi: dừng ghi rồi gửi luôn đoạn vừa ghi, không qua bước nghe lại.
+  const sendOnStop = useRef(false);
+  // Thanh ghi âm vẽ vào khung ô soạn tin (data-composer-box) để phủ đúng hàng nhập tin, dù nút ghi âm nằm trong cụm công cụ hẹp.
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [host, setHost] = useState<Element | null>(null);
+  useEffect(() => { setHost(anchor.current?.closest('[data-composer-box]') ?? null); }, []);
   const [recorder, setRecorder] = useState<MediaRecorder>();
   const [clip, setClip] = useState<{ file: File; url: string }>();
   const [status, setStatus] = useState('');
@@ -38,6 +45,7 @@ function RecordingControls({ disabled, send }: { disabled: boolean; send: (files
     setStatus('');
     setClip(undefined);
     setSeconds(0);
+    sendOnStop.current = false;
   }
   async function record() {
     const job = new AbortController();
@@ -60,8 +68,10 @@ function RecordingControls({ disabled, send }: { disabled: boolean; send: (files
       mic.onstop = () => {
         if (job.signal.aborted) return;
         const file = new File(chunks, 'voice.m4a', { type: 'audio/mp4' });
+        const immediate = sendOnStop.current;
         reset();
         if (!file.size || file.size > 1024 * 1024) return setStatus('Hãy ghi lại đoạn ngắn hơn.');
+        if (immediate) return send([file]);
         setClip({ file, url: URL.createObjectURL(file) });
       };
       mic.start();
@@ -86,6 +96,8 @@ function RecordingControls({ disabled, send }: { disabled: boolean; send: (files
 
   if (!status && !recorder && !clip)
     return (
+      <>
+      <span ref={anchor} className="hidden" aria-hidden="true" />
       <button
         type="button"
         className={toolButton + ' text-[22px]! text-[#1d2939]!'}
@@ -96,44 +108,43 @@ function RecordingControls({ disabled, send }: { disabled: boolean; send: (files
       >
         <Icon name="mic" size={20} />
       </button>
+      </>
     );
   const clock = (value: number) => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
-  const ghost = 'inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-(--line) bg-(--surface)! px-3 text-sm font-medium text-(--ink)! hover:bg-(--raised)!';
-  return (
-    <div role="group" aria-label="Ghi tin nhắn thoại" className="absolute bottom-full left-2 z-[8] mb-3.5 w-[min(380px,calc(100%-16px))] rounded-2xl border border-(--line) bg-(--surface) p-3 text-(--ink) shadow-[0_12px_36px_#10182826] [font-variant-numeric:tabular-nums]">
+  const shell = 'absolute inset-x-0 bottom-0 z-[8] flex h-[60px] items-center gap-2.5 bg-(--surface) px-3 text-(--ink) [font-variant-numeric:tabular-nums]';
+  const sendButton = 'grid size-11 flex-none cursor-pointer place-items-center rounded-full border-2 border-(--blue) bg-(--raised)! p-0! text-(--blue)! hover:bg-(--blue-soft)! disabled:cursor-not-allowed disabled:opacity-60';
+  const cancelButton = 'grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 bg-(--blue)! p-0! text-lg! leading-none text-white! hover:opacity-90';
+  const bar = (
+    <div role="group" aria-label="Ghi tin nhắn thoại" className={shell}>
       {status && (
-        <div className="flex items-center gap-2.5">
+        <>
           <span role="status" className="min-w-0 flex-1 text-sm text-[#b42318]">{status}</span>
-          <button type="button" className={ghost} onClick={reset}>Đóng</button>
-        </div>
+          <button type="button" className={cancelButton} aria-label="Đóng" onClick={reset}>×</button>
+        </>
       )}
       {recorder && (
         <>
-          <div className="flex items-center gap-2.5">
-            <span className="size-2.5 flex-none rounded-full bg-[#d92d20] motion-safe:animate-[mic-pulse_1.2s_ease-in-out_infinite]" aria-hidden="true" />
-            <strong className="text-[15px] font-semibold" role="timer" aria-label="Thời gian ghi âm">{clock(seconds)}</strong>
-            <span className="text-xs text-(--muted)">/ 0:50</span>
-            <span className="ml-auto flex h-7 items-center gap-[3px]" aria-hidden="true">
-              {Array.from({ length: 22 }, (_, index) => <i key={index} className="block h-full w-[3px] origin-center rounded-full bg-(--blue) motion-safe:animate-[voice-bar_1s_ease-in-out_infinite] motion-reduce:scale-y-50" style={{ animationDelay: `${(index * 83) % 700}ms` }} />)}
+          <div className="flex h-11 min-w-0 flex-1 items-center gap-3 rounded-full bg-(--blue) pr-2.5 pl-1.5 text-white">
+            <button type="button" className="grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 bg-white! p-0!" aria-label="Dừng và nghe lại" title="Dừng và nghe lại" onClick={() => { if (recorder.state === 'recording') recorder.stop(); }}>
+              <span className="size-3 rounded-[2px] bg-(--blue)" aria-hidden="true" />
+            </button>
+            <span className="flex h-6 min-w-0 flex-1 items-center gap-[3px] overflow-hidden" aria-hidden="true">
+              {Array.from({ length: 96 }, (_, index) => <i key={index} className="block w-[3px] flex-none origin-center rounded-full bg-white/80 will-change-transform motion-safe:animate-[voice-bar_1s_ease-in-out_infinite] motion-reduce:scale-y-50" style={{ animationDelay: `${(index * 83) % 700}ms`, height: `${30 + ((index * 37) % 70)}%` }} />)}
             </span>
+            <span role="timer" aria-label="Thời gian ghi âm" className="flex-none rounded-full bg-white px-2.5 py-0.5 text-sm font-semibold text-(--blue)">{clock(seconds)}</span>
           </div>
-          <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-(--raised)" aria-hidden="true"><div className="h-full rounded-full bg-[#d92d20] transition-[width] duration-1000 ease-linear" style={{ width: `${Math.min(100, (seconds / 50) * 100)}%` }} /></div>
-          <div className="mt-3 flex justify-end gap-2">
-            <button type="button" className={ghost} aria-label="Hủy ghi âm" onClick={reset}>Hủy</button>
-            <button type="button" className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-(--blue) bg-(--blue)! px-3.5 text-sm font-semibold text-white!" aria-label="Dừng và nghe lại" onClick={() => { if (recorder.state === 'recording') recorder.stop(); }}><span aria-hidden="true" className="size-2.5 rounded-[2px] bg-white" />Dừng</button>
-          </div>
+          <button type="button" className={sendButton} aria-label="Gửi ngay" title="Gửi ngay" onClick={() => { sendOnStop.current = true; if (recorder.state === 'recording') recorder.stop(); }}><Icon name="plane" size={20} /></button>
+          <button type="button" className={cancelButton} aria-label="Hủy ghi âm" title="Hủy" onClick={reset}>×</button>
         </>
       )}
       {clip && (
         <>
-          <p className="m-0 mb-2 text-[13px] font-medium text-(--muted)">Nghe lại trước khi gửi</p>
-          <audio controls src={clip.url} aria-label="Nghe lại" className="block h-10 w-full" />
-          <div className="mt-3 flex justify-end gap-2">
-            <button type="button" className={ghost} aria-label="Hủy ghi âm" onClick={reset}>Hủy</button>
-            <button type="button" className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-(--blue) bg-(--blue)! px-3.5 text-sm font-semibold text-white! disabled:cursor-not-allowed disabled:opacity-60" disabled={disabled} onClick={() => { send([clip.file]); reset(); }}><Icon name="plane" size={16} />Gửi</button>
-          </div>
+          <audio controls src={clip.url} aria-label="Nghe lại" className="h-11 min-w-0 flex-1" />
+          <button type="button" className={sendButton} aria-label="Gửi" title="Gửi" disabled={disabled} onClick={() => { send([clip.file]); reset(); }}><Icon name="plane" size={20} /></button>
+          <button type="button" className={cancelButton} aria-label="Hủy ghi âm" title="Hủy" onClick={reset}>×</button>
         </>
       )}
     </div>
   );
+  return <><span ref={anchor} className="hidden" aria-hidden="true" />{host ? createPortal(bar, host) : bar}</>;
 }

@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import "@/tailwind.css";
 import App from "@/App";
 import "@/features/settings/Appearance";
+import "@/shared/picker-guard";
 
 class AppBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
   state = { failed: false };
@@ -20,7 +21,7 @@ class AppBoundary extends React.Component<React.PropsWithChildren, { failed: boo
     return (
       <main className="flex min-h-[60vh] flex-col items-center justify-center gap-4 p-6 text-center text-base leading-normal text-[#475467] dark:bg-(--base) dark:text-(--ink)" role="alert">
         <h1 className="m-0 text-2xl leading-[1.3] font-bold text-[#101828] dark:text-(--ink)">Không hiển thị được ứng dụng</h1>
-        <button className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-(--blue) bg-(--blue) px-5 text-base leading-tight font-[650] text-white hover:bg-(--blue-dark) dark:bg-[#215ed5] dark:hover:bg-[#215ed5]" type="button" onClick={() => window.location.reload()}>
+        <button className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-(--blue) bg-(--blue) px-5 text-base leading-tight font-[650] text-white hover:bg-(--blue-dark) dark:bg-(--blue-dark) dark:hover:bg-(--blue-dark)" type="button" onClick={() => window.location.reload()}>
           Tải lại cửa sổ
         </button>
       </main>

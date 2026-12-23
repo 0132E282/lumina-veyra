@@ -34,9 +34,9 @@ export function NotificationSettings() {
     <p className="m-0 text-sm text-[#687386] dark:text-(--ink)">Tin mới hiện trong ứng dụng hoặc trên màn hình máy tính khi ứng dụng chạy nền.</p>
     <div role="tablist" aria-label="Phần cài đặt thông báo" className="mt-4 -mb-px grid auto-cols-fr grid-flow-col overflow-x-auto border-b border-[#dfe5ee] dark:border-(--line)">
       {[{ id: 'general', name: 'Chung', logo: '' }, ...PLATFORMS.map((platform) => ({ id: platform.scope, name: platform.name, logo: platform.logo }))].map((entry) => <button key={entry.id} type="button" role="tab" id={`notify-tab-${entry.id}`} aria-selected={tab === entry.id} aria-controls="notify-panel" onClick={() => setTab(entry.id)}
-        className={'-mb-px inline-flex min-w-[88px] cursor-pointer items-center justify-center gap-2 border-0 border-b-2 bg-transparent px-3 py-2 text-[13px] whitespace-nowrap ' + (tab === entry.id ? 'border-b-(--blue) font-semibold text-(--blue)' : 'border-b-transparent text-[#475467] hover:text-(--ink) dark:text-(--muted)')}>
-        {entry.logo && <img className="size-4 object-contain" src={entry.logo} alt="" />}{entry.name}
-        {entry.logo && muted.includes(entry.id) && <i className="size-1.5 rounded-full bg-[#98a2b3]" role="img" aria-label="Đã tắt" />}
+        className={'-mb-px inline-flex min-w-[104px] cursor-pointer items-center justify-center gap-2.5 border-0 border-b-2 bg-transparent px-4 py-3 text-[15px] whitespace-nowrap ' + (tab === entry.id ? 'border-b-(--blue) font-semibold text-(--blue)' : 'border-b-transparent text-[#475467] hover:text-(--ink) dark:text-(--muted)')}>
+        {entry.logo && <img className="size-5 object-contain" src={entry.logo} alt="" />}{entry.name}
+        {entry.logo && muted.includes(entry.id) && <i className="size-2 rounded-full bg-[#98a2b3]" role="img" aria-label="Đã tắt" />}
       </button>)}
     </div>
     <div id="notify-panel" role="tabpanel" aria-labelledby={`notify-tab-${tab}`}>
@@ -44,22 +44,13 @@ export function NotificationSettings() {
     <h2 className="mx-0 mt-5 mb-2.5 text-base">Mặc định cho tin nhắn</h2>
     <div className="rounded-[14px] border border-[#dfe5ee] dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) dark:[&_select]:bg-black! dark:[&_select]:text-white! [&_select]:max-w-full">
       <label className={option}>
-        <span><strong>Không làm phiền</strong><small>Tạm tắt thông báo tin nhắn trên tất cả các kênh.</small></span>
-        <input className={toggle} type="checkbox" role="switch" checked={settings.doNotDisturb} onChange={event => change({ doNotDisturb: event.target.checked })} />
+        <span><strong>Thông báo tin nhắn</strong><small>{settings.doNotDisturb ? 'Đang tắt (không làm phiền): không có thông báo nào cho tin nhắn mới trên mọi kênh.' : 'Đang bật: tin mới hiện thông báo. Tắt để không làm phiền trên tất cả các kênh.'}</small></span>
+        <input className={toggle} type="checkbox" role="switch" aria-label="Thông báo tin nhắn" checked={!settings.doNotDisturb} onChange={event => change({ doNotDisturb: !event.target.checked })} />
       </label>
       <label className={option}>
         <span><strong>Chuông thông báo</strong><small>Phát âm báo khi có thông báo mới.</small></span>
         <input className={toggle} type="checkbox" role="switch" checked={settings.sound} disabled={settings.doNotDisturb} onChange={event => change({ sound: event.target.checked })} />
       </label>
-      <div className={option}>
-        <span><strong>Giờ yên lặng</strong><small>Không hiện thông báo trên màn hình trong khoảng giờ này (tin vẫn vào hộp thư).</small></span>
-        <span className="flex items-center gap-2 text-sm">
-          {settings.quiet && <><input aria-label="Từ giờ" className="h-8 rounded-md border border-[#dfe5ee] bg-white px-2 dark:border-(--line) dark:bg-(--raised)" type="time" value={settings.quietFrom} disabled={settings.doNotDisturb} onChange={event => event.target.value && change({ quietFrom: event.target.value })} />
-            <span aria-hidden="true">→</span>
-            <input aria-label="Đến giờ" className="h-8 rounded-md border border-[#dfe5ee] bg-white px-2 dark:border-(--line) dark:bg-(--raised)" type="time" value={settings.quietTo} disabled={settings.doNotDisturb} onChange={event => event.target.value && change({ quietTo: event.target.value })} /></>}
-          <input className={toggle} type="checkbox" role="switch" aria-label="Bật giờ yên lặng" checked={settings.quiet} disabled={settings.doNotDisturb} onChange={event => change({ quiet: event.target.checked })} />
-        </span>
-      </div>
       <label className={option}>
         <span><strong>Bong bóng chat nhỏ</strong><small>Hiện bong bóng ở góc màn hình khi có tin mới ở hội thoại bạn không đang xem.</small></span>
         <input className={toggle} type="checkbox" role="switch" checked={settings.bubbles} onChange={event => change({ bubbles: event.target.checked })} />
@@ -75,7 +66,7 @@ export function NotificationSettings() {
     </div>
     </>}
     {tab !== 'general' && <>
-    <p className="mt-6 mb-3.5 text-sm text-[#687386] dark:text-(--muted)">Tắt hẳn thông báo của một nền tảng; "Không làm phiền" ở trên vẫn tắt tất cả. Chỉ áp dụng trong Lumina, không đổi gì trên nền tảng.</p>
+    <p className="mt-6 mb-3.5 text-sm text-[#687386] dark:text-(--muted)">Tắt hẳn thông báo của một nền tảng; công tắc "Thông báo tin nhắn" ở trên mà tắt thì tắt tất cả. Chỉ áp dụng trong Lumina, không đổi gì trên nền tảng.</p>
     <div className="rounded-[14px] border border-[#dfe5ee] dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)">
       {PLATFORMS.filter((platform) => platform.scope === tab).map((platform) => {
         const platformOn = !muted.includes(platform.scope);

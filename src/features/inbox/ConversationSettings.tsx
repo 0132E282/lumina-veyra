@@ -268,7 +268,7 @@ export function ConversationSettings({ scope, reply, target, labelKey, account, 
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   }
   return <>
-    {quick && status && createPortal(<span className="order-3 text-[13px] whitespace-nowrap text-(--muted) data-[error=true]:text-[#e05151]" role="status" data-error={!!error} title={error || status}>{status}</span>, quick)}
+    {quick && status && createPortal(<span className="order-3 text-[13px] whitespace-nowrap text-(--muted) data-[error=true]:text-[#e05151] @max-[460px]:size-2 @max-[460px]:overflow-hidden @max-[460px]:rounded-full @max-[460px]:bg-[#f79009] @max-[460px]:text-[0px] @max-[460px]:data-[error=true]:bg-[#e05151]" role="status" data-error={!!error} title={error || status}>{status}</span>, quick)}
     {quick && createPortal(<button type="button" className={toolButton + ' group order-3 text-[22px]! text-[#1d2939]! data-[enabled=true]:bg-(--blue-soft)! data-[enabled=true]:text-(--blue)! data-[enabled=true]:hover:bg-[#eff6ff]! data-[enabled=true]:hover:text-[#0068ff]!'} data-enabled={enabled}
       title={enabled ? 'AI đang bật · Cài đặt trả lời' : 'Trả lời bằng AI'} aria-label="Trả lời bằng AI" aria-description={enabled ? "Đang bật" : "Đang tắt"} aria-haspopup="dialog"
       onClick={openSettings}><ReplyIcon enabled={enabled} /></button>, quick)}

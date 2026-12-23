@@ -2,7 +2,7 @@ import { useDropPaste } from '@/components/useDropPaste';
 import { askAgent } from '@/features/agent/agent-context';
 import { ConversationAvatar } from '@/features/inbox/ConversationAvatar';
 import { matchingVeyraCommands, veyraIntent, type VeyraCommand } from '@/features/agent/veyraCommands';
-import { askAboutChat, draftChatNote } from '@/features/agent/chatAssist';
+import { draftChatNote } from '@/features/agent/chatAssist';
 import { addChatNote } from '@/features/inbox/ChatOrganizer';
 import { showChatNotice } from '@/features/inbox/ChatNotice';
 import { suggestReplies } from '@/features/agent/suggestReplies';
@@ -22,9 +22,9 @@ import { useVietnameseTypos } from '@/features/inbox/spellcheck';
 export const composerStyle = {
   form: 'shrink-0 [&_button:focus-visible]:-outline-offset-2 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-[#0068ff] border-t border-t-[#d9dde3] bg-white p-0 dark:border-t-(--line) dark:bg-(--surface) dark:text-(--ink)',
   box: 'relative rounded-none border-0 bg-white p-0 dark:bg-(--surface)',
-  toolbar: 'group/toolbar flex flex-none flex-wrap items-center gap-1 border-b border-b-[#e4e7ec] px-4 py-1.5 has-[[data-media-hints]]:relative has-[[data-media-hints]]:border-b-0 dark:border-b-(--line) dark:bg-(--raised) dark:text-(--ink)',
+  toolbar: 'group/toolbar @container flex flex-none flex-nowrap items-center gap-1 overflow-x-clip border-b border-b-[#eef0f4] px-4 py-1.5 has-[[data-media-hints]]:relative has-[[data-media-hints]]:border-b-0 dark:border-b-(--line) dark:text-(--ink)',
   row: (hasHint: boolean) => 'flex items-center gap-2 px-4 pt-2 ' + (hasHint ? 'pb-0.5' : 'pb-2.5'),
-  send: 'grid size-9 min-h-9! flex-none cursor-pointer place-items-center rounded-lg! border-0! bg-transparent! p-0! text-[14px]! font-semibold! text-[#0068ff]! enabled:hover:bg-[#eff6ff]! disabled:text-[#98a2b3]! disabled:opacity-100 dark:text-(--muted)! dark:disabled:text-[#98a2b3]!',
+  send: 'grid size-9 min-h-9! flex-none cursor-pointer place-items-center rounded-full! border-0! bg-(--blue)! p-0! text-[14px]! font-semibold! text-white! shadow-[0_2px_6px_rgba(26,98,232,.3)] enabled:hover:opacity-90 disabled:bg-transparent! disabled:text-[#98a2b3]! disabled:opacity-100 disabled:shadow-none dark:disabled:text-[#98a2b3]!',
   hint: '-mt-0.5 block px-4 pb-1.5 text-right text-[11px] text-[#98a2b3] max-[600px]:hidden [&[hidden]]:hidden',
 };
 
@@ -70,7 +70,7 @@ export function ConversationChatInput({ media, accountKey, threadKey, draft, onD
   const veyraOpen = commands.length > 0 && veyraDismissed !== draft;
   useEffect(() => { setVeyraIndex(0); }, [draft]);
   // Phương án trả lời do AI chạy nền soạn, hiện ngay trên ô soạn tin (không mở khung Agent, không gửi cho người chat).
-  const [suggest, setSuggest] = useState<{ label: string; status: 'loading' | 'ready' | 'error'; options: string[]; message?: string; request: string; kind?: 'schedule' | 'ask' | 'note'; schedule?: ParsedSchedule; text?: string } | null>(null);
+  const [suggest, setSuggest] = useState<{ label: string; status: 'loading' | 'ready' | 'error'; options: string[]; message?: string; request: string; kind?: 'schedule' | 'note'; schedule?: ParsedSchedule; text?: string } | null>(null);
   const suggestAbort = useRef<AbortController | null>(null);
   const [suggestIndex, setSuggestIndex] = useState(0);
   function applyOption(option: string) { onDraftChange(option); closeSuggest(); requestAnimationFrame(() => inputRef.current?.focus()); }
@@ -97,7 +97,7 @@ export function ConversationChatInput({ media, accountKey, threadKey, draft, onD
       .catch((error: unknown) => { if (!controller.signal.aborted) setSuggest({ label: 'Đặt lịch', status: 'error', options: [], message: error instanceof Error ? error.message : 'Không đặt được lịch.', request, kind: 'schedule' }); });
   }
   // Câu hỏi về hội thoại ("/hỏi có ai hỏi tôi không?") và ghi chú bằng AI: kết quả là văn bản hiện ngay trên ô soạn tin, chỉ lưu khi người dùng bấm.
-  function runText(kind: 'ask' | 'note', label: string, request: string, job: (signal: AbortSignal) => Promise<string>) {
+  function runText(kind: 'note', label: string, request: string, job: (signal: AbortSignal) => Promise<string>) {
     suggestAbort.current?.abort();
     const controller = new AbortController();
     suggestAbort.current = controller;
@@ -106,7 +106,6 @@ export function ConversationChatInput({ media, accountKey, threadKey, draft, onD
       .then((text) => { if (!controller.signal.aborted) setSuggest({ label, status: 'ready', options: [], request, kind, text }); })
       .catch((error: unknown) => { if (!controller.signal.aborted) setSuggest({ label, status: 'error', options: [], message: error instanceof Error ? error.message : 'AI chưa trả lời được.', request, kind }); });
   }
-  const runAsk = (request: string, label = 'Hỏi AI') => runText('ask', label, request, (signal) => askAboutChat(request, signal));
   const runNote = (request: string) => runText('note', 'Ghi chú', request, (signal) => draftChatNote(request, signal));
   function saveNote(text: string) {
     const scope = JSON.stringify([accountKey, threadKey]);
@@ -213,25 +212,26 @@ export function ConversationChatInput({ media, accountKey, threadKey, draft, onD
     const sentFiles = staging.flush();
     if (canSend || !sentFiles) onSubmit();
   };
-  return <form className={composerStyle.form + (drop.dragging ? ' ring-2 ring-(--blue) ring-inset' : '')} onSubmit={submit} {...drop.handlers}>
+  // Dán tệp vào ô soạn tin được giữ chờ gửi; kéo thả tệp do khung chat bên ngoài (useFileDrop) xử lý nên không xử lý lại ở đây.
+  return <form className={composerStyle.form} onSubmit={submit} onPaste={drop.handlers.onPaste}>
     <label className="sr-only" htmlFor={inputId}>{label}</label>
-    <div className={composerStyle.box + (listing || veyraOpen || suggest || tagOpen || !!veyraIntent(draft) ? ' relative' : '')}>
+    <div data-composer-box className={composerStyle.box + (listing || veyraOpen || suggest || tagOpen || !!veyraIntent(draft) ? ' relative' : '')}>
+      <StagedFilesBar files={staging.staged} onRemove={staging.remove} />
       {toolbar && <div className={composerStyle.toolbar}>
         <MediaContext.Provider key={JSON.stringify([accountKey,threadKey])} value={accountKey && threadKey && onPasteFiles && /^(zalo:|messenger:personal:)/.test(accountKey)
           ? {account:accountKey,media,scope:JSON.stringify([accountKey,threadKey]),draft:reserved?'':draft,send:onPasteFiles} : null}>
           {toolbar}
         </MediaContext.Provider>
-        {register && <div className="chat-quick-actions ml-auto flex items-center gap-1.5 empty:hidden" ref={register} />}
+        {register && <div className="chat-quick-actions ml-auto flex flex-none items-center gap-1.5 empty:hidden" ref={register} />}
       </div>}
-      <StagedFilesBar files={staging.staged} onRemove={staging.remove} />
       {reply && <ReplyComposerPreview sender={reply.sender} text={reply.text} onCancel={onCancelReply} />}
       {suggest && <div data-veyra-options role="listbox" aria-label="Phương án trả lời" className="absolute bottom-full left-2 z-[8] mb-3.5 max-h-[min(340px,46vh)] w-[min(520px,calc(100%-16px))] overflow-y-auto rounded-2xl border border-(--line) bg-(--surface) p-1.5 text-(--ink) shadow-[0_12px_36px_#10182826]">
         <div className="flex items-center gap-2 px-2.5 py-1.5 text-[13px] opacity-80">
-          <span>Veyra AI · {suggest.kind === 'ask' ? (suggest.status === 'loading' ? 'Đang đọc hội thoại' : suggest.status === 'ready' ? suggest.label : 'Chưa trả lời được') : suggest.kind === 'note' ? (suggest.status === 'loading' ? 'Đang viết ghi chú' : suggest.status === 'ready' ? 'Ghi chú đề xuất' : 'Chưa viết được ghi chú') : suggest.kind === 'schedule' ? (suggest.status === 'loading' ? 'Đang đọc yêu cầu đặt lịch' : suggest.status === 'ready' ? 'Xác nhận đặt lịch' : 'Chưa đặt được lịch') : suggest.status === 'loading' ? 'Đang tạo phương án' : suggest.status === 'ready' ? 'Chọn một phương án để đưa vào ô soạn tin' : 'Chưa lấy được gợi ý'}</span>
+          <span>Veyra AI · {suggest.kind === 'note' ? (suggest.status === 'loading' ? 'Đang viết ghi chú' : suggest.status === 'ready' ? 'Ghi chú đề xuất' : 'Chưa viết được ghi chú') : suggest.kind === 'schedule' ? (suggest.status === 'loading' ? 'Đang đọc yêu cầu đặt lịch' : suggest.status === 'ready' ? 'Xác nhận đặt lịch' : 'Chưa đặt được lịch') : suggest.status === 'loading' ? 'Đang tạo phương án' : suggest.status === 'ready' ? 'Chọn một phương án để đưa vào ô soạn tin' : 'Chưa lấy được gợi ý'}</span>
           {suggest.status === 'loading' && <span className="flex gap-0.5" aria-hidden="true">{[0, 150, 300].map((delay) => <i key={delay} className="size-1.5 animate-bounce rounded-full bg-current motion-reduce:animate-none" style={{ animationDelay: `${delay}ms` }} />)}</span>}
           <button type="button" className="ml-auto cursor-pointer border-0 bg-transparent p-0 text-base leading-none text-inherit hover:text-(--blue)" aria-label="Đóng gợi ý" onClick={closeSuggest}>×</button>
         </div>
-        {suggest.status === 'error' && <div className="px-2.5 pb-2 text-sm"><p className="m-0 mb-2 text-[#b42318]" role="alert">{suggest.message}</p><button type="button" className="cursor-pointer rounded-lg border border-(--blue-line) bg-transparent px-2.5 py-1 text-xs font-semibold text-(--blue)" onClick={() => suggest.kind === 'schedule' ? runSchedule(suggest.request) : suggest.kind === 'ask' ? runAsk(suggest.request, suggest.label) : suggest.kind === 'note' ? runNote(suggest.request) : runSuggest(suggest.request)}>Thử lại</button></div>}
+        {suggest.status === 'error' && <div className="px-2.5 pb-2 text-sm"><p className="m-0 mb-2 text-[#b42318]" role="alert">{suggest.message}</p><button type="button" className="cursor-pointer rounded-lg border border-(--blue-line) bg-transparent px-2.5 py-1 text-xs font-semibold text-(--blue)" onClick={() => suggest.kind === 'schedule' ? runSchedule(suggest.request) : suggest.kind === 'note' ? runNote(suggest.request) : runSuggest(suggest.request)}>Thử lại</button></div>}
         {suggest.text && <div className="mx-1 mb-1 rounded-xl border border-(--blue-line) bg-(--blue-soft) p-3">
           <p className="m-0 max-h-[220px] overflow-y-auto text-[14px] leading-normal whitespace-pre-wrap">{suggest.text}</p>
           <div className="mt-3 flex justify-end gap-2"><button type="button" className="cursor-pointer rounded-lg border border-(--line) bg-(--surface) px-3 py-1.5 text-sm font-medium text-(--ink)" onClick={closeSuggest}>Đóng</button><button type="button" className="cursor-pointer rounded-lg border border-(--blue) bg-(--blue) px-3 py-1.5 text-sm font-semibold text-white" onClick={() => saveNote(suggest.text!)}>{suggest.kind === 'note' ? 'Lưu ghi chú' : 'Lưu thành ghi chú'}</button></div>
@@ -256,7 +256,7 @@ export function ConversationChatInput({ media, accountKey, threadKey, draft, onD
           <span className="truncate">{member.name}</span>
           {'ai' in member && <span className="ml-auto flex-none rounded-full bg-(--blue-soft) px-2 py-0.5 text-[11px] font-semibold text-(--blue)">Trợ lý AI</span>}</button>)}
       </div>}
-      {!veyraOpen && !tagOpen && !suggest && (() => { const intent = veyraIntent(draft); return !!intent && !intent.text && intent.kind !== 'ask' || (!!intent && intent.kind === 'ask' && !!intent.needsText && !intent.text); })() && <div data-veyra-hint className="pointer-events-none absolute bottom-full left-2 z-[8] mb-3.5 max-w-[min(420px,calc(100%-16px))] rounded-xl border border-(--line) bg-(--surface) px-3 py-2 text-[13px] text-(--ink) shadow-[0_8px_24px_#10182826]">
+      {!veyraOpen && !tagOpen && !suggest && (() => { const intent = veyraIntent(draft); return !!intent && !intent.text && (intent.kind !== 'ask' || !!intent.needsText); })() && <div data-veyra-hint className="pointer-events-none absolute bottom-full left-2 z-[8] mb-3.5 max-w-[min(420px,calc(100%-16px))] rounded-xl border border-(--line) bg-(--surface) px-3 py-2 text-[13px] text-(--ink) shadow-[0_8px_24px_#10182826]">
         <span className="text-(--blue)" aria-hidden="true">✦ </span><strong>Veyra AI</strong> · {(() => { const kind = veyraIntent(draft)?.kind; return kind === 'schedule' ? <>Gõ thời gian và việc (ví dụ: <em>ngày mai 9h gọi lại khách</em>) rồi Enter để AI đặt lịch.</> : kind === 'note' ? <>Gõ điều cần ghi (hoặc để trống) rồi Enter để AI viết ghi chú.</> : kind === 'ask' ? <>Gõ câu hỏi (ví dụ: <em>có ai hỏi tôi không?</em>) rồi Enter.</> : <>Gõ yêu cầu (ví dụ: <em>từ chối khéo</em>) hoặc Enter ngay để gợi ý trả lời.</>; })()}
       </div>}
       {veyraOpen && <div data-veyra role="listbox" aria-label="Gợi ý Veyra AI" className="absolute bottom-full left-2 z-[8] mb-3.5 w-[min(380px,calc(100%-16px))] overflow-hidden rounded-2xl border border-(--line) bg-(--surface) p-1.5 text-(--ink) shadow-[0_12px_36px_#10182826]">
@@ -289,7 +289,7 @@ export function ConversationChatInput({ media, accountKey, threadKey, draft, onD
       <div className={composerStyle.row(!!hint)}>
         <div className="relative flex min-w-0 flex-1">
         {(typos.length > 0 || tokStart >= 0) && <div className={`pointer-events-none absolute inset-0 z-0 box-border overflow-x-hidden overflow-y-auto border-0 px-0 py-2 text-base leading-[1.45] [font:inherit] whitespace-pre-wrap ${tokStart >= 0 ? "text-[#101828] dark:text-(--ink)" : "text-transparent"} [overflow-wrap:break-word] [scrollbar-color:transparent_transparent] [word-break:normal] [&::-webkit-scrollbar-thumb]:bg-transparent [&_mark]:bg-transparent ${tokStart >= 0 ? "[&_mark]:text-inherit" : "[&_mark]:text-transparent"} [&_mark]:underline [&_mark]:decoration-[#d92d20] [&_mark]:decoration-wavy [&_mark]:[text-decoration-skip-ink:none] [&_mark]:underline-offset-2`} aria-hidden ref={mirrorRef}>{marks}</div>}
-        <textarea className={`relative z-[1] block max-h-[140px] min-h-9 w-full min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-0 py-2 text-base leading-[1.45] outline-0! ${tokStart >= 0 ? "text-transparent caret-[#101828] dark:caret-(--ink)" : "text-[#101828] dark:bg-(--raised) dark:text-(--ink)"}`} onScroll={syncMirror} ref={inputRef} id={inputId} aria-describedby={hintId} aria-invalid={overLimit} rows={1} placeholder={placeholder} value={draft} onChange={(event) => { dismiss(false); setIndex(0); onDraftChange(event.target.value); }} disabled={disabled} maxLength={maxLength} onKeyDown={(event) => {
+        <textarea className={`relative z-[1] block max-h-[140px] min-h-9 w-full min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-0 py-2 text-base leading-[1.45] outline-0! dark:bg-transparent! ${tokStart >= 0 ? "text-transparent caret-[#101828] dark:caret-(--ink)" : "text-[#101828] dark:text-(--ink)"}`} onScroll={syncMirror} ref={inputRef} id={inputId} aria-describedby={hintId} aria-invalid={overLimit} rows={1} placeholder={placeholder} value={draft} onChange={(event) => { dismiss(false); setIndex(0); onDraftChange(event.target.value); }} disabled={disabled} maxLength={maxLength} onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'j') { event.preventDefault(); runSuggest('Gợi ý câu trả lời'); return; }
           if (tagOpen) {

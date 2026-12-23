@@ -123,39 +123,8 @@ export function sanitizeContext(text: string): string {
 }
 
 const ASK_EVENT = "lumina:ask-agent";
-/** Gõ "@veyra …" trong ô soạn tin: mở khung Agent và hỏi AI (không gửi gì cho người chat). Phần chữ sau @veyra là yêu cầu, trống thì xin gợi ý trả lời. */
-export const VEYRA_MENTION = /^\s*@(?:veyra|veray)\b[:,]?\s*/i;
-/** Danh sách gợi ý hiện khi gõ "@v", "@ve"… đến "@veyra": chọn một mục để hỏi AI ngay. */
-export const VEYRA_REPLY_PROMPTS = ["Gợi ý câu trả lời"];
-/** Mục để người dùng tự gõ yêu cầu: chèn "@veyra " vào ô soạn tin, gõ yêu cầu rồi Enter. */
-export const VEYRA_CUSTOM = "Trả lời theo yêu cầu của tôi";
-/** Mục nhờ AI đặt lịch nhắc hẹn: chèn "@veyra đặt lịch " vào ô soạn tin, gõ thời gian và việc rồi Enter. */
-export const VEYRA_SCHEDULE = "Đặt lịch bằng AI";
-export const VEYRA_SUGGESTIONS = [...VEYRA_REPLY_PROMPTS, VEYRA_CUSTOM, VEYRA_SCHEDULE, "Tóm tắt hội thoại"];
-const VEYRA_NAMES = ["veyra", "veray"];
-/** True khi toàn bộ nội dung ô soạn tin chỉ là "@" + phần đầu của tên (ít nhất một chữ), tức người dùng đang gõ tên AI. */
-export function typingVeyraName(draft: string): boolean {
-  const match = /^\s*@([a-z]{1,5})$/i.exec(draft);
-  return !!match && VEYRA_NAMES.some((name) => name.startsWith(match[1]!.toLowerCase()));
-}
+/** Mở khung Agent và hỏi ngay (dùng cho "@veyra tóm tắt…", "@veyra hỏi…" ở ô soạn tin; không gửi gì cho người chat). */
 export function askAgent(text: string) { window.dispatchEvent(new CustomEvent<string>(ASK_EVENT, { detail: text })); }
-const VEYRA_SCHEDULE_WORDS = /^(?:đặt lịch|dat lich|nhắc hẹn|nhac hen|đặt hẹn|dat hen)\b[:,]?\s*/i;
-/** "@veyra đặt lịch …" → phần yêu cầu đặt lịch sau cụm đó (chuỗi rỗng nếu chưa gõ gì), null nếu không phải. */
-export function veyraScheduleRequest(draft: string): string | null {
-  const match = VEYRA_MENTION.exec(draft);
-  if (!match) return null;
-  const rest = draft.slice(match[0].length);
-  const words = VEYRA_SCHEDULE_WORDS.exec(rest);
-  return words ? rest.slice(words[0].length).trim() : null;
-}
-/** "@veyra …" ở đầu ô soạn tin → yêu cầu soạn trả lời (null nếu không phải). */
-export function veyraMentionRequest(draft: string): string | null {
-  const match = VEYRA_MENTION.exec(draft);
-  if (!match) return null;
-  if (veyraScheduleRequest(draft) !== null) return null;
-  const rest = draft.slice(match[0].length).trim();
-  return rest ? `Gợi ý câu trả lời: ${rest}` : "Gợi ý câu trả lời";
-}
 export function onAskAgent(listener: (text: string) => void) {
   const handler = (event: Event) => listener((event as CustomEvent<string>).detail);
   window.addEventListener(ASK_EVENT, handler);

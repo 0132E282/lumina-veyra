@@ -10,7 +10,7 @@ import { Icon } from "@/components/Icon";
 import { Select } from "@/components/Select";
 import { useVideoAgentContext, type VideoGenerator } from "@/features/chat/useVideoAgentContext";
 import { VIDEO_FONTS, VIDEO_STYLES, styleDirection, validFont } from "@/features/chat/video-styles";
-import { pasteLines } from "@/features/chat/prompts";
+import { pasteLines } from "@/prompts/video";
 import { StyleGallery } from "@/features/chat/StyleGallery";
 import { frameFromVideo, ReferenceImages } from "@/features/chat/VideoSetup";
 import { bubbleAction, bubbleGhost, confirmBox, spinner } from "@/features/chat/FormatPicker";
@@ -305,7 +305,7 @@ export default function App() {
         ) : activeProject ? (
           <><ProjectWorkspace topbar={workspaceTopbar} project={activeProject} onUpdate={updateProject} />{exportOpen ? <ExportDialog project={activeProject} onClose={() => setExportOpen(false)} /> : null}</>
         ) : (
-          <section className={loadingState}><p>Không tìm thấy project này.</p><button className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-(--blue) bg-(--blue) px-5 text-base leading-tight font-[650] text-white hover:bg-(--blue-dark) dark:bg-[#215ed5]" onClick={() => setScreen("projects")} type="button">Về projects</button></section>
+          <section className={loadingState}><p>Không tìm thấy project này.</p><button className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-(--blue) bg-(--blue) px-5 text-base leading-tight font-[650] text-white hover:bg-(--blue-dark) dark:bg-(--blue-dark)" onClick={() => setScreen("projects")} type="button">Về projects</button></section>
         )}
 
         </Suspense>
