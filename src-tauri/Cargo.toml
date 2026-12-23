@@ -1,0 +1,50 @@
+[package]
+name = "lumina-veyra-desktop"
+version = "0.1.0"
+description = "Lumina Veyra AI Video desktop app"
+authors = ["Lumina Veyra"]
+edition = "2021"
+rust-version = "1.77"
+default-run = "lumina-veyra-desktop"
+
+[lib]
+name = "lumina_veyra_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+lumina-sticker = { path = "../crates/sticker" }
+png = "0.18"
+lumina-veyra-store = { path = "../crates/store" }
+tauri = { version = "2", features = [] }
+base64 = "0.22"
+sha2 = "0.10"
+tauri-plugin-notification = "2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+fs2 = "0.4.3"
+axum = { version = "0.8.9", features = ["ws"] }
+getrandom = "0.3"
+dirs = "6"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "time", "sync", "io-util"] }
+imap = { version = "=3.0.0-alpha.15", default-features = false, features = ["rustls-tls"] }
+mailparse = "0.16"
+lettre = { version = "0.11.19", default-features = false, features = ["smtp-transport", "rustls-tls", "builder", "hostname"] }
+rustls-connector = "0.19"
+# Đọc RAM, CPU, ổ đĩa, tiến trình (đa nền tảng). Chỉ bật phần cần dùng.
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk", "user"] }
+
+[[test]]
+name = "native_boundaries"
+path = "../tests/security/native-boundaries.rs"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

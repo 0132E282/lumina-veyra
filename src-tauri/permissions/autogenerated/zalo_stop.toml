@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-stop"
+description = "Enables the zalo_stop command without any pre-configured scope."
+commands.allow = ["zalo_stop"]
+
+[[permission]]
+identifier = "deny-zalo-stop"
+description = "Denies the zalo_stop command without any pre-configured scope."
+commands.deny = ["zalo_stop"]

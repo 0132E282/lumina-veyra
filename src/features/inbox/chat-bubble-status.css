@@ -1,0 +1,8 @@
+/* Delivery pill under the last own message: solid, high-contrast, and always above reaction badges. */
+.chat-bubble-row .chat-bubble-status { z-index: 2; bottom: -30px; padding: 2px 10px; background: #475569; color: #fff; font-weight: 500; line-height: 16px; white-space: nowrap; }
+.chat-bubble-row.own.last:has(.chat-bubble-status) { margin-bottom: 34px; }
+.chat-bubble-row .chat-bubble-status.preview, .chat-bubble-row .chat-bubble-status.sending { background: #e2e8f0; color: #334155; }
+.chat-bubble-row .chat-bubble-status.failed { background: #fee2e2; color: #b91c1c; }
+[data-theme=dark] .chat-bubble-row .chat-bubble-status { background: #64748b; }
+[data-theme=dark] .chat-bubble-row .chat-bubble-status.preview, [data-theme=dark] .chat-bubble-row .chat-bubble-status.sending { background: #334155; color: #e2e8f0; }
+[data-theme=dark] .chat-bubble-row .chat-bubble-status.failed { background: #4c1d24; color: #ff9595; }

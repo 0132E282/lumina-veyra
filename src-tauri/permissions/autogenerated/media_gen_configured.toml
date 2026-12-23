@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-media-gen-configured"
+description = "Enables the media_gen_configured command without any pre-configured scope."
+commands.allow = ["media_gen_configured"]
+
+[[permission]]
+identifier = "deny-media-gen-configured"
+description = "Denies the media_gen_configured command without any pre-configured scope."
+commands.deny = ["media_gen_configured"]

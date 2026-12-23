@@ -1,0 +1,12 @@
+[
+  {
+    "title": "Ca nghiệm thu Lumina Veyra",
+    "description": "49 testcase thiết kế từ REQ/BR, mọi trạng thái Not Run; gồm AI Video chat/storyboard/batch/project recovery/OpenCut assembly và EverAI voice-over.",
+    "tags": [
+      "acceptance",
+      "native",
+      "testcases"
+    ],
+    "path": "docs/repo/acceptance-testcases.md"
+  }
+]

@@ -1,0 +1,45 @@
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { useEffect, useState } from 'react';
+import { connectGoogleMail } from '@/features/mail/mailStore';
+
+const GOOGLE_CLIENT_KEY = 'mail-google-client-id'; // not secret; the secret and the tokens stay in the OS keychain
+
+// Mail sign-in: Google only. The Client ID and secret normally come from the environment (.env); otherwise the form asks for them.
+export function MailConnectForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const [fromEnv, setFromEnv] = useState(false);
+  const [clientId, setClientId] = useState(() => localStorage.getItem(GOOGLE_CLIENT_KEY) ?? '');
+  const [clientSecret, setClientSecret] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { if (isTauri()) void invoke<boolean>('mail_google_env_configured').then(setFromEnv).catch(() => {}); }, []);
+
+  async function signIn() {
+    const id = fromEnv ? '' : clientId.trim();
+    if (!fromEnv && !id.endsWith('.apps.googleusercontent.com')) { setError('Client ID có dạng …apps.googleusercontent.com.'); return; }
+    if (!fromEnv && !clientSecret.trim()) { setError('Nhập Client secret.'); return; }
+    setBusy(true); setError('');
+    try {
+      await connectGoogleMail(id, fromEnv ? '' : clientSecret.trim());
+      if (id) { try { localStorage.setItem(GOOGLE_CLIENT_KEY, id); } catch { /* Storage is optional. */ } }
+      setClientSecret('');
+      onDone();
+    } catch (e) { setError(typeof e === 'string' && e ? e : e instanceof Error && e.message ? e.message : 'Không đăng nhập được bằng Google.'); setBusy(false); }
+  }
+  // Closing while the browser is still open stops the wait.
+  const close = () => { if (busy && isTauri()) void invoke('mail_google_cancel').catch(() => {}); setClientSecret(''); onCancel(); };
+  return <form className="key-form mail-connect-form" onSubmit={(event) => { event.preventDefault(); void signIn(); }}>
+    <p className="mail-connect-hint">Đăng nhập bằng tài khoản Google ở trình duyệt, không cần nhập mật khẩu. Phiên đăng nhập được lưu trong kho khóa của hệ điều hành.</p>
+    {!fromEnv && <>
+      <p className="mail-connect-hint">Cần OAuth Client ID loại <strong>Ứng dụng máy tính</strong> tạo trong Google Cloud Console (bật Gmail API, thêm email của bạn vào người dùng thử). Có thể đặt sẵn <code>GOOGLE_CLIENT_ID</code> và <code>GOOGLE_CLIENT_SECRET</code> trong <code>.env</code>.</p>
+      <label htmlFor="mail-google-client-id">Client ID</label>
+      <input id="mail-google-client-id" autoComplete="off" spellCheck={false} placeholder="123…apps.googleusercontent.com" value={clientId} disabled={busy} onChange={(event) => { setClientId(event.target.value); setError(''); }} />
+      <label htmlFor="mail-google-client-secret">Client secret</label>
+      <input id="mail-google-client-secret" type="password" autoComplete="off" spellCheck={false} value={clientSecret} disabled={busy} onChange={(event) => { setClientSecret(event.target.value); setError(''); }} />
+    </>}
+    {error && <p role="alert" className="conversation-chat-dialog-error">{error}</p>}
+    <div className="key-dialog-actions">
+      <button type="button" className="chat-secondary-button" onClick={close}>{busy ? 'Hủy' : 'Đóng'}</button>
+      <button type="submit" className="button button-primary" disabled={busy || (!fromEnv && (!clientId.trim() || !clientSecret.trim()))}>{busy ? 'Đang chờ đăng nhập…' : 'Đăng nhập bằng Google'}</button>
+    </div>
+  </form>;
+}

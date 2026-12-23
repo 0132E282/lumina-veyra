@@ -1,0 +1,307 @@
+{
+  "title": "CapCut GĐ3: Text item và phụ đề (nhập tay, import .srt)",
+  "description": "Plan con GĐ3 Văn bản & Phụ đề của roadmap CapCut editor: Thêm text item có font/cỡ/màu/nền/vị trí và phụ đề theo thời gian (nhập tay, import .srt) hiển thị ở preview. Phụ thuộc: GĐ2 Thuộc tính.",
+  "tags": [
+    "editor",
+    "text",
+    "subtitles",
+    "srt",
+    "capcut-editor"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "Thêm text item có font/cỡ/màu/nền/vị trí và phụ đề theo thời gian (nhập tay, import .srt) hiển thị ở preview.",
+      "inScope": "Task TASK-008, TASK-009 của roadmap docs/plans/capcut-editor-features-20261216.json; REQ REQ-009, REQ-010, REQ-011, REQ-016.",
+      "outOfScope": "Raster chữ cho xuất (GĐ6), auto-caption, xuất .srt, bundle font. Ngoài phạm vi chung: Không đổi layout workspace (DESIGN.md yêu cầu giữ Media, preview giữa, Thuộc tính, timeline dưới); không thêm nhiều track video chồng (PiP), keyframe, chroma key, AI auto-caption, text-to-speech, template, chuyển sang SQLite, tích hợp OpenCut, cài/bundle ffmpeg, thêm dependency npm/cargo; không sửa luồng tạo video AI/Chat AI.",
+      "currentState": "Đã đọc: src/App.tsx (509 dòng; TimelinePlaceholder, EditorPreview, EditorPropertiesPanel, EditorMediaPanel, SceneItem; nút Undo/Redo/Tách/Thu phóng và công cụ Văn bản/Âm thanh/Phụ đề đang disabled; preview phát nối tiếp scenes có video), src/project.ts (VideoProject, SceneClip{id,title,durationSeconds,description,video?:Blob}, IndexedDB DB_VERSION=1), src/features/media/ExportDialog.tsx (gửi base64 từng clip, poll tiến độ), src-tauri/src/video_export.rs (find_ffmpeg, run_ffmpeg timeout 300s/bước, normalize về 720p/30fps/H.264+AAC, concat demuxer, giới hạn 40 clip/80MB/500MB, size_for 9:16=720x1280), src-tauri/src/lib.rs (đăng ký 4 lệnh video_export), src/components/Icon.tsx (có undo/redo/scissors/zoom/volume/mute...), packages/editor-adapter/src/captions.ts (parseSrt/serializeSrt/parseTimestamp, thời gian ms) và overlays.ts (validateAudio 0..400%, fontStack hỗ trợ tiếng Việt), tests/editor/captions.test.ts (node --test chạy .ts trực tiếp; Node v26.15.0 trên máy). Không có ARCHITECTURE.md gốc; DESIGN.md + docs/design/ux-ui.md yêu cầu giữ nguyên layout editor. Repo không phải git nên không kiểm được thay đổi dở dang bằng git status. scripts/ci.sh tham chiếu apps/desktop (đường dẫn cũ, không còn tồn tại).",
+      "phase": "GĐ3 Văn bản & Phụ đề",
+      "roadmap": "docs/plans/capcut-editor-features-20261216.json",
+      "dependsOnPlans": [
+        {
+          "plan": "GĐ2 Thuộc tính",
+          "path": "docs/plans/capcut-gd2-thuoc-tinh-20261216.json",
+          "requiredTasks": [
+            "TASK-007"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "GĐ6 Xuất theo composition"
+      ],
+      "externalTaskDependencies": [
+        "TASK-007"
+      ],
+      "filesToChange": [
+        "src/features/editor/Preview.tsx",
+        "src/features/editor/PropertiesPanel.tsx",
+        "src/features/editor/Timeline.tsx",
+        "src/features/editor/importers.ts",
+        "src/styles.css",
+        "tests/editor/timeline.test.ts"
+      ]
+    },
+    "requirements": [
+      {
+        "id": "REQ-009",
+        "description": "Thêm text item với nội dung, font, cỡ chữ, màu chữ, màu nền, vị trí trên khung hình và khoảng thời gian hiển thị.",
+        "source": "Yêu cầu người dùng mục 2"
+      },
+      {
+        "id": "REQ-010",
+        "description": "Thêm/sửa/xóa phụ đề theo thời gian bằng nhập tay (bắt đầu, kết thúc, nội dung).",
+        "source": "Yêu cầu người dùng mục 2"
+      },
+      {
+        "id": "REQ-011",
+        "description": "Import tệp .srt thành các phụ đề trên track Phụ đề, báo lỗi dòng không hợp lệ.",
+        "source": "Yêu cầu người dùng mục 2; tái dùng packages/editor-adapter/src/captions.ts"
+      },
+      {
+        "id": "REQ-016",
+        "description": "Panel Thuộc tính chỉnh vị trí (X/Y), kích thước (W/H %), xoay (độ), độ mờ (opacity %) của item được chọn có hình ảnh.",
+        "source": "Yêu cầu người dùng mục 4; các trường đang disabled trong EditorPropertiesPanel"
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-010",
+        "description": "Import SRT: các cue hợp lệ được thêm, cue lỗi (malformed/bad_time/end_before_start) và chồng lấn được liệt kê cho người dùng; tệp không có cue hợp lệ thì không thay đổi timeline.",
+        "source": "packages/editor-adapter/src/captions.ts (SrtIssue)"
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-009",
+        "requirements": [
+          "REQ-009"
+        ],
+        "description": "Bấm công cụ Văn bản → thêm text item tại playhead (mặc định 3 s); sửa nội dung/font/cỡ/màu/nền/vị trí trong Thuộc tính → preview cập nhật ngay; chữ tiếng Việt có dấu hiển thị đúng.",
+        "source": "REQ-009"
+      },
+      {
+        "id": "AC-010",
+        "requirements": [
+          "REQ-010"
+        ],
+        "description": "Thêm phụ đề tại playhead, sửa start/end/nội dung; phụ đề chỉ hiển thị trong khoảng thời gian của nó ở preview; end ≤ start bị chặn.",
+        "source": "REQ-010"
+      },
+      {
+        "id": "AC-011",
+        "requirements": [
+          "REQ-011"
+        ],
+        "description": "Import .srt hợp lệ tiếng Việt → số cue trên track Phụ đề bằng số cue trong tệp, đúng thời gian; tệp có lỗi → hiện danh sách lỗi theo BR-010, chỉ thêm cue hợp lệ; import là một bước undo.",
+        "source": "REQ-011, BR-010"
+      },
+      {
+        "id": "AC-016",
+        "requirements": [
+          "REQ-016"
+        ],
+        "description": "Chỉnh X/Y/W/H/Xoay/Độ mờ của clip, text, sticker → preview cập nhật ngay; giá trị lưu cùng project; file xuất có cùng vị trí/kích thước/góc/độ mờ (sai lệch ≤ 2 px ở độ phân giải xuất).",
+        "source": "REQ-016, BR-011"
+      }
+    ],
+    "assumptions": [
+      "Font chọn từ danh sách font hệ thống phổ biến + fallback của fontStack(); không bundle font (giấy phép font là gate riêng).",
+      "Lịch sử undo không lưu xuống đĩa; timeline lưu IndexedDB sau mỗi thao tác hoàn tất (debounce ~400 ms) qua updateProject hiện có; không cần tăng DB_VERSION vì trường mới là tùy chọn trong cùng object store."
+    ],
+    "openQuestions": [
+      "Danh sách font, bộ lọc, chuyển cảnh, tốc độ và bộ emoji ở assumptions có đúng mong muốn không?"
+    ],
+    "blockers": [
+      "Chỉ bắt đầu khi các plan phụ thuộc đã DONE: docs/plans/capcut-gd2-thuoc-tinh-20261216.json."
+    ],
+    "technicalSolution": "Model TextItem/SubtitleItem định nghĩa ở GĐ0.\n\n3. UI (src/features/editor/, tách khỏi src/App.tsx, giữ class CSS/layout hiện có):\n- Preview.tsx: một thẻ <video> cho clip hiện tại (thêm thẻ thứ hai khi trong vùng chuyển cảnh), seek theo sourceTimeAt, playbackRate = speed, CSS transform/opacity/filter; overlay DOM cho text/phụ đề/sticker trong khoảng thời gian; <audio> cho mỗi AudioItem đồng bộ với đồng hồ playhead (requestAnimationFrame, resync khi lệch > 150 ms); volume/mute/fade tính mỗi frame.\n- PropertiesPanel.tsx: form theo loại item (video: vị trí/kích thước/xoay/độ mờ/tốc độ/cắt/âm lượng/mute/fade/bộ lọc/chuyển cảnh; text: nội dung/font/cỡ/màu/nền/vị trí; subtitle: start/end/text + style track; audio: âm lượng/mute/fade/cắt; sticker: transform/thời gian). Mỗi lần commit trường = một bước undo.\n- importers.ts: đọc tệp âm thanh (kiểm loại/kích thước, lấy duration qua HTMLAudioElement metadata), PNG sticker (kiểm image/png, kích thước), SRT (File.text() → parseSrt từ packages/editor-adapter/src/captions.ts).\n\nSRT: parseSrt từ packages/editor-adapter/src/captions.ts (không sửa); font: fontStack() từ packages/editor-adapter/src/overlays.ts.",
+    "tasks": [
+      {
+        "id": "TASK-008",
+        "title": "Text item: thêm, chỉnh nội dung/font/cỡ/màu/nền/vị trí, hiển thị ở preview",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Giai đoạn 3.",
+        "requirements": [
+          "REQ-009",
+          "REQ-016"
+        ],
+        "acceptanceCriteria": [
+          "AC-009",
+          "AC-016"
+        ],
+        "inScope": "Bật công cụ Văn bản: thêm TextItem tại playhead 3 s; Properties cho text (textarea nội dung, font select, cỡ, color input chữ/nền + tắt nền, X/Y, xoay, độ mờ, start/duration); overlay DOM trong preview theo itemsAt; kéo/trim trên track Văn bản.",
+        "outOfScope": "Animation chữ, template, bundle font.",
+        "dependencies": [
+          "TASK-007"
+        ],
+        "approach": "1. addItem('text', defaultText(playheadMs)). 2. Font: danh sách hệ thống + fontStack() từ packages/editor-adapter/src/overlays.ts. 3. Overlay tỉ lệ cỡ chữ theo kích thước khung preview/độ phân giải xuất để khớp raster khi xuất.",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/Timeline.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Bật nút Văn bản.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/PropertiesPanel.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Form text.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/Preview.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Lớp overlay text.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/styles.css",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Style overlay và item text trên track.",
+            "verification": "Đã đọc."
+          }
+        ],
+        "test": "TST-009: thêm text 'Xin chào Việt Nam' tại 2 s → hiện 2–5 s ở preview, đổi font/cỡ 48/màu vàng/nền đen 50%/vị trí → cập nhật ngay; undo thêm text; tải lại app còn nguyên. Build pass.",
+        "doneWhen": "AC-009 đạt (phần preview), có ghi chú kiểm; build pass."
+      },
+      {
+        "id": "TASK-009",
+        "title": "Phụ đề nhập tay và import .srt",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Giai đoạn 3.",
+        "requirements": [
+          "REQ-010",
+          "REQ-011",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-010",
+          "AC-011"
+        ],
+        "inScope": "Nút Phụ đề: menu 'Thêm phụ đề' (tại playhead, 2 s) và 'Import .srt'; Properties cho subtitle (start/end/text) và style chung track; overlay phụ đề ở preview (dưới khung); hộp báo lỗi SRT liệt kê issues; addSubtitles là một bước undo.",
+        "outOfScope": "Xuất .srt riêng, auto-caption AI, dịch phụ đề.",
+        "dependencies": [
+          "TASK-008"
+        ],
+        "approach": "1. importers.ts: readSrt(file) kiểm đuôi .srt và ≤ 2 MB, File.text(), parseSrt từ packages/editor-adapter/src/captions.ts (import đường dẫn tương đối; Vite phục vụ được vì nằm trong root dự án, tsc kéo theo import). 2. Cue → SubtitleItem. 3. Thông báo lỗi tiếng Việt cho từng kind.",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/importers.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "readSrt (và về sau readAudio/readPng).",
+            "verification": "Tạo mới; packages/editor-adapter/src/captions.ts tồn tại, tái dùng không sửa."
+          },
+          {
+            "path": "src/features/editor/Timeline.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Bật nút Phụ đề + input file ẩn.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/PropertiesPanel.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Form phụ đề.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/Preview.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Lớp phụ đề.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "tests/editor/timeline.test.ts",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Test cue→SubtitleItem và addSubtitles một bước undo.",
+            "verification": "Tạo ở TASK-001."
+          }
+        ],
+        "test": "TST-010: thêm phụ đề tay, end ≤ start bị chặn, hiển thị đúng khoảng; TST-011: import SRT 2 cue tiếng Việt (mẫu trong captions.test.ts) → 2 item đúng thời gian; tệp có lỗi → danh sách lỗi, chỉ cue hợp lệ được thêm; undo xóa toàn bộ lần import. node --test tests/editor/*.test.ts pass.",
+        "doneWhen": "AC-010, AC-011 (phần preview) đạt; test Node pass với output thật."
+      }
+    ],
+    "executionOrder": [
+      "TASK-008",
+      "TASK-009"
+    ],
+    "codingGroups": [
+      {
+        "name": "GĐ3 Văn bản & Phụ đề",
+        "taskIds": [
+          "TASK-008",
+          "TASK-009"
+        ],
+        "dependsOnGroups": [
+          "GĐ2 Thuộc tính"
+        ]
+      }
+    ],
+    "traceability": [
+      {
+        "requirementId": "REQ-009",
+        "acceptanceCriteria": [
+          "AC-009"
+        ],
+        "tasks": [
+          "TASK-008"
+        ],
+        "test": "TST-009 thủ công preview text tiếng Việt; phần xuất kiểm trong TST-022.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-010",
+        "acceptanceCriteria": [
+          "AC-010"
+        ],
+        "tasks": [
+          "TASK-009"
+        ],
+        "test": "TST-010 thủ công phụ đề tay; phần xuất trong TST-022.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-011",
+        "acceptanceCriteria": [
+          "AC-011"
+        ],
+        "tasks": [
+          "TASK-009"
+        ],
+        "test": "TST-011 node (cue→item, một bước undo) + thủ công import SRT hợp lệ/lỗi.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-016",
+        "acceptanceCriteria": [
+          "AC-016"
+        ],
+        "tasks": [
+          "TASK-008"
+        ],
+        "test": "TST-016a thủ công preview transform + khung hình file xuất (TST-022, ≤ 2 px).",
+        "result": "Not Run"
+      }
+    ],
+    "remainingRisks": [
+      {
+        "description": "Raster text bằng Canvas có thể khác nhẹ so với DOM preview (đo chữ, xuống dòng, font thiếu trên máy).",
+        "mitigation": "Dùng cùng fontStack và cùng thuật toán xuống dòng cho preview và raster; kiểm trực quan ở TST-022."
+      },
+      {
+        "description": "Các giả định chưa chốt (track Video nối tiếp, 'Cắt' là trim, danh sách font/bộ lọc/chuyển cảnh/tốc độ, độ phân giải 720p) có thể khác mong muốn.",
+        "mitigation": "Đã ghi trong openQuestions; đều là lựa chọn đảo ngược được trong timelineModel/effects/size_for."
+      }
+    ]
+  }
+}

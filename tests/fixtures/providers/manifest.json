@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "note": "Fixtures here are contract mocks driven by crates/connectors/src/contracts.rs. They are NOT evidence that any real provider connector passed.",
+  "fixtures": [
+    { "id": "fake-pagination-cursor", "evidenceKind": "contract-mock", "covers": ["pagination", "cursor", "replay"] },
+    { "id": "fake-tombstone", "evidenceKind": "contract-mock", "covers": ["tombstone"] },
+    { "id": "fake-faults-401-403-429-timeout", "evidenceKind": "contract-mock", "covers": ["401", "403", "429", "timeout"] },
+    { "id": "fake-send-idempotency-unknown", "evidenceKind": "contract-mock", "covers": ["idempotency", "unknown", "reconcile"] },
+    { "id": "fake-account-isolation", "evidenceKind": "contract-mock", "covers": ["account-isolation"] }
+  ],
+  "realAccountAcceptance": {
+    "gmail": "Not Run",
+    "outlook": "Not Run",
+    "zalo": "Not Run",
+    "messenger": "Not Run"
+  }
+}

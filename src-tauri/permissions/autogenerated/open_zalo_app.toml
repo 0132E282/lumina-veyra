@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-zalo-app"
+description = "Enables the open_zalo_app command without any pre-configured scope."
+commands.allow = ["open_zalo_app"]
+
+[[permission]]
+identifier = "deny-open-zalo-app"
+description = "Denies the open_zalo_app command without any pre-configured scope."
+commands.deny = ["open_zalo_app"]

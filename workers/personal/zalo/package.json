@@ -1,0 +1,11 @@
+{
+  "name": "lumina-zalo-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "zca-js": "2.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8"
+  }
+}

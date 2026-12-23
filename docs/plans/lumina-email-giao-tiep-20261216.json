@@ -1,0 +1,1161 @@
+{
+  "title": "Lumina Veyra: Gmail, inbox hợp nhất, compose/outbox, Outlook, danh bạ/tìm kiếm và tray/notification",
+  "description": "Plan con Email và giao tiếp (G2) của roadmap Lumina Veyra: TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1).",
+  "tags": [
+    "email",
+    "gmail",
+    "outlook",
+    "inbox",
+    "search",
+    "notifications",
+    "rust",
+    "react",
+    "lumina-veyra"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "G2 Email và giao tiếp nền tảng: Gmail end-to-end, inbox/offline/send đối soát; Outlook và local productivity theo AC.",
+      "inScope": "Task TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011 của plan gốc docs/plans/lumina-veyra-full-system-20261212.json (milestone G2); yêu cầu REQ-003, REQ-004, REQ-005, REQ-009, REQ-010, REQ-011, REQ-012, REQ-024, BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, BR-007.",
+      "outOfScope": "Task thuộc plan con khác: Nền tảng desktop (G0+G1) (TASK-001, TASK-002, TASK-003, TASK-004, TASK-005, TASK-015), Chat cá nhân (G5) (TASK-012, TASK-013, TASK-014, TASK-030), Media và editor (G3) (TASK-016, TASK-017, TASK-018, TASK-019, TASK-020), Đăng bài và lịch (G4) (TASK-021, TASK-022, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027), AI Video (G7+G8+G9) (TASK-033, TASK-034, TASK-035, TASK-036), Voice-over EverAI (G10) (TASK-037), Hardening và phát hành (G6) (TASK-028, TASK-029, TASK-031, TASK-032). Không commit/push/deploy, không ghi real database, không gửi dữ liệu ra ngoài/không gọi provider có tính phí ngoài test account/kịch bản được phép (planningNotes plan gốc).",
+      "currentState": "Trạng thái task theo plan gốc (giữ nguyên, không cập nhật ở bước chia plan): IN_PROGRESS=5, TODO=1. Chi tiết: TASK-006 IN_PROGRESS; TASK-007 IN_PROGRESS; TASK-008 IN_PROGRESS; TASK-009 TODO; TASK-010 IN_PROGRESS; TASK-011 IN_PROGRESS. Evidence từng task giữ nguyên trong trường evidence. Lệch đường dẫn khi lập plan con 2026-12-16: thư mục apps/desktop/ không còn trong repo (source desktop nằm ở src/ và src-tauri/ gốc); filesToChange gốc giữ nguyên, coder phải ánh xạ trước khi sửa.",
+      "phase": "Email và giao tiếp (G2)",
+      "roadmap": "docs/plans/lumina-veyra-roadmap-20261216.json",
+      "sourcePlan": "docs/plans/lumina-veyra-full-system-20261212.json",
+      "milestones": [
+        "G2"
+      ],
+      "dependsOnPlans": [
+        {
+          "plan": "Nền tảng desktop (G0+G1)",
+          "path": "docs/plans/lumina-nen-tang-desktop-20261216.json",
+          "requiredTasks": [
+            "TASK-001",
+            "TASK-002",
+            "TASK-003",
+            "TASK-004",
+            "TASK-005"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "Hardening và phát hành (G6)"
+      ],
+      "externalTaskDependencies": [
+        "TASK-001",
+        "TASK-002",
+        "TASK-003",
+        "TASK-004",
+        "TASK-005"
+      ],
+      "filesToChange": [
+        "apps/desktop/src-tauri/src/lifecycle.rs",
+        "apps/desktop/src-tauri/src/notifications.rs",
+        "apps/desktop/src/features/contacts/ContactsPage.tsx",
+        "apps/desktop/src/features/inbox/Compose.tsx",
+        "apps/desktop/src/features/inbox/ConversationView.tsx",
+        "apps/desktop/src/features/inbox/InboxPage.tsx",
+        "apps/desktop/src/features/search/SearchPage.tsx",
+        "apps/desktop/src/features/settings/NotificationSettings.tsx",
+        "crates/connectors/src/gmail/mod.rs",
+        "crates/connectors/src/gmail/oauth.rs",
+        "crates/connectors/src/gmail/send.rs",
+        "crates/connectors/src/gmail/sync.rs",
+        "crates/connectors/src/outlook/mod.rs",
+        "crates/connectors/src/outlook/oauth.rs",
+        "crates/connectors/src/outlook/sync.rs",
+        "crates/core/src/contacts.rs",
+        "crates/core/src/inbox.rs",
+        "crates/core/src/outbox.rs",
+        "crates/store/src/search.rs"
+      ],
+      "confirmedDecisions": [
+        "Personal connectors theo khả năng thực tế",
+        "Người dùng xác nhận có thể bắt đầu triển khai theo plan ngay sau khi plan được chốt; từng bước vẫn tuân theo dependency và provider/cost/data gates đã nêu."
+      ],
+      "taskAcceptancePolicy": "AC cấp yêu cầu được nghiệm thu tổng hợp sau các task đóng góp. Mỗi task nghiệm thu đúng phạm vi inScope và test/doneWhen riêng; không coi bootstrap phải hoàn tất mọi màn hình, và không đánh toàn REQ DONE chỉ vì một task thành phần xong.",
+      "idNamespaceNote": "Mã TASK/REQ/BR/AC trong plan này là mã của plan gốc docs/plans/lumina-veyra-full-system-20261212.json; roadmap CapCut dùng bộ mã riêng trùng số (TASK-001.., REQ-001..), khi tham chiếu chéo phải ghi kèm tên plan (vd capcut-gd1:TASK-004)."
+    },
+    "requirements": [
+      {
+        "id": "REQ-003",
+        "title": "Gmail OAuth, đọc/đồng bộ, soạn/trả lời và thao tác thư theo quyền",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-003"
+        ]
+      },
+      {
+        "id": "REQ-004",
+        "title": "Outlook đồng bộ gia tăng qua connector độc lập",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-004"
+        ]
+      },
+      {
+        "id": "REQ-005",
+        "title": "Hộp thư hợp nhất có lọc account/kênh và unread trung thực",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-005"
+        ]
+      },
+      {
+        "id": "REQ-009",
+        "title": "Danh bạ, nhãn/ghi chú, tìm kiếm cục bộ",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-009"
+        ]
+      },
+      {
+        "id": "REQ-010",
+        "title": "Offline, reconnect, đồng bộ có cursor và dedup bền vững",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-010"
+        ]
+      },
+      {
+        "id": "REQ-011",
+        "title": "Bảo vệ credential, IPC, account isolation và nội dung không tin cậy",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-011"
+        ]
+      },
+      {
+        "id": "REQ-012",
+        "title": "Thông báo native, tray và lựa chọn chạy nền rõ ràng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-012"
+        ]
+      },
+      {
+        "id": "REQ-024",
+        "title": "UI tiếng Việt, bàn phím, accessibility và editor workspace",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-024"
+        ]
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-001",
+        "title": "Không gửi/đăng ngoài payload và phạm vi người dùng đã duyệt",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-026"
+        ]
+      },
+      {
+        "id": "BR-002",
+        "title": "Không retry side effect chưa rõ kết quả một cách mù quáng",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-027"
+        ]
+      },
+      {
+        "id": "BR-003",
+        "title": "Chỉ một bên có quyền thực thi một lịch",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-028"
+        ]
+      },
+      {
+        "id": "BR-004",
+        "title": "Không trình bày capability hoặc lịch sử giả",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-029"
+        ]
+      },
+      {
+        "id": "BR-005",
+        "title": "Cursor và dữ liệu sync commit cùng transaction",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-030"
+        ]
+      },
+      {
+        "id": "BR-006",
+        "title": "Project/render/post dùng revision bất biến và optimistic concurrency",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-031"
+        ]
+      },
+      {
+        "id": "BR-007",
+        "title": "Quyền native và secret chỉ qua boundary allowlist",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-032"
+        ]
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-003",
+        "requirements": [
+          "REQ-003"
+        ],
+        "criterion": "Tài khoản Gmail test thật hoàn thành OAuth, initial/incremental sync, đọc/reply/attachment và xử lý scope thiếu; không gửi tin ngoài kịch bản người dùng đã cho phép khi chạy test.",
+        "testIds": [
+          "TST-003"
+        ]
+      },
+      {
+        "id": "AC-004",
+        "requirements": [
+          "REQ-004"
+        ],
+        "criterion": "Outlook test thật đồng bộ hai folder với cursor riêng, update/delete/move và reconnect không trùng hay mất dữ liệu đã xác nhận.",
+        "testIds": [
+          "TST-004"
+        ]
+      },
+      {
+        "id": "AC-005",
+        "requirements": [
+          "REQ-005"
+        ],
+        "criterion": "Inbox page 50 lọc theo account/kênh, chọn hội thoại không lẫn account; unread unknown khác 0; nguồn chưa connector không tạo tin/số đếm giả.",
+        "testIds": [
+          "TST-005"
+        ]
+      },
+      {
+        "id": "AC-009",
+        "requirements": [
+          "REQ-009"
+        ],
+        "criterion": "Tìm kiếm corpus Việt/Anh và filter account đúng; link danh bạ chỉ khi người dùng chọn; không tự merge theo tên/avatar; không index bí mật.",
+        "testIds": [
+          "TST-009"
+        ]
+      },
+      {
+        "id": "AC-010",
+        "requirements": [
+          "REQ-010"
+        ],
+        "criterion": "Replay sync page sau crash không nhân đôi; cursor cùng transaction dữ liệu; offline vẫn đọc cache/soạn draft; stale và pending rõ ràng.",
+        "testIds": [
+          "TST-010"
+        ]
+      },
+      {
+        "id": "AC-011",
+        "requirements": [
+          "REQ-011"
+        ],
+        "criterion": "Frontend/DB content/log/diagnostic không lộ token; custom IPC kiểm resource scope; HTML/remote image/native command và path traversal có negative tests.",
+        "testIds": [
+          "TST-011"
+        ]
+      },
+      {
+        "id": "AC-012",
+        "requirements": [
+          "REQ-012"
+        ],
+        "criterion": "Tray close khác Quit; thông báo native theo setting/mute/lock; không có lời hứa job tiếp tục sau Quit khi không daemon.",
+        "testIds": [
+          "TST-012"
+        ]
+      },
+      {
+        "id": "AC-024",
+        "requirements": [
+          "REQ-024"
+        ],
+        "criterion": "17 màn hình đặc tả có loading/empty/error/offline/permission/unknown phù hợp; tiếng Việt, keyboard, focus/200% scale và contrast được kiểm có evidence.",
+        "testIds": [
+          "TST-024"
+        ]
+      },
+      {
+        "id": "AC-026",
+        "requirements": [
+          "BR-001"
+        ],
+        "criterion": "Sửa content/media/target/time làm grant cũ vô hiệu; scheduler chỉ chạy grant còn hợp lệ.",
+        "testIds": [
+          "TST-026"
+        ]
+      },
+      {
+        "id": "AC-027",
+        "requirements": [
+          "BR-002"
+        ],
+        "criterion": "Timeout/crash sau dispatch giữ unknown; reconcile trước retry; thiếu remote evidence chuyển needs_review.",
+        "testIds": [
+          "TST-027"
+        ]
+      },
+      {
+        "id": "AC-028",
+        "requirements": [
+          "BR-003"
+        ],
+        "criterion": "Local và provider_scheduled không cùng publish; chỉ báo remote-scheduled sau remote ID xác nhận.",
+        "testIds": [
+          "TST-028"
+        ]
+      },
+      {
+        "id": "AC-029",
+        "requirements": [
+          "BR-004"
+        ],
+        "criterion": "Unknown unread không là 0, partial history có coverage, provider Page/OA không thay personal.",
+        "testIds": [
+          "TST-029"
+        ]
+      },
+      {
+        "id": "AC-030",
+        "requirements": [
+          "BR-005"
+        ],
+        "criterion": "Crash giữa page/cursor replay an toàn, tombstone đúng account và không xóa vì page thiếu item.",
+        "testIds": [
+          "TST-030"
+        ]
+      },
+      {
+        "id": "AC-031",
+        "requirements": [
+          "BR-006"
+        ],
+        "criterion": "Stale save bị conflict; sửa project không đổi artifact lịch cũ; grant gắn revision/hash.",
+        "testIds": [
+          "TST-031"
+        ]
+      },
+      {
+        "id": "AC-032",
+        "requirements": [
+          "BR-007"
+        ],
+        "criterion": "Custom command/resource/account/path đều kiểm ở Rust; worker media không có provider token.",
+        "testIds": [
+          "TST-032"
+        ]
+      }
+    ],
+    "assumptions": [
+      "Gmail trước Outlook; YouTube trước publisher khác là thứ tự đề xuất."
+    ],
+    "openQuestions": [
+      "Q-PATH-01: filesToChange gốc dùng apps/desktop/ nhưng thư mục không còn; ánh xạ sang src/, src-tauri/ theo quyết định ở plan Nền tảng desktop."
+    ],
+    "blockers": [
+      "PATH-DRIFT (ghi nhận khi chia plan): TASK-007: apps/desktop/src/features/inbox/InboxPage.tsx, apps/desktop/src/features/inbox/ConversationView.tsx | TASK-008: apps/desktop/src/features/inbox/Compose.tsx | TASK-010: apps/desktop/src/features/contacts/ContactsPage.tsx, apps/desktop/src/features/search/SearchPage.tsx | TASK-011: apps/desktop/src-tauri/src/lifecycle.rs, apps/desktop/src-tauri/src/notifications.rs, apps/desktop/src/features/settings/NotificationSettings.tsx"
+    ],
+    "technicalSolution": "Trích từ technicalSolution của plan gốc docs/plans/lumina-veyra-full-system-20261212.json, chỉ phần liên quan Email và giao tiếp (G2):\nĐọc thiết kế canonical ở system/architecture.md, system/data-and-contracts.md, system/integrations.md, system/video-pipeline.md và design/ux-ui.md.\nLuồng: React UI → Tauri typed IPC → Rust services → repositories/vault/connectors. SQLite local điều phối một writer và durable jobs. Không HTTP loopback mặc định hoặc SQL trực tiếp từ UI.\nEmail/chat từ xa là nguồn chuẩn; nháp/project/post/schedule local là nguồn chuẩn; cursor transaction với sync page. Media lớn ở managed filesystem, metadata và immutable references ở DB.\nTriển khai ngoài máy và external writes không được thực hiện bởi plan này. Các native/provider acceptance cần kịch bản và tài khoản test được phép; không tự gửi/đăng trong lúc chỉ làm tài liệu.\n\nPhụ thuộc chéo plan con (từ dependencies gốc):\n- TASK-001 (Nền tảng desktop (G0+G1)) cần cho: TASK-011\n- TASK-002 (Nền tảng desktop (G0+G1)) cần cho: TASK-007\n- TASK-003 (Nền tảng desktop (G0+G1)) cần cho: TASK-007, TASK-010\n- TASK-004 (Nền tảng desktop (G0+G1)) cần cho: TASK-006, TASK-007, TASK-011\n- TASK-005 (Nền tảng desktop (G0+G1)) cần cho: TASK-006, TASK-009",
+    "tasks": [
+      {
+        "id": "TASK-006",
+        "title": "Gmail OAuth và đồng bộ đọc gia tăng",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-003",
+          "REQ-010",
+          "BR-005",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-003",
+          "AC-010",
+          "AC-030",
+          "AC-032"
+        ],
+        "inScope": "Thêm Gmail desktop OAuth flow (state/PKCE khi phù hợp, minimum scopes), token vault reference, initial backfill có coverage và incremental history sync theo account; cursor/data page commit nguyên tử và xử lý expired history có giới hạn.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-004",
+          "TASK-005"
+        ],
+        "approach": "OAuth desktop, minimum scopes, backfill coverage và history cursor; reset cursor có giới hạn, không xóa cache nhầm.",
+        "test": "OAuth cancel/state mismatch; full/incremental sync, history expired, reconnect và hai account không lẫn.",
+        "testIds": [
+          "TST-003",
+          "TST-010",
+          "TST-030",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: OAuth cancel/state mismatch; full/incremental sync, history expired, reconnect và hai account không lẫn. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/gmail/mod.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in crates/connectors/src/gmail: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/gmail/oauth.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Desktop OAuth state, callback validation, scopes and secure vault handoff.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/gmail/sync.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Provider pagination, cursor persistence, coverage and reconnect/recovery mapping.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Mock-only: cargo test oauth (PKCE RFC7636 vector, state mismatch/cancel) and gmail sync fake (5 passed: backfill, incremental, history expired reset keeps cache, resume, two accounts, reauth). Not done: HTTP transport, token exchange/refresh, OAuth client, any real Gmail account."
+        ]
+      },
+      {
+        "id": "TASK-007",
+        "title": "Inbox hợp nhất và chi tiết hội thoại",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-005",
+          "REQ-024",
+          "BR-004"
+        ],
+        "acceptanceCriteria": [
+          "AC-005",
+          "AC-024",
+          "AC-029"
+        ],
+        "inScope": "Tạo inbox hội thoại hợp nhất với keyset pagination/filter theo account/provider, reading pane, unread null/known, stale/offline/partial-history state; UI chỉ đọc DTO từ backend và không dựng tin/unread cho connector chưa hỗ trợ.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-002",
+          "TASK-003",
+          "TASK-004",
+          "TASK-006"
+        ],
+        "approach": "Keyset page/filter account, unread unknown, reading pane, stale/offline/partial coverage; không gọi provider từ UI.",
+        "test": "Page có timestamp trùng, filter đổi giữa page, backfill chưa xong và offline; UI không giả unread/tin.",
+        "testIds": [
+          "TST-005",
+          "TST-024",
+          "TST-029"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Page có timestamp trùng, filter đổi giữa page, backfill chưa xong và offline; UI không giả unread/tin. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/features/inbox/InboxPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/inbox/ConversationView.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/inbox.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the inbox.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "core/inbox.rs cargo test 3 passed (equal-timestamp keyset paging, filter-bound cursor, unread null, stale/partial/unavailable coverage). UI InboxPage/ConversationView are props-only, not wired or run. Depends on TASK-006 (mock only)."
+        ]
+      },
+      {
+        "id": "TASK-008",
+        "title": "Email compose, attachment và outbox đối soát",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-003",
+          "REQ-010",
+          "REQ-011",
+          "BR-001",
+          "BR-002",
+          "BR-006",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-003",
+          "AC-010",
+          "AC-011",
+          "AC-026",
+          "AC-027",
+          "AC-031",
+          "AC-032"
+        ],
+        "inScope": "Tạo email compose draft theo account/conversation revision, attachment validation, confirmation snapshot của recipient/body/account, immutable outbox intent, MIME threading và reconcile state unknown sau timeout; không retry gửi mù.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-006",
+          "TASK-007"
+        ],
+        "approach": "Draft version, preview account/recipient, immutable outbox, reconcile unknown và threading MIME.",
+        "test": "Double click gửi chỉ một local intent; đổi revision invalidates confirmation; timeout sau accept không blind retry.",
+        "testIds": [
+          "TST-003",
+          "TST-010",
+          "TST-011",
+          "TST-026",
+          "TST-027",
+          "TST-031",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Double click gửi chỉ một local intent; đổi revision invalidates confirmation; timeout sau accept không blind retry. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/features/inbox/Compose.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/outbox.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the outbox.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/gmail/send.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the send.rs module in crates/connectors/src/gmail, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "core/outbox.rs 4 tests + gmail/send.rs 2 tests passed (single intent on double click, revision invalidates confirmation, unknown never retried, MIME threading/injection). Missing: Compose.tsx, attachments in MIME, real Gmail send transport."
+        ]
+      },
+      {
+        "id": "TASK-009",
+        "title": "Outlook Graph connector theo folder",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-004",
+          "REQ-010",
+          "BR-005"
+        ],
+        "acceptanceCriteria": [
+          "AC-004",
+          "AC-010",
+          "AC-030"
+        ],
+        "inScope": "Thêm Outlook Graph connector theo account/folder: OAuth/account kind, folder delta cursor, pagination, create/update/move/delete mapping, read/reply capability và reauth/expired-cursor handling.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-005",
+          "TASK-007",
+          "TASK-008"
+        ],
+        "approach": "OAuth theo account kind, folder-scoped delta, move/delete mapping và reply adapter.",
+        "test": "Hai folder, paginated delta, move/read/delete, expired cursor và real-account read/reply theo kịch bản được phép.",
+        "testIds": [
+          "TST-004",
+          "TST-010",
+          "TST-030"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Hai folder, paginated delta, move/read/delete, expired cursor và real-account read/reply theo kịch bản được phép. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/outlook/mod.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in crates/connectors/src/outlook: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/outlook/oauth.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Desktop OAuth state, callback validation, scopes and secure vault handoff.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/outlook/sync.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Provider pagination, cursor persistence, coverage and reconnect/recovery mapping.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      },
+      {
+        "id": "TASK-010",
+        "title": "Danh bạ, nhãn và tìm kiếm local",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-009",
+          "BR-004",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-009",
+          "AC-029",
+          "AC-032"
+        ],
+        "inScope": "Thêm contacts do người dùng quản lý, identity link chỉ khi xác nhận, local labels/notes và tìm kiếm FTS account-scoped cho subject/plain text/contact/title; không index token/cookie/raw HTML.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-007"
+        ],
+        "approach": "Contact identity links chủ động, local labels rõ semantics; FTS và search account-scoped.",
+        "test": "Corpus Việt/Anh có/không dấu, tên trùng khác kênh; search không trả account ngoài filter hoặc secret.",
+        "testIds": [
+          "TST-009",
+          "TST-029",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Corpus Việt/Anh có/không dấu, tên trùng khác kênh; search không trả account ngoài filter hoặc secret. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/core/src/contacts.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the contacts.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/store/src/search.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the search.rs module in crates/store/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/contacts/ContactsPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/search/SearchPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "store FTS (tests/store/search.rs 3 passed: VN with/without diacritics, account scoping, HTML/injection) and core/contacts.rs 1 passed. Missing: ContactsPage/SearchPage UI; no benchmark."
+        ]
+      },
+      {
+        "id": "TASK-011",
+        "title": "Tray, notification và chính sách background",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-012",
+          "REQ-024",
+          "BR-003"
+        ],
+        "acceptanceCriteria": [
+          "AC-012",
+          "AC-024",
+          "AC-028"
+        ],
+        "inScope": "Thêm native tray lifecycle và notification settings: close-to-tray so với Quit, DND/mute, app lock, notification preview privacy và trạng thái job đang chạy; autostart chỉ khi người dùng bật.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-001",
+          "TASK-004",
+          "TASK-007"
+        ],
+        "approach": "Close-to-tray, Quit rõ ràng, native notification privacy/mute; không tự bật autostart ngoài lựa chọn người dùng.",
+        "test": "Từng OS: close/tray/Quit, vault/app lock, DND và preview; không hứa còn chạy sau Quit.",
+        "testIds": [
+          "TST-012",
+          "TST-024",
+          "TST-028"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Từng OS: close/tray/Quit, vault/app lock, DND và preview; không hứa còn chạy sau Quit. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src-tauri/src/lifecycle.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the lifecycle.rs module in apps/desktop/src-tauri/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/notifications.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the notifications.rs module in apps/desktop/src-tauri/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/settings/NotificationSettings.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Policy only: lifecycle.rs and notifications.rs 3 tests passed. Not done: native tray, real notifications, app lock, autostart plugin, per-OS evidence. NotificationSettings.tsx props-only."
+        ]
+      }
+    ],
+    "executionOrder": [
+      "TASK-006",
+      "TASK-007",
+      "TASK-008",
+      "TASK-010",
+      "TASK-011",
+      "TASK-009"
+    ],
+    "milestones": [
+      {
+        "id": "G2",
+        "title": "Email và giao tiếp nền tảng",
+        "tasks": [
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011"
+        ],
+        "exitCriteria": "Gmail end-to-end, inbox/offline/send đối soát; Outlook và local productivity theo AC.",
+        "size": "L"
+      }
+    ],
+    "codingGroups": [
+      {
+        "id": "CG-04",
+        "title": "Gmail, inbox và local productivity",
+        "tasks": [
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011"
+        ],
+        "dependsOnGroups": [
+          "CG-01",
+          "CG-02",
+          "CG-03"
+        ],
+        "note": null
+      }
+    ],
+    "traceability": [
+      {
+        "requirement": "REQ-003",
+        "acceptanceCriteria": [
+          "AC-003"
+        ],
+        "tasks": [
+          "TASK-006",
+          "TASK-008"
+        ],
+        "tests": [
+          "TST-003"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-004",
+        "acceptanceCriteria": [
+          "AC-004"
+        ],
+        "tasks": [
+          "TASK-009"
+        ],
+        "tests": [
+          "TST-004"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-005",
+        "acceptanceCriteria": [
+          "AC-005"
+        ],
+        "tasks": [
+          "TASK-007"
+        ],
+        "tests": [
+          "TST-005"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-009",
+        "acceptanceCriteria": [
+          "AC-009"
+        ],
+        "tasks": [
+          "TASK-010"
+        ],
+        "tests": [
+          "TST-009"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-010",
+        "acceptanceCriteria": [
+          "AC-010"
+        ],
+        "tasks": [
+          "TASK-006",
+          "TASK-008",
+          "TASK-009"
+        ],
+        "tests": [
+          "TST-010"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-003 (Nền tảng desktop (G0+G1))",
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-011",
+        "acceptanceCriteria": [
+          "AC-011"
+        ],
+        "tasks": [
+          "TASK-008"
+        ],
+        "tests": [
+          "TST-011"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-002 (Nền tảng desktop (G0+G1))",
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-029 (Hardening và phát hành (G6))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-012",
+        "acceptanceCriteria": [
+          "AC-012"
+        ],
+        "tasks": [
+          "TASK-011"
+        ],
+        "tests": [
+          "TST-012"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-024",
+        "acceptanceCriteria": [
+          "AC-024"
+        ],
+        "tasks": [
+          "TASK-007",
+          "TASK-011"
+        ],
+        "tests": [
+          "TST-024"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-001 (Nền tảng desktop (G0+G1))",
+          "TASK-018 (Media và editor (G3))",
+          "TASK-021 (Đăng bài và lịch (G4))",
+          "TASK-029 (Hardening và phát hành (G6))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-001",
+        "acceptanceCriteria": [
+          "AC-026"
+        ],
+        "tasks": [
+          "TASK-008"
+        ],
+        "tests": [
+          "TST-026"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-021 (Đăng bài và lịch (G4))",
+          "TASK-022 (Đăng bài và lịch (G4))",
+          "TASK-023 (Đăng bài và lịch (G4))",
+          "TASK-024 (Đăng bài và lịch (G4))",
+          "TASK-025 (Đăng bài và lịch (G4))",
+          "TASK-026 (Đăng bài và lịch (G4))",
+          "TASK-027 (Đăng bài và lịch (G4))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-002",
+        "acceptanceCriteria": [
+          "AC-027"
+        ],
+        "tasks": [
+          "TASK-008"
+        ],
+        "tests": [
+          "TST-027"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-012 (Chat cá nhân (G5))",
+          "TASK-013 (Chat cá nhân (G5))",
+          "TASK-014 (Chat cá nhân (G5))",
+          "TASK-022 (Đăng bài và lịch (G4))",
+          "TASK-023 (Đăng bài và lịch (G4))",
+          "TASK-024 (Đăng bài và lịch (G4))",
+          "TASK-025 (Đăng bài và lịch (G4))",
+          "TASK-027 (Đăng bài và lịch (G4))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-003",
+        "acceptanceCriteria": [
+          "AC-028"
+        ],
+        "tasks": [
+          "TASK-011"
+        ],
+        "tests": [
+          "TST-028"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-022 (Đăng bài và lịch (G4))",
+          "TASK-023 (Đăng bài và lịch (G4))",
+          "TASK-024 (Đăng bài và lịch (G4))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-004",
+        "acceptanceCriteria": [
+          "AC-029"
+        ],
+        "tasks": [
+          "TASK-007",
+          "TASK-010"
+        ],
+        "tests": [
+          "TST-029"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-012 (Chat cá nhân (G5))",
+          "TASK-013 (Chat cá nhân (G5))",
+          "TASK-014 (Chat cá nhân (G5))",
+          "TASK-026 (Đăng bài và lịch (G4))",
+          "TASK-030 (Chat cá nhân (G5))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-005",
+        "acceptanceCriteria": [
+          "AC-030"
+        ],
+        "tasks": [
+          "TASK-006",
+          "TASK-009"
+        ],
+        "tests": [
+          "TST-030"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-003 (Nền tảng desktop (G0+G1))",
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-006",
+        "acceptanceCriteria": [
+          "AC-031"
+        ],
+        "tasks": [
+          "TASK-008"
+        ],
+        "tests": [
+          "TST-031"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-003 (Nền tảng desktop (G0+G1))",
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-017 (Media và editor (G3))",
+          "TASK-018 (Media và editor (G3))",
+          "TASK-019 (Media và editor (G3))",
+          "TASK-020 (Media và editor (G3))",
+          "TASK-021 (Đăng bài và lịch (G4))",
+          "TASK-022 (Đăng bài và lịch (G4))",
+          "TASK-027 (Đăng bài và lịch (G4))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-007",
+        "acceptanceCriteria": [
+          "AC-032"
+        ],
+        "tasks": [
+          "TASK-006",
+          "TASK-008",
+          "TASK-010"
+        ],
+        "tests": [
+          "TST-032"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-002 (Nền tảng desktop (G0+G1))",
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-012 (Chat cá nhân (G5))",
+          "TASK-013 (Chat cá nhân (G5))",
+          "TASK-014 (Chat cá nhân (G5))",
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-016 (Media và editor (G3))",
+          "TASK-017 (Media và editor (G3))",
+          "TASK-020 (Media và editor (G3))",
+          "TASK-029 (Hardening và phát hành (G6))",
+          "TASK-030 (Chat cá nhân (G5))",
+          "TASK-031 (Hardening và phát hành (G6))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      }
+    ],
+    "remainingRisks": [
+      "R-005 Provider thiếu idempotency/query reconciliation có thể gây duplicate; unknown cần review và không hứa exactly-once.",
+      "R-009 OAuth review/quota/provider consent/hosting có thời gian và chi phí chưa xác định; không đưa vào deadline cam kết."
+    ]
+  }
+}

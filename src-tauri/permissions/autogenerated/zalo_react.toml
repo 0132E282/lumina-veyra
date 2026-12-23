@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-react"
+description = "Enables the zalo_react command without any pre-configured scope."
+commands.allow = ["zalo_react"]
+
+[[permission]]
+identifier = "deny-zalo-react"
+description = "Denies the zalo_react command without any pre-configured scope."
+commands.deny = ["zalo_react"]

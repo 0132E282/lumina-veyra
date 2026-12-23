@@ -1,0 +1,46 @@
+import { cleanRichHtml } from '../inbox/rich-html.ts';
+export type Signature = { id: string; name: string; text: string; html?: string };
+export type SignatureBook = { items: Signature[]; newMail: string; replies: string };
+const KEY = 'mail-signatures';
+
+function readAll() {
+  const data = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+  return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+}
+
+export function getSignatures(account: string): SignatureBook {
+  const empty = { items: [], newMail: '', replies: '' };
+  try {
+    const saved = readAll()[account.toLowerCase()];
+    if (!saved) return empty;
+    if (Array.isArray(saved.items)) {
+      const items = saved.items.filter((s: Signature) => typeof s?.id === 'string' && typeof s.name === 'string' && typeof s.text === 'string');
+      const ids = new Set(items.map((s: Signature) => s.id));
+      return { items, newMail: ids.has(saved.newMail) ? saved.newMail : '', replies: ids.has(saved.replies) ? saved.replies : '' };
+    }
+    // Read the previous single signature until the user saves the new list.
+    if (typeof saved.text !== 'string' || !saved.text) return empty;
+    return { items: [{ id: 'legacy', name: 'Chữ ký 1', text: saved.text.slice(0, 2000) }],
+      newMail: saved.newMail === false ? '' : 'legacy', replies: saved.replies === false ? '' : 'legacy' };
+  } catch { return empty; }
+}
+
+export function saveSignatures(account: string, book: SignatureBook) {
+  const all = readAll();
+  all[account.toLowerCase()] = book;
+  localStorage.setItem(KEY, JSON.stringify(all));
+}
+
+const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export function withSignature(account: string, kind: 'newMail' | 'replies', text: string, html: string | undefined, override?: string) {
+  const book = getSignatures(account);
+  const item = book.items.find(item => item.id === (override ?? book[kind]));
+  const sig = item?.text.trim();
+  const formatted = typeof item?.html === "string" && cleanRichHtml(item.html);
+  if (!sig) return { text, html };
+  return {
+    text: `${text}\n\n${sig}`,
+    html: `${html ?? escapeHtml(text).replace(/\n/g, '<br>')}<p><br></p><div>${formatted || escapeHtml(sig).replace(/\n/g, '<br>')}</div>`,
+  };
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-everai-tts-get-request"
+description = "Enables the everai_tts_get_request command without any pre-configured scope."
+commands.allow = ["everai_tts_get_request"]
+
+[[permission]]
+identifier = "deny-everai-tts-get-request"
+description = "Denies the everai_tts_get_request command without any pre-configured scope."
+commands.deny = ["everai_tts_get_request"]

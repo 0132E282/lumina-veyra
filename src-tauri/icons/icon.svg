@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- macOS app icons sit inside a 824 px square on the 1024 px canvas; a full-bleed tile looks oversized in the Dock. -->
+  <rect x="100" y="100" width="824" height="824" rx="190" fill="#3569D4"/>
+  <path
+    transform="translate(512 512) scale(0.805) translate(-512 -512)"
+    d="M512 214 570 438 794 496 570 554 512 778 454 554 230 496 454 438Z"
+    fill="#FFFFFF"
+  />
+</svg>

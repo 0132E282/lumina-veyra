@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-messenger-send"
+description = "Enables the messenger_send command without any pre-configured scope."
+commands.allow = ["messenger_send"]
+
+[[permission]]
+identifier = "deny-messenger-send"
+description = "Denies the messenger_send command without any pre-configured scope."
+commands.deny = ["messenger_send"]

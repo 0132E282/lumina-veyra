@@ -1,0 +1,1192 @@
+{
+  "title": "Tái cấu trúc CSS toàn cục sang SCSS theo partial và token chung, không đổi giao diện",
+  "description": "Chuyển src/styles.css (2598 dòng), src/theme.css (602 dòng) và 2 CSS lazy sang SCSS: token/mixin chung, partial theo feature, entry main.scss giữ đúng thứ tự cascade; kiểm chứng bằng so sánh CSS biên dịch trước/sau; chia việc cho nhiều subagent song song.",
+  "tags": [
+    "frontend",
+    "css",
+    "scss",
+    "sass",
+    "refactor",
+    "design-tokens",
+    "vite",
+    "lumina-veyra"
+  ],
+  "createdAt": "2026-12-23",
+  "content": {
+    "meta": {
+      "objective": "Thay một file CSS khổng lồ bằng cấu trúc SCSS có token/mixin dùng chung và partial theo feature/component, với CSS đầu ra tương đương từng rule (cùng selector, cùng khai báo, cùng thứ tự) để giao diện không đổi.",
+      "inScope": "src/styles.css, src/theme.css, src/features/settings/settings-hover.css, src/features/chat/ai-workspace.css (không có src/features/system/*.css tại thời điểm khảo sát; nếu xuất hiện CSS mới trước khi đóng băng thì bổ sung vào manifest); các dòng import CSS trong src/main.tsx, src/features/settings/SettingsPage.tsx, src/features/ai/ProviderKeys.tsx, src/features/chat/AIWorkspace.tsx; package.json (devDependency sass, sau khi người dùng đồng ý); công cụ so sánh đặt ngoài repo.",
+      "outOfScope": "Đổi giao diện, đổi className trong TSX, đổi màu/khoảng cách, gộp/xóa rule trùng (đổi thứ tự cascade), chuyển literal sang CSS custom property mới, CSS Modules, đổi cấu hình cssMinify/lightningcss, commit/push.",
+      "currentState": {
+        "files": [
+          {
+            "path": "src/styles.css",
+            "lines": 2598,
+            "bytes": 235349,
+            "rules": 2248,
+            "declarations": 8229,
+            "atRules": "58 @media, 5 @container, 10 @keyframes",
+            "important": 17,
+            "customPropsDefined": 14,
+            "darkThemeRefs": 0
+          },
+          {
+            "path": "src/theme.css",
+            "lines": 602,
+            "bytes": 60665,
+            "rules": 546,
+            "declarations": 1805,
+            "atRules": "8 @media, 2 @keyframes",
+            "important": 2,
+            "customPropsDefined": 20,
+            "darkThemeRefs": 54
+          },
+          {
+            "path": "src/features/settings/settings-hover.css",
+            "lines": 123,
+            "bytes": 10082,
+            "rules": 95,
+            "declarations": 345,
+            "atRules": "3 @media",
+            "loadedBy": "SettingsPage.tsx dòng 16, ProviderKeys.tsx dòng 1 (chunk lazy ProviderKeys-*.css)",
+            "note": "File đổi từ 85 lên 123 dòng lúc 00:34 ngày 2026-12-23 trong lúc khảo sát → đang có người sửa song song, cần đóng băng CSS khi chuyển đổi."
+          },
+          {
+            "path": "src/features/chat/ai-workspace.css",
+            "lines": 194,
+            "bytes": 14640,
+            "rules": 142,
+            "atRules": "3 @media, 1 @container",
+            "darkThemeRefs": 7,
+            "loadedBy": "AIWorkspace.tsx (chunk lazy AIWorkspace-*.css)"
+          }
+        ],
+        "importOrder": "src/main.tsx: dòng 4 import \"@/styles.css\" → dòng 5 import \"@/features/settings/Appearance\" (TS, không import CSS) → dòng 6 import \"@/theme.css\". Bundle chính dist/assets/index-*.css = styles.css rồi theme.css; 2 file lazy được nạp sau, khi chunk tải.",
+        "noUrlNoFontNoImport": "Không có @import, url(), @font-face trong cả 4 file; font dùng system stack trong :root (styles.css dòng 1-17).",
+        "darkMode": "Dark mode chỉ bằng selector [data-theme=dark] (theme.css 54 chỗ, ai-workspace.css 7 chỗ); không dùng prefers-color-scheme. :root[data-theme=dark] ở theme.css dòng 11 ghi đè custom props.",
+        "customProps": "styles.css dòng 1-17 (:root --surface, --text, --muted, --border, --action, --focus, --danger, --shadow) và dòng 433 (:root --blue, --blue-dark, --blue-soft, --blue-line, --ink, --line); theme.css định nghĩa lại cho dark và thêm --base, --raised, --cal-*.",
+        "interleaving": "styles.css là nhật ký vá theo thời gian: 108 comment mục, khi nhóm theo feature thì có 420 đoạn liên tiếp (inbox 117 đoạn, editor 58, chat-ai 34, shell 45, misc 111). 321 selector lặp lại trong cùng file, 51 selector xuất hiện ở nhiều file (vd .conversation-image-grid ở styles.css:1504, :2347 và theme.css:210; .settings-integration-card ở styles.css:1253 và settings-hover.css:1).",
+        "mediaQueries": "Breakpoint thực dùng: max-width 1250/1240/1100/1050/920/900/800/760/700/680/640/600/560/500/430/360, min-width 921/1210; prefers-reduced-motion reduce/no-preference; hover:none; @container 860/720/700/380/150. Cùng giá trị nhưng khác khoảng trắng (vd '(max-width:900px)' và '(max-width: 900px)').",
+        "repeatedLiterals": "Màu: #fff 165 lần, #667085 69, #101828 42, #e4e7ec 39, #475467 36, #175cd3 36, #0068ff 28. Bo góc: 8px 94, 10px 45, 6px 38, 12px 38, 9px 29, 999px 25.",
+        "tooling": "Vite 7.3.8 (hỗ trợ sass/sass-embedded, chỉ modern API), esbuild 0.28.2, postcss 8.5.35 có sẵn trong node_modules; CHƯA có sass. Node tại /opt/homebrew/bin/node (không có trong PATH của shell agent). Repo KHÔNG phải git repository → không rollback bằng git được.",
+        "surveyArtifacts": "Script khảo sát tạm (ngoài repo, chỉ đọc): /tmp/scss-survey/an.cjs, runs.cjs, seg.cjs, groups.cjs, survey.cjs, conflicts.cjs, rulegrp.cjs.",
+        "nonAscii": "Ký tự không phải ASCII: chủ yếu trong comment (styles.css 49 dòng, theme.css 12), nhưng có cả trong selector/giá trị: button[aria-label=\"Phân loại\"], content:\"▍\", content:'▾', aria-label=\"Ẩn gợi ý\". Sass sẽ chèn @charset \"UTF-8\" khi gặp UTF-8; cần kiểm chứng esbuild minify trong Vite cho ra cùng byte.",
+        "syntaxCheck": "Không có '//' (Sass sẽ hiểu là comment), không có #{ hay $ trong 4 file; có calc() 77, min()/max()/minmax/clamp, color-mix() 9, var() 746 – Sass có thể rút gọn calc/min/max khi toàn hằng số → bộ so sánh phải bắt được.",
+        "regroupCost": "Thử gom rule theo feature (đổi thứ tự) với /tmp/scss-survey/conflicts.cjs: 2330 cặp có khả năng đảo thứ tự cascade (inbox->editor 613, ai-chat->editor 288, inbox->ai-chat 156...). Kết luận: giai đoạn chuyển đổi phải cắt theo đoạn liên tiếp, giữ nguyên thứ tự.",
+        "featureLoad": {
+          "method": "Gán mỗi rule vào feature theo regex tên class (/tmp/scss-survey/rulegrp.cjs, seg.cjs); đoạn = mục giữa hai comment cấp đỉnh, gán theo feature chiếm nhiều byte nhất.",
+          "styles.css (dòng/đoạn theo mục)": "inbox 1185/13, misc(dùng chung) 583/10, editor 304/9, chat-ai 146/5, mail 98/5, settings 91/3, shell 73/6, agent 50/1, calendar 36/1, projects 29/1",
+          "styles.css (rule/khai báo theo selector)": "inbox 962/3432, misc 384/1572, editor 256/965, chat-ai 154/549, shell 127/374, settings 122/410, projects 77/274, mail 68/256, agent 47/220, calendar 36/130, publishing 15/47",
+          "theme.css (dòng/đoạn)": "inbox 292/2, calendar 233/1, misc 63/2, agent 15/1",
+          "theme.css (rule)": "calendar 209, inbox 159, misc 66, chat-ai 38, editor 33, settings 19, agent 13, mail 9",
+          "settings-hover.css": "123 dòng, 95 rule (settings 41, misc 49, inbox 5)",
+          "ai-workspace.css": "194 dòng, 142 rule (chat-ai 134)"
+        },
+        "distBaseline": "dist/assets hiện có index-C8ABJaz1.css 254710 B, ProviderKeys-BpHpnouI.css 8836 B, AIWorkspace-B8R1kG3e.css 13410 B (build 00:34, có thể chưa khớp nguồn mới nhất → phải build lại làm baseline sau khi đóng băng)."
+      }
+    },
+    "requirements": [
+      {
+        "id": "REQ-001",
+        "title": "Toàn bộ CSS toàn cục (styles.css + theme.css) chuyển thành SCSS nhiều partial theo feature/component, một entry src/styles/main.scss",
+        "priority": "P0",
+        "source": "Yêu cầu người dùng 2026-12-23",
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-004",
+          "AC-007"
+        ]
+      },
+      {
+        "id": "REQ-002",
+        "title": "Tài nguyên chung: token Sass (màu, bo góc, khoảng cách, chữ, breakpoint) và mixin dùng lại; giữ nguyên CSS custom properties hiện có (--blue, --muted, --line, --ink...)",
+        "priority": "P0",
+        "source": "Yêu cầu người dùng 2026-12-23",
+        "acceptanceCriteria": [
+          "AC-005",
+          "AC-001"
+        ]
+      },
+      {
+        "id": "REQ-003",
+        "title": "Hai CSS lazy (settings-hover.css, ai-workspace.css) chuyển sang SCSS, vẫn nằm trong chunk lazy như hiện tại",
+        "priority": "P1",
+        "source": "Yêu cầu người dùng (src/features/**/*.css) + khảo sát dist/assets",
+        "acceptanceCriteria": [
+          "AC-002"
+        ]
+      },
+      {
+        "id": "REQ-004",
+        "title": "Không đổi giao diện: CSS biên dịch sau chuyển đổi tương đương rule-by-rule với bản gốc",
+        "priority": "P0",
+        "source": "Yêu cầu người dùng (không có môi trường chụp ảnh tự động)",
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-002",
+          "AC-003",
+          "AC-006"
+        ]
+      },
+      {
+        "id": "REQ-005",
+        "title": "Công cụ so sánh CSS trước/sau đặt ngoài repo, dùng cùng công cụ chuẩn hóa cho hai phía",
+        "priority": "P0",
+        "source": "Yêu cầu người dùng mục 3",
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-003",
+          "AC-007"
+        ]
+      },
+      {
+        "id": "REQ-006",
+        "title": "Chia việc cho nhiều subagent song song, mỗi agent sở hữu tập partial riêng; một agent làm khung + token/mixin + entry + công cụ trước",
+        "priority": "P1",
+        "source": "Yêu cầu người dùng mục 4",
+        "acceptanceCriteria": [
+          "AC-007"
+        ]
+      },
+      {
+        "id": "REQ-007",
+        "title": "Giữ bản gốc và đường rollback tới khi so sánh xanh và người dùng xem xong",
+        "priority": "P0",
+        "source": "Yêu cầu người dùng mục 4",
+        "acceptanceCriteria": [
+          "AC-008"
+        ]
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-001",
+        "rule": "Thứ tự cascade giữ nguyên tuyệt đối: mọi nội dung từ styles.css đứng trước mọi nội dung từ theme.css; trong từng file giữ đúng thứ tự gốc của rule.",
+        "source": "src/main.tsx dòng 4-6; 51 selector trùng giữa các file"
+      },
+      {
+        "id": "BR-002",
+        "rule": "settings-hover và ai-workspace vẫn được import từ đúng component hiện tại; không đưa vào main.scss (đưa vào sẽ đổi thời điểm nạp và thứ tự so với theme.css).",
+        "source": "dist/assets có ProviderKeys-*.css và AIWorkspace-*.css riêng"
+      },
+      {
+        "id": "BR-003",
+        "rule": "Cài gói sass là thay đổi dependency, chỉ làm khi người dùng đồng ý rõ ràng.",
+        "source": "Yêu cầu người dùng mục 2; CLAUDE.md (không cài package để kiểm tra)"
+      },
+      {
+        "id": "BR-004",
+        "rule": "Token/mixin chỉ được dùng khi biên dịch ra đúng văn bản CSS cũ: dùng biến Sass ($...) và @mixin (chép nội dung tại chỗ); cấm @extend/%placeholder (gộp selector về vị trí placeholder, đổi thứ tự); cấm thay literal bằng var(--x) mới (đổi hành vi dark mode).",
+        "source": "Suy ra từ REQ-004"
+      },
+      {
+        "id": "BR-005",
+        "rule": "Không nesting/gộp/sắp xếp lại rule trừ khi bộ so sánh strict vẫn xanh cho partial đó.",
+        "source": "Suy ra từ REQ-004 và BR-001"
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-001",
+        "requirements": [
+          "REQ-001",
+          "REQ-002",
+          "REQ-004",
+          "REQ-005"
+        ],
+        "criterion": "sass.compile(src/styles/main.scss) so với nối styles.css + theme.css gốc (bản đóng băng): sau chuẩn hóa (esbuild minify → postcss → chuỗi bản ghi {ngữ cảnh at-rule, selector, danh sách khai báo theo thứ tự}) hai chuỗi giống hệt, 0 khác biệt, cùng số rule (styles 2248 + theme 546 + keyframes 12, cập nhật theo bản đóng băng).",
+        "testIds": [
+          "TST-001"
+        ]
+      },
+      {
+        "id": "AC-002",
+        "requirements": [
+          "REQ-003",
+          "REQ-004"
+        ],
+        "criterion": "settings-hover.scss và ai-workspace.scss biên dịch tương đương strict với file .css gốc; sau vite build vẫn có 2 asset CSS lazy riêng (ProviderKeys-*.css, AIWorkspace-*.css) với nội dung chuẩn hóa giống baseline.",
+        "testIds": [
+          "TST-002"
+        ]
+      },
+      {
+        "id": "AC-003",
+        "requirements": [
+          "REQ-004",
+          "REQ-005"
+        ],
+        "criterion": "npm run build thành công; mỗi asset CSS trong dist/assets (index, ProviderKeys, AIWorkspace) GIỐNG TỪNG BYTE với baseline (so theo loại asset, bỏ qua hash tên file). Nếu có byte khác (vd @charset, cách viết màu), bộ so sánh rule phải báo 0 khác biệt và từng byte khác được giải thích, người dùng chấp nhận.",
+        "testIds": [
+          "TST-003"
+        ]
+      },
+      {
+        "id": "AC-004",
+        "requirements": [
+          "REQ-001"
+        ],
+        "criterion": "Không còn import .css toàn cục: src/main.tsx chỉ import \"@/styles/main.scss\" tại vị trí dòng styles.css cũ, dòng theme.css bị bỏ; main.scss chỉ chứa @use theo thứ tự manifest; mỗi partial ≤ ~400 dòng (ngưỡng giả định) và nằm trong thư mục feature/component tương ứng.",
+        "testIds": [
+          "TST-004"
+        ]
+      },
+      {
+        "id": "AC-005",
+        "requirements": [
+          "REQ-002"
+        ],
+        "criterion": "Có src/styles/abstracts với token (breakpoint, màu lặp nhiều, bo góc, chữ) và mixin (media max/min, reduced-motion, hover-none); mọi @media dùng breakpoint đã khai báo đi qua mixin; các custom property gốc (14 trong styles.css, 20 trong theme.css) vẫn được định nghĩa với cùng giá trị; không có @extend trong src/styles.",
+        "testIds": [
+          "TST-005"
+        ]
+      },
+      {
+        "id": "AC-006",
+        "requirements": [
+          "REQ-004"
+        ],
+        "criterion": "Người dùng xem bằng mắt theo checklist (sáng/tối, các độ rộng cửa sổ) và xác nhận không khác biệt.",
+        "testIds": [
+          "TST-006"
+        ]
+      },
+      {
+        "id": "AC-007",
+        "requirements": [
+          "REQ-001",
+          "REQ-005",
+          "REQ-006"
+        ],
+        "criterion": "Manifest phân đoạn phủ mỗi dòng của 4 file gốc đúng một lần, đúng thứ tự; mỗi partial có đúng một owner; script coverage báo 0 dòng thiếu/trùng.",
+        "testIds": [
+          "TST-007"
+        ]
+      },
+      {
+        "id": "AC-008",
+        "requirements": [
+          "REQ-007"
+        ],
+        "criterion": "Trước mọi sửa đổi có bản sao 4 file gốc + baseline dist CSS ngoài repo; file .css gốc chỉ bị xóa ở task cuối sau AC-001..AC-003 xanh và AC-006 được người dùng xác nhận; thử rollback (đổi lại import) build ra CSS giống baseline.",
+        "testIds": [
+          "TST-008"
+        ]
+      }
+    ],
+    "assumptions": [
+      "Dùng gói `sass` (Dart Sass thuần JS, ^1.8x) làm devDependency; Vite 7 dùng modern API tự động, không cần sửa vite.config.ts. `sass-embedded` nhanh hơn nhưng kéo binary native – chọn `sass` cho đơn giản (người dùng có thể đổi).",
+      "Partial SCSS mới đặt dưới src/styles/ (thư mục mới), riêng 2 file lazy giữ cạnh component (đổi đuôi .css → .scss).",
+      "Giai đoạn chuyển đổi chính KHÔNG gom lại rule rời rạc của cùng feature (vì 2330 cặp có thể đảo cascade); một feature có thể có nhiều partial, đánh số theo thứ tự gốc.",
+      "Ngưỡng ~400 dòng/partial là quy ước giả định, không phải yêu cầu.",
+      "Bộ so sánh dùng postcss và esbuild sẵn có trong node_modules của repo (chỉ đọc), script đặt ở /tmp/scss-compare; Node tại /opt/homebrew/bin/node.",
+      "Comment trong CSS gốc được giữ nguyên trong partial (comment /* */ biến mất khi minify nên không ảnh hưởng so sánh)."
+    ],
+    "openQuestions": [
+      "Q1: Đồng ý cài `sass` làm devDependency (thay đổi package.json + package-lock.json)? Nếu không, kế hoạch dừng ở TASK-001..TASK-002 (chỉ có công cụ và manifest).",
+      "Q2: Có đóng băng mọi chỉnh sửa vào 4 file CSS trong thời gian chuyển đổi không? settings-hover.css vừa bị sửa lúc 00:34; sửa song song sẽ làm baseline lệch.",
+      "Q3: Có làm Giai đoạn 3 (gom các đoạn rời rạc cùng feature về một partial, chấp nhận đổi thứ tự rule khi bộ kiểm 'conflict-safe' xanh + xem bằng mắt) không? Mặc định: không thuộc kế hoạch này.",
+      "Q4: Repo không phải git repository – chấp nhận rollback bằng bản sao ngoài repo (/tmp/scss-backup) hay muốn khởi tạo VCS trước?"
+    ],
+    "blockers": [
+      "Cài `sass` cần người dùng đồng ý (Q1) – chặn TASK-003 trở đi."
+    ],
+    "technicalSolution": "1. CẤU TRÚC THƯ MỤC (src/styles/, mới)\n  main.scss                      entry duy nhất; chỉ chứa @use theo đúng thứ tự manifest, không chứa rule.\n  abstracts/_tokens.scss         biến Sass: $bp-* (360,430,500,560,600,640,680,700,760,800,900,920,921,1050,1100,1210,1240,1250), $color-* (#fff, #667085, #101828, #e4e7ec, #475467, #175cd3, #0068ff…), $radius-* (6/8/9/10/12/999px), $font-stack. KHÔNG phát ra CSS.\n  abstracts/_mixins.scss         @mixin mq-max($bp), mq-min($bp), reduced-motion, motion-ok, hover-none, cq-max($w) – mỗi mixin chỉ bọc @media/@container quanh @content, không thêm khai báo.\n  abstracts/_index.scss          @forward 'tokens'; @forward 'mixins'.\n  base/_NN-<chủ-đề>.scss         :root custom props (styles.css dòng 1-17, 433), element/reset.\n  shared/_NN-<chủ-đề>.scss       nhóm 'misc' dùng chung (nút, form, popover, toast, keyframes…).\n  shell/ inbox/ mail/ calendar/ settings/ agent/ editor/ projects/ publishing/ chat-ai/   partial của styles.css theo feature.\n  theme/_NN-<chủ-đề>.scss        toàn bộ đoạn của theme.css (dark tokens :root[data-theme=dark], inbox, calendar, misc, agent) – tách thư mục riêng để thấy rõ lớp 'theme thắng'.\n  Lazy (giữ cạnh component): src/features/settings/settings-hover.scss, src/features/chat/ai-workspace.scss; dùng @use '../../styles/abstracts' as * bằng đường dẫn tương đối.\n\n2. QUY ƯỚC ĐẶT TÊN\n  - Partial: _NN-<kebab>.scss; NN = số thứ tự toàn cục của đoạn trong manifest (2 hoặc 3 chữ số) → tên file tự nói thứ tự cascade; <kebab> mô tả nội dung (vd inbox/_042-conversation-header.scss).\n  - Một feature có thể có nhiều partial (đoạn gốc không liên tiếp). Đoạn > ~400 dòng cắt tiếp tại ranh giới rule cấp đỉnh.\n  - Biến Sass: $color-<tên-ngữ-nghĩa hoặc mã> , $radius-<px>, $bp-<px>; mixin dạng động từ ngắn. Không đổi tên/không thêm CSS custom property (--blue, --muted, --line, --ink, --cal-*… giữ nguyên văn bản và vị trí).\n  - Cấm: @extend, %placeholder, @import (deprecated), nesting có '&' làm đổi selector, thay literal bằng var(--x) mới, @use có phát CSS bên trong abstracts.\n\n3. GIỮ THỨ TỰ CASCADE\n  - Nguồn sự thật: manifest /tmp/scss-compare/manifest.json (và bản sao docs trong partial header không bắt buộc): mảng {seq, srcFile, startLine, endLine, partial, owner}. Phủ mọi dòng của mỗi file gốc đúng 1 lần, theo thứ tự tăng.\n  - main.scss = danh sách @use theo seq: toàn bộ đoạn styles.css (seq 001…) rồi toàn bộ đoạn theme.css (seq 5xx…) → theme thắng styles như src/main.tsx dòng 4/6 hiện tại.\n  - Dart Sass phát CSS của các @use theo thứ tự xuất hiện, mỗi module 1 lần; partial không @use lẫn nhau (chỉ @use abstracts – không phát CSS) nên thứ tự = thứ tự trong main.scss.\n  - src/main.tsx: dòng 4 đổi thành import \"@/styles/main.scss\"; bỏ dòng 6 (theme.css). Dòng 5 (Appearance, TS) giữ nguyên – không import CSS nên không ảnh hưởng thứ tự.\n  - Lazy: SettingsPage.tsx dòng 16, ProviderKeys.tsx dòng 1, AIWorkspace.tsx dòng 10 chỉ đổi đuôi .css → .scss; vẫn chunk lazy, vẫn nạp sau index.css.\n\n4. CÁC GIAI ĐOẠN CHUYỂN ĐỔI\n  GĐ0 (chuẩn bị, không sửa repo): đóng băng CSS; sao lưu 4 file gốc + dist CSS vào /tmp/scss-backup/<thời-điểm>/; build baseline; viết bộ so sánh + coverage; lập manifest.\n  GĐ1 (cắt cơ học, 1 agent): sinh partial bằng script cắt dòng nguyên văn theo manifest → main.scss; abstracts tạo sẵn nhưng chưa dùng. So sánh strict phải xanh ngay (nội dung y hệt). Giữ file .css gốc, chỉ đổi import.\n  GĐ2 (làm sạch song song, nhiều agent): trong partial mình sở hữu, thay literal bằng $token, @media bằng mixin, thêm comment đầu file, định dạng lại khoảng trắng. Không di chuyển rule giữa partial, không đổi thứ tự trong partial. Chạy compare strict sau mỗi partial.\n  GĐ3 (tùy chọn, cần người dùng duyệt Q3): gom đoạn cùng feature bằng chế độ conflict-safe; ngoài phạm vi mặc định.\n  GĐ4 (chốt): build + so byte dist, checklist xem bằng mắt, sau khi người dùng xác nhận mới xóa .css gốc.\n\n5. CÔNG CỤ SO SÁNH (/tmp/scss-compare, ngoài repo, chạy bằng /opt/homebrew/bin/node, require postcss/esbuild/sass từ <repo>/node_modules)\n  - normalize.cjs <css>: esbuild.transform(loader css, minify, charset utf8) → postcss.parse → duyệt cây theo thứ tự → bản ghi '<chuỗi at-rule cha>|<selector đã chuẩn hóa khoảng trắng>|<prop:value;…>' (giữ thứ tự khai báo, !important). @keyframes ghi tên + thân.\n  - compare.cjs --mode strict A B: so 2 chuỗi bản ghi; báo bản ghi đầu tiên lệch, ±3 bản ghi xung quanh, partial chứa nó (tra manifest). Thoát mã ≠0 nếu lệch.\n  - compare.cjs --mode conflict-safe (chỉ GĐ3): cho phép đổi thứ tự khi multiset bản ghi bằng nhau, thứ tự tương đối giữa rule cùng selector giữ nguyên, và mọi cặp rule bị đảo không có (cùng specificity ∧ trùng thuộc tính kể cả shorthand/longhand như margin/margin-top, inset/top, background/background-color) – ngược lại báo xung đột.\n  - compare-partial.cjs <partial>: sass.compile riêng partial (chỉ @use abstracts) rồi strict với khoảng dòng gốc theo manifest – cho phép agent GĐ2 tự kiểm độc lập.\n  - coverage.cjs: kiểm manifest phủ đủ dòng, không trùng, mỗi partial 1 owner, partial trên đĩa = partial trong manifest = @use trong main.scss.\n  - build-diff.sh: npm run build (tsc -b && vite build) → so từng asset CSS theo tiền tố tên (index-, ProviderKeys-, AIWorkspace-) với baseline bằng cmp; khác thì chạy compare strict để chẩn đoán.\n  - compile-check.cjs: sass.compile(main.scss / 2 lazy) với loadPaths, in deprecation warnings.\n\n6. ROLLBACK\n  - Trước GĐ1 copy 4 file .css + package.json + package-lock.json + src/main.tsx + 3 TSX import lazy sang /tmp/scss-backup/<ts>/ (repo không có git).\n  - Trong GĐ1–GĐ2 file .css gốc vẫn nằm nguyên trong repo: rollback = đổi lại 4 dòng import (main.tsx 2 dòng, 3 TSX lazy) → build so byte với baseline (TST-008). Xóa src/styles/ và 2 file .scss lazy nếu bỏ hẳn; gỡ sass bằng khôi phục package.json/lock từ bản sao.\n  - Chỉ xóa .css gốc ở TASK cuối, sau AC-001..AC-003 xanh và người dùng xác nhận AC-006; bản sao /tmp giữ lại tới khi người dùng cho xóa.\n\n7. DỮ LIỆU/API/MIGRATION: không có – thay đổi thuần build-time front-end, không động tới dữ liệu kênh hay tùy chọn Lumina.",
+    "tasks": [
+      {
+        "id": "TASK-001",
+        "title": "Đóng băng CSS, sao lưu bản gốc và build baseline dist CSS ngoài repo",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Mọi so sánh và rollback dựa trên baseline; settings-hover.css vừa bị sửa giữa lúc khảo sát.",
+        "requirements": [
+          "REQ-004",
+          "REQ-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-008"
+        ],
+        "owner": "Agent A0 (nền tảng)",
+        "inScope": "Xác nhận đóng băng (Q2); copy 4 file .css, src/main.tsx, SettingsPage.tsx, ProviderKeys.tsx, AIWorkspace.tsx, package.json, package-lock.json vào /tmp/scss-backup/<ts>/; chạy npm run build một lần, copy dist/assets/*.css vào /tmp/scss-backup/<ts>/dist-css/; ghi sha256 từng file.",
+        "outOfScope": "Sửa bất kỳ file nào trong repo.",
+        "dependencies": [],
+        "approach": "1. Hỏi/nhận xác nhận đóng băng. 2. Ghi sha256 4 file CSS. 3. Copy sang /tmp/scss-backup. 4. PATH=/opt/homebrew/bin:$PATH npm run build. 5. Copy dist CSS + sha256. 6. Kiểm sha256 file CSS không đổi trong lúc build (không ai sửa).",
+        "filesToChange": [],
+        "test": "TST-008a: sha256 bản sao = file repo; 3 asset CSS baseline tồn tại; build exit 0.",
+        "doneWhen": "Có /tmp/scss-backup/<ts>/ đủ file + sha256, build baseline xanh.",
+        "evidence": null
+      },
+      {
+        "id": "TASK-002",
+        "title": "Bộ so sánh CSS, manifest phân đoạn và kiểm coverage ngoài repo (/tmp/scss-compare)",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Là cổng kiểm duy nhất cho 'không đổi giao diện' và là hợp đồng phân chia ownership cho agent song song.",
+        "requirements": [
+          "REQ-005",
+          "REQ-006",
+          "REQ-004"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-007"
+        ],
+        "owner": "Agent A0",
+        "inScope": "normalize.cjs, compare.cjs (strict; conflict-safe để sẵn cho GĐ3), coverage.cjs, build-diff.sh, compile-check.cjs (chỉ chạy được sau TASK-003), split.cjs (cắt dòng theo manifest), manifest.json: đoạn = mục giữa comment cấp đỉnh, gộp mục liên tiếp cùng feature trội, cắt đoạn >400 dòng tại ranh giới rule; gán owner theo bảng cân tải; cân inbox thành 2 owner chênh lệch ≤15% dòng.",
+        "outOfScope": "Ghi vào repo; dùng sass (chưa cài).",
+        "dependencies": [
+          "TASK-001"
+        ],
+        "approach": "1. normalize dùng <repo>/node_modules/esbuild + postcss. 2. Tự kiểm: compare(baseline styles+theme nối, chính nó)=0 lệch; đảo 2 rule cùng selector → phát hiện; đổi 1 giá trị → phát hiện; đổi khoảng trắng/'(max-width:900px)' vs '(max-width: 900px)' → không báo. 3. Sinh manifest bằng seg logic hiện có (/tmp/scss-survey/seg.cjs) + chỉnh tay tên chủ đề. 4. coverage.cjs xanh trên manifest. 5. split.cjs --dry-run ra /tmp/scss-compare/dry/ rồi nối lại = file gốc từng byte.",
+        "filesToChange": [],
+        "test": "TST-007 coverage 0 thiếu/trùng; TST-001-self: 4 ca tự kiểm đúng như mong đợi; nối các phần dry-run = gốc (cmp).",
+        "doneWhen": "Manifest + script chạy được, tự kiểm xanh, bảng owner được A0 công bố cho các agent.",
+        "evidence": null
+      },
+      {
+        "id": "TASK-003",
+        "title": "Cài sass làm devDependency (sau khi người dùng đồng ý)",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Vite cần sass để biên dịch .scss; thay đổi dependency cần đồng ý (BR-003).",
+        "requirements": [
+          "REQ-001"
+        ],
+        "acceptanceCriteria": [
+          "AC-003"
+        ],
+        "owner": "Agent A0",
+        "inScope": "npm install -D sass (phiên bản ổn định mới nhất 1.x, ghi lại số phiên bản).",
+        "outOfScope": "sass-embedded, nâng cấp gói khác, sửa vite.config.ts.",
+        "dependencies": [
+          "TASK-001"
+        ],
+        "approach": "1. Chờ Q1. 2. npm install -D sass. 3. Xác nhận chỉ package.json/package-lock.json đổi (so với bản sao). 4. npm run build vẫn ra CSS giống baseline (chưa có .scss).",
+        "filesToChange": [
+          {
+            "path": "package.json",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Thêm \"sass\" vào devDependencies.",
+            "verification": "File tồn tại, devDependencies hiện có 7 gói, chưa có sass."
+          },
+          {
+            "path": "package-lock.json",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Cập nhật lock do npm sinh.",
+            "verification": "File tồn tại."
+          }
+        ],
+        "test": "TST-003a: build exit 0, cmp dist CSS = baseline.",
+        "doneWhen": "sass có trong devDependencies, build không đổi output.",
+        "evidence": null
+      },
+      {
+        "id": "TASK-004",
+        "title": "GĐ1: cắt cơ học thành partial SCSS + abstracts + main.scss, chuyển import, so sánh strict xanh",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Tạo khung và ranh giới file để các agent GĐ2 làm song song không đụng nhau.",
+        "requirements": [
+          "REQ-001",
+          "REQ-002",
+          "REQ-003",
+          "REQ-004",
+          "REQ-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-002",
+          "AC-003",
+          "AC-004",
+          "AC-007"
+        ],
+        "owner": "Agent A0 (một mình, tuần tự)",
+        "inScope": "Tạo src/styles/{main.scss, abstracts/_tokens.scss,_mixins.scss,_index.scss, base/, shared/, shell/, inbox/, mail/, calendar/, settings/, agent/, editor/, projects/, publishing/, chat-ai/, theme/} bằng split.cjs (nội dung nguyên văn); tạo settings-hover.scss và ai-workspace.scss là bản nguyên văn; đổi 4 dòng import. Giữ nguyên 4 file .css gốc trong repo (chưa xóa).",
+        "outOfScope": "Thay literal bằng token, dùng mixin, định dạng lại – để GĐ2.",
+        "dependencies": [
+          "TASK-002",
+          "TASK-003"
+        ],
+        "approach": "1. Viết abstracts theo bảng literal/breakpoint đã khảo sát (chỉ khai báo, không phát CSS). 2. split.cjs ghi partial vào src/styles/. 3. Sinh main.scss từ manifest (@use 'shell/_NNN-x' as *… thực tế @use không cần namespace vì partial không export – dùng @use 'path'). 4. Đổi import: main.tsx dòng 4 → \"@/styles/main.scss\", xóa dòng 6; SettingsPage.tsx dòng 16, ProviderKeys.tsx dòng 1, AIWorkspace.tsx dòng 10 → .scss. 5. compile-check (0 lỗi, ghi warnings) → compare strict main.scss vs nối gốc; strict 2 lazy. 6. build-diff byte. 7. Ghi bảng ownership cuối vào manifest.",
+        "filesToChange": [
+          {
+            "path": "src/styles/main.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Danh sách @use theo seq manifest: đoạn styles.css rồi đoạn theme.css.",
+            "verification": "src/styles/ chưa tồn tại."
+          },
+          {
+            "path": "src/styles/abstracts/_tokens.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Biến $bp-*, $color-*, $radius-*, $font-stack.",
+            "verification": "Mới."
+          },
+          {
+            "path": "src/styles/abstracts/_mixins.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "mq-max, mq-min, reduced-motion, motion-ok, hover-none, cq-max.",
+            "verification": "Mới."
+          },
+          {
+            "path": "src/styles/abstracts/_index.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "@forward tokens, mixins.",
+            "verification": "Mới."
+          },
+          {
+            "path": "src/styles/<feature>/_NNN-<chủ-đề>.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "~62 partial (≈56 đoạn styles.css + ≈6 đoạn theme.css, số chính xác theo manifest) nội dung nguyên văn.",
+            "verification": "Đường dẫn cụ thể do manifest TASK-002 quyết định."
+          },
+          {
+            "path": "src/features/settings/settings-hover.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Bản nguyên văn của settings-hover.css.",
+            "verification": "settings-hover.css tồn tại 123 dòng."
+          },
+          {
+            "path": "src/features/chat/ai-workspace.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Bản nguyên văn của ai-workspace.css.",
+            "verification": "ai-workspace.css tồn tại 194 dòng."
+          },
+          {
+            "path": "src/main.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Dòng 4 import \"@/styles/main.scss\"; xóa dòng 6 import \"@/theme.css\".",
+            "verification": "Đã đọc: dòng 4 styles.css, dòng 6 theme.css."
+          },
+          {
+            "path": "src/features/settings/SettingsPage.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Dòng 16 đổi đuôi .scss.",
+            "verification": "Đã grep: dòng 16."
+          },
+          {
+            "path": "src/features/ai/ProviderKeys.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Dòng 1 đổi đuôi .scss.",
+            "verification": "Đã grep: dòng 1."
+          },
+          {
+            "path": "src/features/chat/AIWorkspace.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Dòng 10 đổi đuôi .scss.",
+            "verification": "Đã grep: dòng 10."
+          }
+        ],
+        "test": "TST-001 strict main.scss = 0 lệch; TST-002 strict 2 lazy; TST-003 build + cmp byte 3 asset; TST-004 grep import; TST-007 coverage; npm run typecheck.",
+        "doneWhen": "Tất cả test trên xanh; chưa xóa .css gốc; agent GĐ2 được mở khóa.",
+        "evidence": null
+      },
+      {
+        "id": "TASK-005",
+        "title": "GĐ2 inbox phần 1: làm sạch nửa đầu partial inbox (styles.css) + đoạn theme inbox thứ nhất",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Làm sạch để SCSS thực sự dùng tài nguyên chung; không ảnh hưởng hành vi nếu strict xanh.",
+        "requirements": [
+          "REQ-001",
+          "REQ-002",
+          "REQ-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-005"
+        ],
+        "owner": "Agent B1",
+        "inScope": "Các partial inbox/ thuộc nửa đầu theo seq (≈6-7 trong 13 đoạn inbox) + theme/_5xx đoạn inbox đầu. Ước lượng tải: ≈590 dòng styles + ≈146 dòng theme ≈ 740 dòng, ≈480+80 rule.",
+        "outOfScope": "Partial của agent khác, abstracts/, main.scss, TSX, package.json, file .css gốc.",
+        "dependencies": [
+          "TASK-004"
+        ],
+        "approach": "1. Chỉ sửa partial có owner = mình trong manifest. 2. Đầu file thêm @use '../abstracts' as *; và comment 1 dòng mô tả. 3. Thay literal lặp bằng $token đã có (không tự thêm token vào abstracts – ghi đề xuất vào /tmp/scss-compare/requests/<agent>.md; biến cục bộ $x trong partial được phép). 4. Thay @media có breakpoint đã khai báo bằng @include mq-max/mq-min/…; giữ nguyên vị trí rule. 5. Định dạng lại khoảng trắng, mỗi khai báo một dòng. 6. Không di chuyển rule, không gộp, không @extend, không nesting đổi selector. 7. Sau mỗi partial: compare-partial (biên dịch riêng partial đó, so strict với đúng khoảng dòng gốc trong manifest) – không phụ thuộc agent khác đang sửa dở; cuối task chạy strict toàn cục và chỉ xử lý lệch thuộc partial của mình.",
+        "filesToChange": [
+          {
+            "path": "src/styles/inbox/_NNN-*.scss (nửa đầu)",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/theme/_5NN-inbox-*.scss (đoạn 1)",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          }
+        ],
+        "test": "TST-001 strict toàn cục 0 lệch sau từng partial; TST-005 grep không có @extend/@import/var(-- mới trong file mình; coverage.cjs xanh (không thêm/xóa partial).",
+        "doneWhen": "Mọi partial được giao đã dùng token/mixin nơi áp dụng được, strict toàn cục xanh, file đề xuất token (nếu có) đã nộp.",
+        "evidence": null
+      },
+      {
+        "id": "TASK-006",
+        "title": "GĐ2 inbox phần 2: làm sạch nửa sau partial inbox + đoạn theme inbox thứ hai",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Làm sạch để SCSS thực sự dùng tài nguyên chung; không ảnh hưởng hành vi nếu strict xanh.",
+        "requirements": [
+          "REQ-001",
+          "REQ-002",
+          "REQ-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-005"
+        ],
+        "owner": "Agent B2",
+        "inScope": "Các partial inbox/ còn lại + theme/_5xx đoạn inbox thứ hai. Ước lượng tải: ≈595 dòng styles + ≈146 dòng theme ≈ 740 dòng, ≈480+80 rule.",
+        "outOfScope": "Partial của agent khác, abstracts/, main.scss, TSX, package.json, file .css gốc.",
+        "dependencies": [
+          "TASK-004"
+        ],
+        "approach": "1. Chỉ sửa partial có owner = mình trong manifest. 2. Đầu file thêm @use '../abstracts' as *; và comment 1 dòng mô tả. 3. Thay literal lặp bằng $token đã có (không tự thêm token vào abstracts – ghi đề xuất vào /tmp/scss-compare/requests/<agent>.md; biến cục bộ $x trong partial được phép). 4. Thay @media có breakpoint đã khai báo bằng @include mq-max/mq-min/…; giữ nguyên vị trí rule. 5. Định dạng lại khoảng trắng, mỗi khai báo một dòng. 6. Không di chuyển rule, không gộp, không @extend, không nesting đổi selector. 7. Sau mỗi partial: compare-partial (biên dịch riêng partial đó, so strict với đúng khoảng dòng gốc trong manifest) – không phụ thuộc agent khác đang sửa dở; cuối task chạy strict toàn cục và chỉ xử lý lệch thuộc partial của mình.",
+        "filesToChange": [
+          {
+            "path": "src/styles/inbox/_NNN-*.scss (nửa sau)",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/theme/_5NN-inbox-*.scss (đoạn 2)",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          }
+        ],
+        "test": "TST-001 strict toàn cục 0 lệch sau từng partial; TST-005 grep không có @extend/@import/var(-- mới trong file mình; coverage.cjs xanh (không thêm/xóa partial).",
+        "doneWhen": "Mọi partial được giao đã dùng token/mixin nơi áp dụng được, strict toàn cục xanh, file đề xuất token (nếu có) đã nộp.",
+        "evidence": null
+      },
+      {
+        "id": "TASK-007",
+        "title": "GĐ2 editor, projects, publishing, chat-ai + ai-workspace.scss lazy",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Làm sạch để SCSS thực sự dùng tài nguyên chung; không ảnh hưởng hành vi nếu strict xanh.",
+        "requirements": [
+          "REQ-001",
+          "REQ-002",
+          "REQ-003",
+          "REQ-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-002",
+          "AC-005"
+        ],
+        "owner": "Agent C",
+        "inScope": "editor/ (304 dòng, 9 đoạn), projects/ (29), publishing/ (rule publishing nằm trong đoạn được gán), chat-ai/ (146, 5 đoạn), src/features/chat/ai-workspace.scss (194 dòng, 142 rule; strict riêng với ai-workspace.css). Ước lượng tải: ≈673 dòng, ≈640 rule.",
+        "outOfScope": "Partial của agent khác, abstracts/, main.scss, TSX, package.json, file .css gốc.",
+        "dependencies": [
+          "TASK-004"
+        ],
+        "approach": "1. Chỉ sửa partial có owner = mình trong manifest. 2. Đầu file thêm @use '../abstracts' as *; và comment 1 dòng mô tả. 3. Thay literal lặp bằng $token đã có (không tự thêm token vào abstracts – ghi đề xuất vào /tmp/scss-compare/requests/<agent>.md; biến cục bộ $x trong partial được phép). 4. Thay @media có breakpoint đã khai báo bằng @include mq-max/mq-min/…; giữ nguyên vị trí rule. 5. Định dạng lại khoảng trắng, mỗi khai báo một dòng. 6. Không di chuyển rule, không gộp, không @extend, không nesting đổi selector. 7. Sau mỗi partial: compare-partial (biên dịch riêng partial đó, so strict với đúng khoảng dòng gốc trong manifest) – không phụ thuộc agent khác đang sửa dở; cuối task chạy strict toàn cục và chỉ xử lý lệch thuộc partial của mình.",
+        "filesToChange": [
+          {
+            "path": "src/styles/editor/*",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/projects/*",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/publishing/*",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/chat-ai/*",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/features/chat/ai-workspace.scss",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "@use '../../styles/abstracts' as *; token/mixin; strict với ai-workspace.css.",
+            "verification": "Tạo ở TASK-004."
+          }
+        ],
+        "test": "TST-001 strict toàn cục 0 lệch sau từng partial; TST-005 grep không có @extend/@import/var(-- mới trong file mình; coverage.cjs xanh (không thêm/xóa partial).",
+        "doneWhen": "Mọi partial được giao đã dùng token/mixin nơi áp dụng được, strict toàn cục xanh, file đề xuất token (nếu có) đã nộp.",
+        "evidence": null
+      },
+      {
+        "id": "TASK-008",
+        "title": "GĐ2 calendar, mail, agent, settings + theme calendar/agent + settings-hover.scss lazy",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Làm sạch để SCSS thực sự dùng tài nguyên chung; không ảnh hưởng hành vi nếu strict xanh.",
+        "requirements": [
+          "REQ-001",
+          "REQ-002",
+          "REQ-003",
+          "REQ-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-002",
+          "AC-005"
+        ],
+        "owner": "Agent D",
+        "inScope": "calendar/ (36), mail/ (98, 5 đoạn), agent/ (50), settings/ (91, 3 đoạn), theme/ đoạn calendar (233 dòng, 209 rule) và agent (15), src/features/settings/settings-hover.scss (123 dòng, 95 rule; strict riêng). Ước lượng tải: ≈646 dòng, ≈640 rule.",
+        "outOfScope": "Partial của agent khác, abstracts/, main.scss, TSX, package.json, file .css gốc.",
+        "dependencies": [
+          "TASK-004"
+        ],
+        "approach": "1. Chỉ sửa partial có owner = mình trong manifest. 2. Đầu file thêm @use '../abstracts' as *; và comment 1 dòng mô tả. 3. Thay literal lặp bằng $token đã có (không tự thêm token vào abstracts – ghi đề xuất vào /tmp/scss-compare/requests/<agent>.md; biến cục bộ $x trong partial được phép). 4. Thay @media có breakpoint đã khai báo bằng @include mq-max/mq-min/…; giữ nguyên vị trí rule. 5. Định dạng lại khoảng trắng, mỗi khai báo một dòng. 6. Không di chuyển rule, không gộp, không @extend, không nesting đổi selector. 7. Sau mỗi partial: compare-partial (biên dịch riêng partial đó, so strict với đúng khoảng dòng gốc trong manifest) – không phụ thuộc agent khác đang sửa dở; cuối task chạy strict toàn cục và chỉ xử lý lệch thuộc partial của mình.",
+        "filesToChange": [
+          {
+            "path": "src/styles/calendar/*",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/mail/*",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/agent/*",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/settings/*",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/theme/_5NN-calendar-*.scss",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/theme/_5NN-agent-*.scss",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/features/settings/settings-hover.scss",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "@use '../../styles/abstracts' as *; token/mixin; strict với settings-hover.css.",
+            "verification": "Tạo ở TASK-004."
+          }
+        ],
+        "test": "TST-001 strict toàn cục 0 lệch sau từng partial; TST-005 grep không có @extend/@import/var(-- mới trong file mình; coverage.cjs xanh (không thêm/xóa partial).",
+        "doneWhen": "Mọi partial được giao đã dùng token/mixin nơi áp dụng được, strict toàn cục xanh, file đề xuất token (nếu có) đã nộp.",
+        "evidence": null
+      },
+      {
+        "id": "TASK-009",
+        "title": "GĐ2 base, shared (misc), shell + theme misc/dark tokens",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Làm sạch để SCSS thực sự dùng tài nguyên chung; không ảnh hưởng hành vi nếu strict xanh.",
+        "requirements": [
+          "REQ-001",
+          "REQ-002",
+          "REQ-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-005"
+        ],
+        "owner": "Agent E",
+        "inScope": "base/ (:root dòng 1-17 và 433 – KHÔNG đổi custom property), shared/ (misc 583 dòng, 10 đoạn; gồm keyframes), shell/ (73 dòng, 6 đoạn), theme/ đoạn misc gồm :root[data-theme=dark] (63 dòng). Ước lượng tải: ≈720 dòng, ≈580 rule.",
+        "outOfScope": "Partial của agent khác, abstracts/, main.scss, TSX, package.json, file .css gốc.",
+        "dependencies": [
+          "TASK-004"
+        ],
+        "approach": "1. Chỉ sửa partial có owner = mình trong manifest. 2. Đầu file thêm @use '../abstracts' as *; và comment 1 dòng mô tả. 3. Thay literal lặp bằng $token đã có (không tự thêm token vào abstracts – ghi đề xuất vào /tmp/scss-compare/requests/<agent>.md; biến cục bộ $x trong partial được phép). 4. Thay @media có breakpoint đã khai báo bằng @include mq-max/mq-min/…; giữ nguyên vị trí rule. 5. Định dạng lại khoảng trắng, mỗi khai báo một dòng. 6. Không di chuyển rule, không gộp, không @extend, không nesting đổi selector. 7. Sau mỗi partial: compare-partial (biên dịch riêng partial đó, so strict với đúng khoảng dòng gốc trong manifest) – không phụ thuộc agent khác đang sửa dở; cuối task chạy strict toàn cục và chỉ xử lý lệch thuộc partial của mình.",
+        "filesToChange": [
+          {
+            "path": "src/styles/base/*",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/shared/*",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/shell/*",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          },
+          {
+            "path": "src/styles/theme/_5NN-misc-*.scss",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token/mixin/định dạng, nội dung CSS biên dịch không đổi.",
+            "verification": "Tạo ở TASK-004; danh sách file chính xác lấy từ manifest theo owner."
+          }
+        ],
+        "test": "TST-001 strict toàn cục 0 lệch sau từng partial; TST-005 grep không có @extend/@import/var(-- mới trong file mình; coverage.cjs xanh (không thêm/xóa partial).",
+        "doneWhen": "Mọi partial được giao đã dùng token/mixin nơi áp dụng được, strict toàn cục xanh, file đề xuất token (nếu có) đã nộp.",
+        "evidence": null
+      },
+      {
+        "id": "TASK-010",
+        "title": "Tích hợp GĐ2: áp đề xuất token, kiểm toàn cục, build so byte",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Cổng chất lượng cuối trước khi người dùng xem bằng mắt.",
+        "requirements": [
+          "REQ-002",
+          "REQ-004",
+          "REQ-005",
+          "REQ-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-002",
+          "AC-003",
+          "AC-004",
+          "AC-005",
+          "AC-007"
+        ],
+        "owner": "Agent A0",
+        "inScope": "Gộp /tmp/scss-compare/requests/*.md vào abstracts (chỉ token dùng ≥2 nơi), báo agent áp dụng hoặc tự áp nếu agent đã xong; coverage; strict main + 2 lazy; build-diff byte; npm run typecheck; grep cấm (@extend, %, @import, var(-- không có trong gốc); kiểm số dòng partial; liệt kê deprecation warning.",
+        "outOfScope": "GĐ3 gom đoạn; đổi giao diện.",
+        "dependencies": [
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009"
+        ],
+        "approach": "1. Chờ cả 5 agent báo xong. 2. Áp token đề xuất. 3. Chạy toàn bộ bộ kiểm. 4. Nếu byte dist khác nhưng rule 0 lệch: ghi giải thích từng chỗ (vd @charset) để người dùng quyết. 5. Lập báo cáo bằng chứng.",
+        "filesToChange": [
+          {
+            "path": "src/styles/abstracts/_tokens.scss",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Thêm token được đề xuất.",
+            "verification": "Tạo ở TASK-004."
+          },
+          {
+            "path": "src/styles/abstracts/_mixins.scss",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Thêm mixin nếu được đề xuất.",
+            "verification": "Tạo ở TASK-004."
+          }
+        ],
+        "test": "TST-001, TST-002, TST-003, TST-004, TST-005, TST-007.",
+        "doneWhen": "Toàn bộ test xanh, có bằng chứng chạy thật.",
+        "evidence": null
+      },
+      {
+        "id": "TASK-011",
+        "title": "Người dùng xem bằng mắt theo checklist (sáng/tối, nhiều độ rộng)",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Không có chụp ảnh tự động; là xác nhận cuối của 'không đổi giao diện'.",
+        "requirements": [
+          "REQ-004"
+        ],
+        "acceptanceCriteria": [
+          "AC-006"
+        ],
+        "owner": "Người dùng (agent chuẩn bị checklist, chạy npm run dev/desktop:dev)",
+        "inScope": "Checklist: (a) Inbox Zalo/Messenger/LinkedIn: danh sách hội thoại + bộ lọc, nút 'Phân loại'/'Thao tác danh sách', hội thoại mở, bong bóng + ảnh lưới, composer + gợi ý media, thanh bên Thông tin mở/đóng, hình nền, cửa sổ chat nhỏ, chọn hàng loạt; (b) Mail; (c) Calendar ngày/tuần, vạch giờ hiện tại; (d) Settings: thẻ tích hợp hover, Provider keys, Giao diện + mẫu theme, settings-fold; (e) Agent; (f) Editor: preview, properties, timeline, export; (g) Projects; (h) Publishing; (i) Chat AI/AI Workspace: drawer, bước thinking, caret streaming. Mỗi mục ở theme sáng và tối; độ rộng cửa sổ ≈1300, 1100, 900, 700, 500, 360; thử prefers-reduced-motion. So với bản rollback (đổi import về .css) khi nghi ngờ.",
+        "outOfScope": "Sửa giao diện.",
+        "dependencies": [
+          "TASK-010"
+        ],
+        "approach": "1. Agent gửi checklist + lệnh chạy. 2. Người dùng đánh dấu từng mục. 3. Khác biệt → so compare, tìm partial, sửa trong task của owner.",
+        "filesToChange": [],
+        "test": "TST-006 checklist đã ký.",
+        "doneWhen": "Người dùng xác nhận không khác biệt.",
+        "evidence": null
+      },
+      {
+        "id": "TASK-012",
+        "title": "Chốt: thử rollback, xóa file .css gốc, dọn bản sao khi được cho phép",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Hoàn tất 'không dồn một file CSS'; chỉ làm khi mọi cổng xanh.",
+        "requirements": [
+          "REQ-007",
+          "REQ-001"
+        ],
+        "acceptanceCriteria": [
+          "AC-008",
+          "AC-004"
+        ],
+        "owner": "Agent A0",
+        "inScope": "Thử rollback (đổi tạm 4 import về .css → build → cmp baseline → đổi lại); xóa src/styles.css, src/theme.css, settings-hover.css, ai-workspace.css; build lại so byte; giữ /tmp/scss-backup tới khi người dùng cho xóa.",
+        "outOfScope": "Commit/push.",
+        "dependencies": [
+          "TASK-011"
+        ],
+        "approach": "1. Rollback thử. 2. Xóa 4 file. 3. grep không còn tham chiếu .css cũ. 4. build-diff. 5. Báo cáo.",
+        "filesToChange": [
+          {
+            "path": "src/styles.css",
+            "operation": "delete",
+            "existsAtPlanning": true,
+            "changes": "Xóa sau khi xác nhận.",
+            "verification": "2598 dòng."
+          },
+          {
+            "path": "src/theme.css",
+            "operation": "delete",
+            "existsAtPlanning": true,
+            "changes": "Xóa sau khi xác nhận.",
+            "verification": "602 dòng."
+          },
+          {
+            "path": "src/features/settings/settings-hover.css",
+            "operation": "delete",
+            "existsAtPlanning": true,
+            "changes": "Xóa sau khi xác nhận.",
+            "verification": "123 dòng."
+          },
+          {
+            "path": "src/features/chat/ai-workspace.css",
+            "operation": "delete",
+            "existsAtPlanning": true,
+            "changes": "Xóa sau khi xác nhận.",
+            "verification": "194 dòng."
+          }
+        ],
+        "test": "TST-008 rollback build = baseline; sau xóa build-diff vẫn xanh; grep '\\.css[\\'\\\"]' trong src không còn import CSS toàn cục.",
+        "doneWhen": "4 file gốc đã xóa, build xanh, bằng chứng rollback đã ghi.",
+        "evidence": null
+      }
+    ],
+    "executionOrder": [
+      "TASK-001",
+      "TASK-002",
+      "TASK-003",
+      "TASK-004",
+      "TASK-005",
+      "TASK-006",
+      "TASK-007",
+      "TASK-008",
+      "TASK-009",
+      "TASK-010",
+      "TASK-011",
+      "TASK-012"
+    ],
+    "traceability": [
+      {
+        "requirementId": "REQ-001",
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-004",
+          "AC-007"
+        ],
+        "tasks": [
+          "TASK-003",
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-012"
+        ],
+        "test": "TST-001 strict main.scss; TST-004 grep import + số dòng partial; TST-007 coverage.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-002",
+        "acceptanceCriteria": [
+          "AC-005",
+          "AC-001"
+        ],
+        "tasks": [
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010"
+        ],
+        "test": "TST-005 abstracts tồn tại, @media dùng mixin, custom props giữ nguyên giá trị, không @extend; TST-001.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-003",
+        "acceptanceCriteria": [
+          "AC-002"
+        ],
+        "tasks": [
+          "TASK-004",
+          "TASK-007",
+          "TASK-008"
+        ],
+        "test": "TST-002 strict 2 lazy + dist có ProviderKeys-*.css, AIWorkspace-*.css.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-004",
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-002",
+          "AC-003",
+          "AC-006"
+        ],
+        "tasks": [
+          "TASK-001",
+          "TASK-004",
+          "TASK-010",
+          "TASK-011"
+        ],
+        "test": "TST-001/002/003 (cmp byte dist) + TST-006 checklist người dùng.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-005",
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-003",
+          "AC-007"
+        ],
+        "tasks": [
+          "TASK-002",
+          "TASK-010"
+        ],
+        "test": "TST-001-self: 4 ca tự kiểm của bộ so sánh; TST-007.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-006",
+        "acceptanceCriteria": [
+          "AC-007"
+        ],
+        "tasks": [
+          "TASK-002",
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010"
+        ],
+        "test": "TST-007 mỗi partial đúng 1 owner; không agent nào sửa file ngoài danh sách (so mtime/sha với manifest).",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-007",
+        "acceptanceCriteria": [
+          "AC-008"
+        ],
+        "tasks": [
+          "TASK-001",
+          "TASK-012"
+        ],
+        "test": "TST-008 bản sao sha256 khớp; rollback build = baseline.",
+        "result": "Not Run"
+      }
+    ],
+    "remainingRisks": [
+      "Sửa CSS song song trong lúc chuyển đổi (settings-hover.css đổi lúc 00:34) → baseline lệch, mất thay đổi. Giảm: đóng băng (Q2), so sha256 trước TASK-004 và TASK-012.",
+      "Sass rút gọn calc()/min()/max() toàn hằng số hoặc đổi cách viết màu → khác văn bản; esbuild minify thường đồng nhất lại, bộ so sánh bắt mọi trường hợp còn lại; sửa bằng cách bọc chuỗi hoặc giữ literal.",
+      "Ký tự UTF-8 trong selector/content ('Phân loại', '▍', '▾') → Sass chèn @charset; cần xác nhận dist byte giống, nếu khác giải thích ở TASK-010.",
+      "Breakpoint viết khác khoảng trắng hoặc khác nhau 1px (920/921, 1240/1250) – mixin phải phát đúng giá trị gốc, không 'làm tròn' breakpoint.",
+      "Partial được đặt theo feature trội nhưng vẫn chứa rule feature khác (đoạn gốc lẫn lộn, 420 đoạn liên tiếp ở mức rule) → cấu trúc chưa 'sạch tuyệt đối'; gom triệt để cần GĐ3 (Q3) vì có 2330 cặp có thể đảo cascade.",
+      "Nhiều agent cùng cần token mới → chỉ A0 sửa abstracts; độ trễ tích hợp ở TASK-010.",
+      "Dev mode (vite dev) không minify nên không so byte được; dựa vào strict trên output sass và checklist mắt.",
+      "Repo không phải git: rollback phụ thuộc bản sao /tmp (bị xóa khi khởi động lại máy) → nên copy thêm vào thư mục bền ngoài repo nếu người dùng muốn (Q4).",
+      "Vite build trước đây dùng postcss thuần; thêm sass làm build chậm hơn một chút (~3.3k dòng, không đáng kể)."
+    ],
+    "milestones": [
+      {
+        "id": "PHASE-0",
+        "name": "Khung + tooling (tuần tự)",
+        "tasks": [
+          "TASK-001",
+          "TASK-002"
+        ],
+        "exitCriteria": "compare source strict xanh khi mới cắt máy; manifest/owner cố định; abstracts đóng băng"
+      },
+      {
+        "id": "PHASE-1",
+        "name": "Token hóa song song theo feature",
+        "tasks": [
+          "TASK-003",
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009"
+        ],
+        "exitCriteria": "Mọi partial strict xanh khi so riêng; coverage xanh"
+      },
+      {
+        "id": "PHASE-2",
+        "name": "Hợp nhất, chuyển import, so sánh, xem bằng mắt",
+        "tasks": [
+          "TASK-010"
+        ],
+        "exitCriteria": "source/lazy/dist strict xanh; người dùng xác nhận checklist"
+      },
+      {
+        "id": "PHASE-3",
+        "name": "Dọn dẹp",
+        "tasks": [
+          "TASK-011"
+        ],
+        "exitCriteria": "Xóa .css gốc, dist vẫn giống baseline"
+      }
+    ],
+    "codingGroups": [
+      {
+        "name": "GĐ0 Chuẩn bị (A0, tuần tự)",
+        "taskIds": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003"
+        ],
+        "dependsOnGroups": []
+      },
+      {
+        "name": "GĐ1 Cắt cơ học (A0)",
+        "taskIds": [
+          "TASK-004"
+        ],
+        "dependsOnGroups": [
+          "GĐ0 Chuẩn bị (A0, tuần tự)"
+        ]
+      },
+      {
+        "name": "GĐ2 Làm sạch song song (B1, B2, C, D, E)",
+        "taskIds": [
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009"
+        ],
+        "dependsOnGroups": [
+          "GĐ1 Cắt cơ học (A0)"
+        ]
+      },
+      {
+        "name": "GĐ4 Tích hợp và chốt",
+        "taskIds": [
+          "TASK-010",
+          "TASK-011",
+          "TASK-012"
+        ],
+        "dependsOnGroups": [
+          "GĐ2 Làm sạch song song (B1, B2, C, D, E)"
+        ]
+      }
+    ],
+    "tests": [
+      {
+        "id": "TST-001",
+        "name": "compare source strict",
+        "command": "/opt/homebrew/bin/node /Users/hoangphuc01975/lumina-scss-tools/compare.mjs source",
+        "expected": "0 khác biệt"
+      },
+      {
+        "id": "TST-002",
+        "name": "compare lazy strict",
+        "command": "compare.mjs lazy settings-hover && compare.mjs lazy ai-workspace",
+        "expected": "0 khác biệt"
+      },
+      {
+        "id": "TST-003",
+        "name": "build + dist strict",
+        "command": "npm run typecheck && npm run build && compare.mjs dist /Users/hoangphuc01975/lumina-scss-tools/baseline/dist-css dist/assets",
+        "expected": "build pass, đúng 3 asset CSS, 0 khác biệt, không có cảnh báo deprecation của Sass"
+      },
+      {
+        "id": "TST-004",
+        "name": "Cấu trúc/import",
+        "command": "grep import .css trong src; xem main.scss chỉ gồm @use; wc -l src/styles/**/*.scss",
+        "expected": "Không còn import .css toàn cục; partial ≤ ~400 dòng"
+      },
+      {
+        "id": "TST-005",
+        "name": "Token/mixin",
+        "command": "grep '@extend' và '@import' trong src/styles; grep @media chưa đi qua mixin; đếm custom property trong CSS đã biên dịch",
+        "expected": "0 @extend/@import; @media còn lại đều có lý do; 34 định nghĩa custom property giữ nguyên"
+      },
+      {
+        "id": "TST-006",
+        "name": "Xem bằng mắt",
+        "command": "Người dùng theo checklist technicalSolution mục 10",
+        "expected": "Người dùng xác nhận không khác"
+      },
+      {
+        "id": "TST-007",
+        "name": "Coverage manifest",
+        "command": "/opt/homebrew/bin/node /Users/hoangphuc01975/lumina-scss-tools/coverage.mjs",
+        "expected": "0 dòng thiếu/trùng; thứ tự @use = manifest; mỗi partial đúng 1 owner"
+      },
+      {
+        "id": "TST-008",
+        "name": "Baseline + rollback",
+        "command": "sha256 baseline; diễn tập khôi phục import gốc rồi compare dist",
+        "expected": "0 khác biệt"
+      },
+      {
+        "id": "TST-009",
+        "name": "compare partial",
+        "command": "compare.mjs partial <file>",
+        "expected": "0 khác biệt cho từng partial"
+      }
+    ]
+  }
+}

@@ -1,0 +1,1501 @@
+{
+  "title": "Tách CSS một file sang SCSS theo token, mixin và partial feature (không đổi giao diện)",
+  "description": "Chuyển src/styles.css, src/theme.css và 2 CSS lazy (settings-hover, ai-workspace) sang SCSS (@use, sass modern API): abstracts token/mixin không xuất CSS, partial theo feature, entry main.scss giữ thứ tự cascade (theme thắng styles). Kiểm chứng bằng so sánh tập rule đã chuẩn hóa trước/sau và phân tích đảo thứ tự cascade; công cụ tạm ngoài repo; chia nhiều subagent theo quyền sở hữu partial.",
+  "tags": [
+    "frontend",
+    "css",
+    "scss",
+    "sass",
+    "refactor",
+    "design-tokens",
+    "cascade",
+    "parallel-subagents"
+  ],
+  "createdAt": "2026-12-23",
+  "content": {
+    "meta": {
+      "objective": "Thay 4 file CSS nguồn (tổng 3.484 dòng, ~317 kB, ~3.000 rule) bằng cây SCSS có cấu trúc: token chung (màu, bo góc, khoảng cách, chữ, breakpoint) kế thừa CSS custom properties hiện có, mixin dùng lại, partial theo feature/thành phần và entry main.scss import theo thứ tự. CSS biên dịch ra phải tương đương rule-by-rule với bản hiện tại (không đổi giao diện).",
+      "inScope": "src/styles.css (2.598 dòng, 2.248 rule, 58 @media, 5 @container, 10 @keyframes), src/theme.css (602 dòng, 546 rule, 8 @media, 2 @keyframes, 60 selector dark), src/features/settings/settings-hover.css (90 dòng, 64 rule, chunk lazy ProviderKeys), src/features/chat/ai-workspace.css (194 dòng, 142 rule, chunk lazy AIWorkspace); dòng import CSS trong src/main.tsx, src/features/settings/SettingsPage.tsx, src/features/ai/ProviderKeys.tsx, src/features/chat/AIWorkspace.tsx; devDependency sass; công cụ so sánh tạm ngoài repo.",
+      "outOfScope": "Đổi tên class, sửa className trong TSX, xóa rule chết, sửa giá trị màu/kích thước, đổi thiết kế, dark mode mới, CSS Modules/CSS-in-JS, đổi vite.config.ts (không cần), commit/push. Không thay var(--x) bằng biến SCSS.",
+      "currentState": "Khảo sát thực tế 2026-12-23: (1) src/main.tsx import '@/styles.css' (dòng 4) rồi '@/features/settings/Appearance' (không có CSS) rồi '@/theme.css' (dòng 6) => theme.css đứng sau, thắng styles.css khi cùng độ ưu tiên; 59 selector xuất hiện ở cả hai/nhiều file (ví dụ .conversation-chat-input-toolbar có 5 rule ở styles.css và 1 ở theme.css). (2) settings-hover.css được SettingsPage.tsx và ProviderKeys.tsx import; ai-workspace.css được AIWorkspace.tsx import; cả hai component nằm sau lazy() trong src/App.tsx nên dist hiện có 3 file CSS: index-*.css (254.710 B), ProviderKeys-*.css (5.880 B), AIWorkspace-*.css (13.410 B); chunk lazy được chèn sau index nên thắng cả hai file chính. (3) Custom properties: styles.css có 2 khối :root (dòng 1: --surface,--text,--muted,--border,--action,--focus,--danger,--shadow, background #f7f6f3; dòng 433: --blue,--blue-dark,--blue-soft,--blue-line,--ink,--line, background #f6f7fa ghi đè); theme.css có :root[data-theme=dark] định nghĩa lại --base,--surface,--raised,--ink,--text,--muted,--line,--border,--blue-soft,--blue-line,--blue và biến cục bộ lịch --cal-*; ai-workspace.css có --soft,--composer. Dùng nhiều nhất: var(--blue) 166, var(--line) 150, var(--ink) 102, var(--muted) 77. (4) Dark mode chỉ qua [data-theme=dark] (Appearance.tsx đặt document.documentElement.dataset.theme), không dùng prefers-color-scheme. (5) Không có url(), @font-face, @import, @supports, @layer; 1 font-family hệ thống + 1 Georgia. (6) 473 mã hex khác nhau; top: #fff 166, #667085 69, #101828 42, #e4e7ec 39, #475467 36, #175cd3 36, #0068ff 28, #f2f4f7 23, #98a2b3 22; border-radius phổ biến 8px(96), 50%(59), 10px(50), 12px(39), 6px, 9px, 999px; font-size 7px..18px, 13px/14px/12px phổ biến. (7) styles.css viết theo lớp vá theo thời gian (comment 'Tối ưu vòng 3/4', 'Theo mockup...'), rule cùng feature rải rác (ví dụ tiền tố chat- từ dòng 91 tới 2512), có 17 !important. (8) Cú pháp nhạy với Sass: 66 rgba(), 40 rgb() (có dạng 'rgb(16 24 40 / 12%)'), 68 min(), 77 calc(), 7 clamp(); không có biểu thức calc/min cùng đơn vị mà Sass có thể rút gọn (đã grep). (9) Chưa có sass/sass-embedded trong node_modules; có postcss 8.5.35 (phụ thuộc vite 7.3.8) và playwright-core 1.66.1 + Chromium trong ~/Library/Caches/ms-playwright. (10) Repo KHÔNG phải git repository => không rollback bằng git, phải sao lưu file trước khi sửa. (11) Lệnh node trên máy nằm ở ~/.nvm/versions/node/v24.21.0/bin/node (không có trong PATH của shell agent). (12) Không có plan SCSS dở trong docs/plans (đã kiểm), plan này là bản đầu tiên.",
+      "relatedPlans": [],
+      "phases": "Phase 0 khung + tooling (1 agent tuần tự) -> Phase 1 song song theo feature (6 agent) -> Phase 2 hợp nhất + so sánh + checklist mắt + dọn dẹp (1 agent + người dùng)."
+    },
+    "requirements": [
+      {
+        "id": "REQ-001",
+        "title": "Chuyển toàn bộ 4 file CSS nguồn sang SCSS biên dịch bằng sass (modern API, @use/@forward, không @import)",
+        "priority": "P0",
+        "source": "Yêu cầu người dùng 2026-12-23 ('làm lại toàn bộ styles.css thành tài nguyên chung, không dồn một file CSS; cùng làm SCSS')",
+        "acceptanceCriteria": [
+          "AC-001"
+        ]
+      },
+      {
+        "id": "REQ-002",
+        "title": "Cấu trúc SCSS: abstracts (token màu/bo góc/khoảng cách/chữ/breakpoint + mixin) không xuất CSS; base; partial theo feature/thành phần; entry main.scss import theo thứ tự",
+        "priority": "P0",
+        "source": "Yêu cầu người dùng (mục tiêu đã nêu trong nhiệm vụ)",
+        "acceptanceCriteria": [
+          "AC-002"
+        ]
+      },
+      {
+        "id": "REQ-003",
+        "title": "Giữ nguyên CSS custom properties (tên, giá trị, vị trí và thứ tự khai báo) và cơ chế dark mode [data-theme=dark]; token SCSS kế thừa giá trị các biến hiện có",
+        "priority": "P0",
+        "source": "Yêu cầu người dùng ('kế thừa CSS custom properties hiện có như --blue, --muted'); hiện trạng src/styles.css:1, :433, src/theme.css:11",
+        "acceptanceCriteria": [
+          "AC-003"
+        ]
+      },
+      {
+        "id": "REQ-004",
+        "title": "Giữ tách chunk CSS lazy hiện có (ProviderKeys, AIWorkspace) và thứ tự nạp của chúng",
+        "priority": "P0",
+        "source": "Hiện trạng code: src/App.tsx:23,25 lazy(); dist/assets có 3 file CSS",
+        "acceptanceCriteria": [
+          "AC-004"
+        ]
+      },
+      {
+        "id": "REQ-005",
+        "title": "Không đổi giao diện: CSS biên dịch tương đương tập rule và giữ thứ tự cascade của các rule có thể xung đột",
+        "priority": "P0",
+        "source": "Ràng buộc cốt lõi của người dùng (không có môi trường chụp ảnh tự động)",
+        "acceptanceCriteria": [
+          "AC-005"
+        ]
+      },
+      {
+        "id": "REQ-006",
+        "title": "Kiểm chứng tự động bằng công cụ so sánh/phân tích tạm đặt ngoài repo và checklist xem bằng mắt",
+        "priority": "P0",
+        "source": "Yêu cầu người dùng mục 3",
+        "acceptanceCriteria": [
+          "AC-005",
+          "AC-006"
+        ]
+      },
+      {
+        "id": "REQ-007",
+        "title": "Chia việc cho nhiều subagent song song theo quyền sở hữu partial/selector riêng, không giẫm chân",
+        "priority": "P1",
+        "source": "Yêu cầu người dùng mục 4 ('chia các subagent')",
+        "acceptanceCriteria": [
+          "AC-007"
+        ]
+      },
+      {
+        "id": "REQ-008",
+        "title": "Rollback an toàn: sao lưu và giữ bản gốc tới khi so sánh xanh và người dùng xác nhận",
+        "priority": "P0",
+        "source": "Yêu cầu người dùng mục 4; hiện trạng repo không có git",
+        "acceptanceCriteria": [
+          "AC-008"
+        ]
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-001",
+        "rule": "Chỉ cài gói sass (devDependency) sau khi người dùng đồng ý rõ ràng; trước đó chỉ làm phần không cần sass (baseline, công cụ).",
+        "source": "Yêu cầu người dùng mục 2; ~/.claude/CLAUDE.md (không cài package khi chưa được phép)"
+      },
+      {
+        "id": "BR-002",
+        "rule": "Mọi rule thuộc lớp theme (từ theme.css) phải được xuất sau toàn bộ rule thuộc lớp base (từ styles.css) trong CSS index; chunk lazy giữ nguyên là chunk riêng.",
+        "source": "Hiện trạng src/main.tsx:4-6"
+      },
+      {
+        "id": "BR-003",
+        "rule": "Không đổi tên class, không sửa TSX ngoài dòng import stylesheet; không đổi vite.config.ts.",
+        "source": "AGENTS.md (dùng chung giao diện, không đổi hành vi); ràng buộc không đổi giao diện"
+      },
+      {
+        "id": "BR-004",
+        "rule": "Không xóa rule (kể cả nghi là chết), không gộp/tách selector list, không dùng @extend, không đổi giá trị; chỉ thay literal bằng biến SCSS khi chuỗi giá trị trùng hoàn toàn; không thay var(--x) bằng $x.",
+        "source": "Ràng buộc không đổi giao diện; Sass @extend và nesting có thể đổi thứ tự/selector output"
+      },
+      {
+        "id": "BR-005",
+        "rule": "Công cụ so sánh, baseline và bản sao lưu đặt ngoài repo tại /Users/hoangphuc01975/.cache/lumina-scss/ (bền qua khởi động lại hơn /tmp); không thêm script vào package.json; không commit.",
+        "source": "Yêu cầu người dùng mục 3"
+      },
+      {
+        "id": "BR-006",
+        "rule": "Mỗi subagent chỉ ghi vào tập file mình sở hữu theo bảng sở hữu (ownership manifest); src/styles/main.scss, src/styles/abstracts/* và src/main.tsx chỉ do agent Phase 0/2 sửa.",
+        "source": "Yêu cầu người dùng mục 4"
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-001",
+        "requirements": [
+          "REQ-001"
+        ],
+        "criterion": "npm run build thành công, log không có cảnh báo deprecation của Sass; grep -rn \"\\.css['\\\"]\" src không còn import file CSS nguồn; 4 file CSS gốc đã xóa ở bước dọn dẹp cuối (sau AC-005, AC-006).",
+        "testIds": [
+          "TST-001"
+        ]
+      },
+      {
+        "id": "AC-002",
+        "requirements": [
+          "REQ-002"
+        ],
+        "criterion": "Biên dịch riêng src/styles/abstracts/_index.scss ra chuỗi CSS rỗng; src/styles/main.scss chỉ chứa @use theo thứ tự đã định; mỗi partial chỉ chứa rule của đúng một feature/thành phần theo manifest, trừ các partial _late.scss có ghi lý do từng rule.",
+        "testIds": [
+          "TST-002"
+        ]
+      },
+      {
+        "id": "AC-003",
+        "requirements": [
+          "REQ-003"
+        ],
+        "criterion": "Trong CSS biên dịch: 2 khối :root và khối :root[data-theme=dark] có cùng tập (tên, giá trị) custom property và cùng thứ tự tương đối như baseline; số selector chứa [data-theme=dark] bằng baseline (60 index + 7 AIWorkspace).",
+        "testIds": [
+          "TST-003"
+        ]
+      },
+      {
+        "id": "AC-004",
+        "requirements": [
+          "REQ-004"
+        ],
+        "criterion": "dist sau build có đúng 3 file CSS với tiền tố index-, ProviderKeys-, AIWorkspace-; mỗi chunk chứa đúng tập rule của chunk tương ứng ở baseline (không rule nào chuyển chunk).",
+        "testIds": [
+          "TST-004"
+        ]
+      },
+      {
+        "id": "AC-005",
+        "requirements": [
+          "REQ-005",
+          "REQ-006"
+        ],
+        "criterion": "Comparator báo 0 khác biệt multiset (ngữ cảnh at-rule, selector, khai báo đã chuẩn hóa, keyframes) trên cả 3 chunk ở bản build không minify và bản minify; analyzer báo 0 cặp đảo thứ tự mức strict; cặp nghi ngờ mức conservative bằng 0 hoặc từng cặp có giải trình ghi trong report ngoài repo và màn hình liên quan được thêm vào checklist mắt.",
+        "testIds": [
+          "TST-005",
+          "TST-006"
+        ]
+      },
+      {
+        "id": "AC-006",
+        "requirements": [
+          "REQ-006"
+        ],
+        "criterion": "Người dùng hoàn thành checklist xem bằng mắt (các màn hình liệt kê ở TASK-012) ở giao diện sáng và tối, các bề rộng 1280/1100/900/600/430 px, và xác nhận không thấy khác biệt.",
+        "testIds": [
+          "TST-007"
+        ]
+      },
+      {
+        "id": "AC-007",
+        "requirements": [
+          "REQ-007"
+        ],
+        "criterion": "Manifest sở hữu gán mỗi rule gốc cho đúng 1 partial và mỗi file cho đúng 1 agent; sau Phase 1 không file nào bị hơn một agent sửa (so mtime/nội dung với danh sách sở hữu); mỗi agent Phase 1 nộp kết quả compare phạm vi feature xanh.",
+        "testIds": [
+          "TST-008"
+        ]
+      },
+      {
+        "id": "AC-008",
+        "requirements": [
+          "REQ-008"
+        ],
+        "criterion": "Trước mọi sửa đổi đã có bản sao lưu (4 CSS gốc, main.tsx, 3 TSX có import CSS, package.json, package-lock.json) và baseline build trong /Users/hoangphuc01975/.cache/lumina-scss/; thủ tục rollback chạy thử được; file gốc chỉ bị xóa sau AC-005 xanh và người dùng xác nhận AC-006.",
+        "testIds": [
+          "TST-009"
+        ]
+      }
+    ],
+    "assumptions": [
+      "Đặt cây SCSS cho bundle chính tập trung tại src/styles/ (mọi rule đều nạp toàn cục từ main.tsx); 2 file lazy giữ cạnh component (src/features/settings/settings-hover.scss, src/features/chat/ai-workspace.scss) để giữ tách chunk.",
+      "Dùng gói 'sass' (Dart Sass, bản 1.x hiện hành khi cài) theo đúng yêu cầu; Vite 7.3.8 tự dùng modern-compiler API khi có sass nên không cần sửa vite.config.ts.",
+      "Import SCSS dùng đường dẫn tương đối giữa các partial (không phụ thuộc alias @ trong Sass) để đơn giản và chắc chắn.",
+      "Token chỉ tạo cho giá trị lặp lại nhiều (ngưỡng đề xuất >= 5 lần) và các giá trị đang là custom property; 473 mã hex không bắt buộc token hóa hết. Đây là quy ước đề xuất, không phải yêu cầu đã xác nhận.",
+      "Bản dựng không minify (vite build --minify false --outDir <ngoài repo>) là nguồn so sánh chính; bản minify so sánh bổ sung vì esbuild có thể gộp rule kề nhau.",
+      "Comparator chuẩn hóa khác biệt thuần định dạng do Sass sinh ra (rgb(16 24 40 / 12%) -> rgba(16, 24, 40, 0.12), .5 -> 0.5, khoảng trắng media query, chữ hoa/thường hex, comment) vì chúng không đổi kết quả hiển thị.",
+      "Có thể chạy node qua ~/.nvm/versions/node/v24.21.0/bin/node và dùng postcss trong node_modules của repo bằng require đường dẫn tuyệt đối từ công cụ ngoài repo."
+    ],
+    "openQuestions": [
+      "Đồng ý cài devDependency 'sass' (npm i -D sass, sửa package.json và package-lock.json) không? Nếu muốn 'sass-embedded' thay thế cần nói rõ.",
+      "Giữ vị trí tập trung src/styles/ cho bundle chính (đề xuất) hay đặt partial cạnh từng feature (src/features/<f>/styles/)?",
+      "Có cho phép chạy thêm phép so computed style bằng playwright-core + Chromium có sẵn trên máy (không chụp ảnh, chỉ so getComputedStyle trên bản web vite preview) làm bằng chứng phụ không? Mặc định: không chạy.",
+      "Ngưỡng chấp nhận cặp nghi ngờ đảo cascade mức conservative: đề xuất 0 cặp hoặc mỗi cặp có giải trình + thêm vào checklist mắt. Người dùng có muốn bắt buộc 0 tuyệt đối (sẽ để nhiều rule hơn trong _late.scss) không?",
+      "Sau khi xanh, xóa ngay 4 file CSS gốc hay giữ thêm một thời gian (bản sao lưu ngoài repo vẫn còn)?"
+    ],
+    "blockers": [
+      "TASK-003 trở đi cần người dùng đồng ý cài sass (BR-001)."
+    ],
+    "technicalSolution": "1. CẤU TRÚC THƯ MỤC ĐỀ XUẤT (bundle chính, nạp từ src/main.tsx)\nsrc/styles/\n  main.scss                      Entry duy nhất; chỉ có @use theo thứ tự lớp (xem mục 3). Thay 2 dòng import '@/styles.css' và '@/theme.css' trong src/main.tsx bằng một dòng import '@/styles/main.scss' tại vị trí dòng 4 (Appearance.tsx không có CSS nên vị trí dòng 6 không ảnh hưởng).\n  abstracts/                     KHÔNG xuất CSS (chỉ biến, map, mixin, function)\n    _index.scss                  @forward 'tokens'; @forward 'breakpoints'; @forward 'mixins';\n    _tokens.scss                 $color-*, $radius-*, $space-*, $font-size-*, $font-family-*, $shadow-*: giá trị literal y hệt bản gốc. Nhóm 'cp' (custom property seed): $cp-blue: #1a62e8; $cp-muted: #737a75; ... để khối :root viết '--blue: #{$cp-blue};' cho ra đúng chuỗi cũ.\n    _breakpoints.scss            $bp-1250, $bp-1240, $bp-1100, $bp-1050, $bp-920, $bp-900, $bp-760, $bp-700, $bp-680, $bp-640, $bp-600, $bp-560, $bp-500, $bp-430, $bp-360 (đúng các ngưỡng đang dùng; không thêm ngưỡng mới).\n    _mixins.scss                 @mixin mq-max($w) { @media (max-width: $w) { @content; } }  |  @mixin reduced-motion { @media (prefers-reduced-motion: reduce) { @content; } }  |  @mixin motion-ok { @media (prefers-reduced-motion: no-preference) { @content; } }  |  @mixin hover-none { @media (hover: none) { @content; } }  |  @mixin dark { [data-theme=dark] & { @content; } }  |  @mixin cq-max($w) { @container (max-width: $w) { @content; } }. Chỉ thêm mixin khi output giống hệt chuỗi rule gốc.\n  base/                          Lớp base (từ styles.css): _root.scss (:root dòng 1), _reset.scss (*, body, button/input..., focus-visible), _shell.scss (app-shell, sidebar, brand, nav, topbar, rail), _ui.scss (button, toast, empty-*, loading, modal, sr-only, eyebrow, ui-select...), _root-blue.scss (:root dòng 433 — phải giữ sau các rule đứng trước nó trong file gốc, manifest quyết định vị trí), _theme.scss (rule base của theme.css: appearance, theme-sample, :root[data-theme=dark], dark :is(...) dùng chung), _late.scss.\n  features/<feature>/            Mỗi feature 1 thư mục, có:\n    _index.scss                  @use các partial lớp base của feature theo thứ tự manifest\n    _<thanh-phan>.scss           Partial thành phần (lớp base)\n    _theme.scss                  Rule của feature lấy từ theme.css (light override + dark); có thể @use thêm partial con _theme-<x>.scss\n    _late.scss                   (tùy, có thể rỗng) rule bắt buộc xuất sau feature khác theo kết quả analyzer; mỗi rule có comment // late: <lý do, cặp rule>\n  Danh sách feature và partial (đề xuất, manifest Phase 0 chốt):\n    editor/      _projects, _workspace, _preview, _timeline, _media-panel, _scenes, _properties\n    ai-chat/     _drawer, _conversation, _model-picker, _effort, _connect-dialog, _creation-flow\n    inbox/       _layout, _thread-list, _unified-nav, _customer-panel, _labels, _bulk, _search (agent A1) | _conversation, _composer, _bubbles, _attachments, _dock, _reactions-emoji, _wallpaper, _reply (agent A2)\n    mail/        _reader, _compose, _settings\n    settings/    _settings, _integrations, _accounts, _appearance (nếu tách khỏi base/_theme theo manifest)\n    publishing/  _publishing (publishing-*, post-* ~11 rule hiện nằm ở styles.css:1237-1247)\n    calendar/    _calendar (styles.css:2564-2598), _theme (theme.css:371-602: lịch, timeline giờ --cal-*, panel phải)\n    agent/       _agent (ctx-* styles.css:2514-2562), _theme (theme.css:356-369)\n  Lazy (giữ chunk riêng, không đưa vào main.scss):\n    src/features/settings/settings-hover.scss  (đổi từ .css; import ở SettingsPage.tsx:16 và ProviderKeys.tsx:1)\n    src/features/chat/ai-workspace.scss       (đổi từ .css; import ở AIWorkspace.tsx:10)\n    Hai file này @use '../../styles/abstracts' as *; (abstracts không xuất CSS nên không làm phình chunk).\n\n2. QUY ƯỚC ĐẶT TÊN\n- File partial: _kebab-case.scss; thư mục feature trùng tên thư mục src/features/<f> khi có (editor, chat->ai-chat vì inbox cũng dùng tiền tố chat-, inbox, mail, settings, publishing, calendar, agent).\n- Biến SCSS: $<nhóm>-<tên>-<bậc>, ví dụ $color-gray-500: #667085; $color-gray-900: #101828; $color-gray-200: #e4e7ec; $color-blue-700: #175cd3; $color-zalo: #0068ff; $color-white: #fff; $color-brand: #344a3b; $color-error-700: #b42318; $radius-4..$radius-14, $radius-pill: 999px, $radius-round: 50%; $font-size-7..$font-size-18; $font-family-system. Biến riêng partial dùng tiền tố $- (private) hoặc đặt trong partial, không thêm vào abstracts trong Phase 1.\n- Không đổi tên CSS custom property (--blue, --muted, --line, --ink, --surface, --cal-*...). var(--x) giữ nguyên trong mọi rule (dark mode phụ thuộc runtime).\n- Mixin: tên động từ/điều kiện (mq-max, reduced-motion, dark, cq-max).\n- Comment mới dùng //; comment /* */ gốc có thể giữ (comparator bỏ qua).\n\n3. THỨ TỰ CASCADE TRONG main.scss (giữ 'theme.css thắng styles.css')\n  @use 'abstracts';                      // không xuất CSS\n  // Lớp 1 — base (thay styles.css), thứ tự feature theo vị trí xuất hiện đầu tiên trong file gốc:\n  @use 'base';  (base/_index: root, reset, shell, ui, ... theo manifest)\n  @use 'features/editor'; @use 'features/ai-chat'; @use 'features/settings'; @use 'features/publishing'; @use 'features/inbox'; @use 'features/mail'; @use 'features/agent'; @use 'features/calendar';\n  // Lớp 2 — theme (thay theme.css):\n  @use 'base/theme'; @use 'features/inbox/theme'; @use 'features/settings/theme'; @use 'features/mail/theme'; @use 'features/ai-chat/theme'; @use 'features/agent/theme'; @use 'features/calendar/theme'; (thứ tự cuối do analyzer chốt)\n  // Lớp 3 — late (chỉ rule bị analyzer gắn cờ, thứ tự do analyzer chốt):\n  @use 'base/late'; @use 'features/<f>/late' ...\n- Lưu ý Sass: @use nạp module một lần, CSS của module xuất tại lần nạp đầu => _index của feature không được @use module của feature khác; abstracts được @use ở mọi nơi vì không xuất CSS.\n- Trong mỗi partial: giữ nguyên thứ tự tương đối của rule như file gốc.\n- Nesting chỉ khi selector biên dịch giống hệt VÀ các rule lồng vốn đã liền kề trong file gốc; trong khối lồng, khai báo đặt trước rule con (Sass xuất khai báo cha trước rule con). Không dùng @extend, không gộp/tách selector list.\n- Tại sao cần analyzer: styles.css là các lớp vá theo thời gian; gom theo feature làm đổi thứ tự giữa rule khác feature. Khảo sát nguyên mẫu (gom theo tiền tố class, /tmp/scss-survey/conflicts.cjs) cho thấy: mức strict (cùng độ ưu tiên, cùng thuộc tính, class bên phải trùng hoặc cùng xuất hiện trong một chuỗi className ở TSX) có 38 cặp đảo liên quan 27 rule (ví dụ .submit-script-button ở styles.css:140 vs :468, .chip.active :1026 vs .model-tab.active :981, .settings-item.active :1078 vs .unified-nav-item.active :1392, .mail-compose-actions .button :2065 vs .chat-wallpaper .button :2264, dark :is(...) theme.css:25-39); mức conservative (thêm trường hợp selector kết thúc bằng thẻ như 'strong', 'span' với tổ tiên khác nhau) có 2.330 cặp liên quan ~505 rule, phần lớn là dương tính giả. Phase 0 phải chốt manifest sao cho strict = 0 bằng cách đặt rule vào _late hoặc đổi thứ tự feature; conservative xử lý theo câu hỏi mở 4.\n\n4. ĐIỀU KIỆN SASS\n- Cần người dùng đồng ý: npm i -D sass (devDependency; sửa package.json + package-lock.json). Vite 7.3.8 hỗ trợ sẵn .scss và mặc định modern-compiler API; không cần vite.config.ts. Chỉ dùng @use/@forward (không @import, tránh cảnh báo deprecation của Dart Sass). Không dùng hàm màu Sass (darken/lighten/mix) vì đổi giá trị.\n- Lệnh kiểm tra cảnh báo: build và grep 'DEPRECATION|Deprecation' trong log phải rỗng.\n- Hành vi Sass đã biết và cách xử lý: rgb()/rgba() bị chuẩn hóa định dạng (giá trị không đổi) -> comparator chuẩn hóa màu về bộ (r,g,b,a); min()/max()/calc() có thể bị rút gọn khi cùng đơn vị -> hiện không có biểu thức như vậy (đã grep), comparator vẫn so; '/' trong grid-column: 1 / -1 là CSS thuần, Sass giữ; @container, :is(), :has() đi qua nguyên vẹn; ký tự non-ASCII chỉ nằm trong comment.\n\n5. CÔNG CỤ KIỂM CHỨNG (ngoài repo: /Users/hoangphuc01975/.cache/lumina-scss/tools/, chạy bằng ~/.nvm/versions/node/v24.21.0/bin/node, require postcss từ <repo>/node_modules/postcss và sass từ <repo>/node_modules/sass)\n- baseline: chạy trên bản gốc trước khi sửa: npx vite build --outDir /Users/hoangphuc01975/.cache/lumina-scss/baseline/unmin --emptyOutDir --minify false và bản minify vào baseline/min (không ghi vào dist của repo). Sao chép 4 CSS gốc vào baseline/src.\n- normalize.cjs: parse bằng postcss, làm phẳng thành chuỗi mục {chunk, ctx (chuỗi at-rule lồng, chuẩn hóa khoảng trắng/dấu ':' trong media), selector (chuẩn hóa khoảng trắng, nháy), decls [(prop thường, value chuẩn hóa: khoảng trắng, số 0.5/.5, hex thường + mở rộng 3->6, rgb/rgba/hex -> rgba(r,g,b,a), important)]}, keyframes thành khối riêng; bỏ comment và @charset.\n- compare.cjs <before> <after>: ghép chunk theo tiền tố tên (index/ProviderKeys/AIWorkspace); báo (a) mục thiếu/thừa theo multiset, (b) khai báo khác trong rule cùng selector+ctx, (c) khác biệt keyframes, (d) khác biệt khối :root/custom property và thứ tự, (e) số selector [data-theme=dark]. Thoát mã 1 nếu có khác biệt.\n- analyze.cjs <before> <after>: với mỗi cặp rule (i trước j ở before) cùng ctx (hoặc một bên không có ctx), cùng độ ưu tiên, chung ít nhất 1 thuộc tính, có thể cùng khớp một phần tử -> nếu ở after j đứng trước i thì báo. Hai mức: strict (compound phải cùng class hoặc 2 class cùng xuất hiện trong một chuỗi literal ở src/**/*.ts(x)), conservative (thêm selector kết thúc bằng thẻ/pseudo không class). Bỏ qua cặp :root với selector class; bỏ qua cặp khác tên thẻ bên phải. Xuất JSON danh sách cặp + vị trí partial.\n- split.cjs + manifest.json: manifest gán mỗi rule/at-rule gốc (theo file + dòng bắt đầu, khớp chính xác văn bản) cho 1 partial và 1 agent sở hữu; split.cjs sao chép nguyên văn rule (giữ @media/@container bao ngoài, tách at-rule nhiều rule thành nhiều khối cùng điều kiện nếu các rule con thuộc partial khác nhau) vào partial theo thứ tự gốc. Kiểm tra: tổng rule ra = tổng rule vào, không rule trùng.\n- scoped-compare.cjs <feature>: biên dịch entry tạm ngoài repo chỉ gồm abstracts + module của feature (sass.compile với loadPaths tới src/styles) và so với tập rule baseline thuộc feature đó theo manifest (multiset + thứ tự nội bộ). Dùng cho agent Phase 1 để không bị ảnh hưởng bởi partial đang sửa của agent khác.\n- Tự kiểm công cụ: compare(baseline, baseline) = 0; tiêm thử 1 lỗi (đổi 1 giá trị, đảo 2 rule strict) phải bị phát hiện.\n- Phụ (tùy chọn, cần đồng ý — câu hỏi mở 3): computed-style diff bằng playwright-core + Chromium cục bộ trên vite preview, chỉ cho màn hình mở được không cần backend Tauri.\n\n6. MIGRATION VÀ ROLLBACK\n- Không có git: TASK-001 sao lưu src/styles.css, src/theme.css, src/features/settings/settings-hover.css, src/features/chat/ai-workspace.css, src/main.tsx, src/features/settings/SettingsPage.tsx, src/features/ai/ProviderKeys.tsx, src/features/chat/AIWorkspace.tsx, package.json, package-lock.json vào /Users/hoangphuc01975/.cache/lumina-scss/backup-20261223/ (kèm sha256).\n- 4 file CSS gốc giữ nguyên trong repo (không còn được import) tới khi AC-005 xanh và người dùng xác nhận AC-006; chỉ xóa ở TASK-013.\n- Rollback toàn phần: khôi phục các file từ backup (main.tsx và 3 TSX đưa import .css trở lại), xóa src/styles/ và 2 file .scss lazy, khôi phục package.json/package-lock.json rồi npm ci (hoặc npm uninstall sass), build và compare với baseline = 0.\n- Rollback cục bộ trong Phase 1: agent khôi phục partial của feature từ bản do split.cjs sinh (lưu tại .cache/lumina-scss/generated/) rồi chạy lại scoped-compare.\n\n7. CHIA SUBAGENT VÀ PHASE\n- Phase 0 (agent A0, tuần tự): baseline + backup, công cụ, manifest, cài sass (sau đồng ý), khung abstracts/base/main.scss, split.cjs sinh partial nguyên văn, đổi import main.tsx, Gate 0: compare = 0 và strict = 0. Sau Gate 0 abstracts được đóng băng.\n- Phase 1 (song song 6 agent, mỗi agent chỉ sửa thư mục feature của mình + file lazy được giao): thay literal bằng token, áp mixin, nesting an toàn, tách/gộp partial con trong feature, sửa _index/_theme/_late của feature; xem xét cặp conservative của feature. Mỗi agent chạy scoped-compare của mình; không chạy vite build vào dist repo.\n- Phase 2 (agent A0 hoặc agent hợp nhất): vite build không minify/minify ra .cache, compare + analyze toàn bộ, sửa thứ tự main.scss/_late nếu cần, npm run typecheck và npm run build, chuẩn bị checklist mắt cho người dùng; sau xác nhận thì dọn dẹp.\n- Ước lượng tải (đếm bằng postcss theo nhóm tiền tố nguyên mẫu; số chốt từ manifest): base styles.css 156 rule/548 khai báo/13,4 kB + theme 16 rule/3,1 kB; editor 553 rule/2.052 khai báo/51,5 kB; ai-chat 317 rule/1.159 khai báo/29,3 kB + theme 16 rule + ai-workspace.css 142 rule/488 khai báo; inbox 889 rule/3.229 khai báo/89,4 kB + theme 205 rule/671 khai báo/22,1 kB (chia 2 agent ~445 + ~100 rule mỗi bên); settings 158 rule/14,5 kB + theme 18 + settings-hover.css 64 rule; mail 92 rule/9,3 kB + theme 17; publishing ~11 rule; calendar 36 rule + theme 257 rule/882 khai báo/24,8 kB; agent 47 rule + theme 17. Cân tải: A1 inbox-shell ~545, A2 inbox-conversation ~545, A3 editor ~553, A4 ai-chat ~475 (gồm lazy), A5 settings+publishing+mail ~360 (gồm lazy), A6 calendar+agent ~357; A0 base ~172 + tooling.",
+    "tasks": [
+      {
+        "id": "TASK-001",
+        "title": "Sao lưu file sẽ đụng và tạo baseline build trước khi sửa",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Điều kiện rollback (repo không có git) và nguồn so sánh.",
+        "requirements": [
+          "REQ-008",
+          "REQ-006",
+          "BR-005"
+        ],
+        "acceptanceCriteria": [
+          "AC-008"
+        ],
+        "inScope": "Sao lưu 10 file vào /Users/hoangphuc01975/.cache/lumina-scss/backup-20261223/ kèm sha256; build baseline không minify và minify ra /Users/hoangphuc01975/.cache/lumina-scss/baseline/{unmin,min}; chép 4 CSS gốc vào baseline/src; ghi tên 3 chunk CSS.",
+        "outOfScope": "Không sửa file trong repo; không ghi vào dist của repo; không cài package.",
+        "dependencies": [],
+        "approach": "1. mkdir -p /Users/hoangphuc01975/.cache/lumina-scss/{backup-20261223,baseline,tools,reports,generated}. 2. cp + shasum -a 256 các file trong filesToChange. 3. npx vite build --outDir /Users/hoangphuc01975/.cache/lumina-scss/baseline/unmin --emptyOutDir --minify false; lặp lại không có --minify false vào baseline/min. 4. Ghi baseline/README.txt: phiên bản node/vite, thời điểm, danh sách chunk.",
+        "test": "Kiểm tra sha256 bản sao = bản gốc; baseline/unmin/assets có đúng 3 file CSS index-*, ProviderKeys-*, AIWorkspace-*.",
+        "testIds": [
+          "TST-009"
+        ],
+        "doneWhen": "Có bản sao lưu + baseline 2 dạng, sha256 khớp; output lệnh lưu ở reports/task-001.log.",
+        "filesToChange": [
+          {
+            "path": "src/styles.css",
+            "operation": "read",
+            "existsAtPlanning": true,
+            "changes": "Chỉ sao lưu.",
+            "verification": "Đã đếm 2.598 dòng."
+          },
+          {
+            "path": "src/theme.css",
+            "operation": "read",
+            "existsAtPlanning": true,
+            "changes": "Chỉ sao lưu.",
+            "verification": "602 dòng."
+          },
+          {
+            "path": "src/features/settings/settings-hover.css",
+            "operation": "read",
+            "existsAtPlanning": true,
+            "changes": "Chỉ sao lưu.",
+            "verification": "90 dòng."
+          },
+          {
+            "path": "src/features/chat/ai-workspace.css",
+            "operation": "read",
+            "existsAtPlanning": true,
+            "changes": "Chỉ sao lưu.",
+            "verification": "194 dòng."
+          },
+          {
+            "path": "src/main.tsx",
+            "operation": "read",
+            "existsAtPlanning": true,
+            "changes": "Chỉ sao lưu.",
+            "verification": "Đã đọc dòng 1-12."
+          },
+          {
+            "path": "src/features/settings/SettingsPage.tsx",
+            "operation": "read",
+            "existsAtPlanning": true,
+            "changes": "Chỉ sao lưu.",
+            "verification": "Import CSS ở dòng 16."
+          },
+          {
+            "path": "src/features/ai/ProviderKeys.tsx",
+            "operation": "read",
+            "existsAtPlanning": true,
+            "changes": "Chỉ sao lưu.",
+            "verification": "Import CSS ở dòng 1."
+          },
+          {
+            "path": "src/features/chat/AIWorkspace.tsx",
+            "operation": "read",
+            "existsAtPlanning": true,
+            "changes": "Chỉ sao lưu.",
+            "verification": "Import CSS ở dòng 10."
+          },
+          {
+            "path": "package.json",
+            "operation": "read",
+            "existsAtPlanning": true,
+            "changes": "Chỉ sao lưu.",
+            "verification": "Đã đọc."
+          },
+          {
+            "path": "package-lock.json",
+            "operation": "read",
+            "existsAtPlanning": true,
+            "changes": "Chỉ sao lưu.",
+            "verification": "Tồn tại ở gốc repo."
+          }
+        ],
+        "owner": "A0",
+        "phase": "0"
+      },
+      {
+        "id": "TASK-002",
+        "title": "Xây công cụ kiểm chứng ngoài repo và manifest sở hữu rule",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Không có công cụ thì không chứng minh được 'không đổi giao diện'.",
+        "requirements": [
+          "REQ-005",
+          "REQ-006",
+          "REQ-007",
+          "BR-005",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-005",
+          "AC-007"
+        ],
+        "inScope": "Viết normalize.cjs, compare.cjs, analyze.cjs, split.cjs, scoped-compare.cjs trong /Users/hoangphuc01975/.cache/lumina-scss/tools/ (mô tả ở technicalSolution mục 5); lập manifest.json gán mỗi rule gốc (file+dòng+văn bản) cho 1 partial và 1 agent; chạy analyzer trên thứ tự dự kiến của manifest để chốt thứ tự feature và tập rule _late.",
+        "outOfScope": "Không ghi gì vào repo; không thêm script vào package.json.",
+        "dependencies": [
+          "TASK-001"
+        ],
+        "approach": "1. normalize/compare dùng postcss từ <repo>/node_modules/postcss. 2. analyze: độ ưu tiên, ctx, thuộc tính chung, co-match strict/conservative (đồng xuất hiện class trong chuỗi literal của src/**/*.ts(x)). 3. manifest: luật gán theo khoảng dòng + tiền tố class (khởi điểm: nguyên mẫu /tmp/scss-survey/conflicts.cjs, cần chép sang tools vì /tmp có thể bị xóa), chỉnh tay chỗ mơ hồ (tiền tố chat- dùng cho cả inbox và AI chat; tl- ở styles.css là timeline editor còn ở theme.css:518-602 là lịch). 4. Mô phỏng thứ tự main.scss từ manifest, chạy analyze, lặp tới khi strict = 0 (đưa rule đích vào _late hoặc đổi thứ tự nhóm). 5. Tự kiểm: compare(baseline,baseline)=0; tiêm 1 giá trị sai + 1 cặp đảo strict -> phải báo.",
+        "test": "Self-test của compare/analyze; manifest: tổng rule gán = tổng rule gốc (2.248 + 546 + 64 + 142), không rule gán 2 lần; báo cáo strict = 0 trên thứ tự mô phỏng; số cặp conservative ghi vào reports/conservative.json theo feature.",
+        "testIds": [
+          "TST-005",
+          "TST-006",
+          "TST-008"
+        ],
+        "doneWhen": "Công cụ chạy được với output thật lưu ở reports/; manifest phủ 100% rule; strict mô phỏng = 0.",
+        "filesToChange": [],
+        "owner": "A0",
+        "phase": "0"
+      },
+      {
+        "id": "TASK-003",
+        "title": "Cài sass, dựng khung SCSS, sinh partial nguyên văn và chuyển import main.tsx (Gate 0)",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Nền cho mọi task Phase 1; BLOCKED tới khi người dùng đồng ý cài sass.",
+        "requirements": [
+          "REQ-001",
+          "REQ-002",
+          "REQ-003",
+          "REQ-004",
+          "REQ-005",
+          "BR-001",
+          "BR-002",
+          "BR-005",
+          "BR-003"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-002",
+          "AC-003",
+          "AC-004",
+          "AC-005"
+        ],
+        "inScope": "npm i -D sass; tạo src/styles/main.scss, abstracts (_index, _tokens, _breakpoints, _mixins), base/, features/<f>/ (_index, partial, _theme, _late) bằng split.cjs theo manifest (nguyên văn, chưa token hóa); đổi import trong src/main.tsx; lưu bản sinh vào /Users/hoangphuc01975/.cache/lumina-scss/generated/; token/mixin khai báo đầy đủ nhưng chỉ base dùng ở task này.",
+        "outOfScope": "Không đổi 2 file lazy (để Phase 1); không token hóa feature; không xóa CSS gốc.",
+        "dependencies": [
+          "TASK-002"
+        ],
+        "approach": "1. Xin/nhận đồng ý (BR-001), npm i -D sass, ghi phiên bản. 2. Viết abstracts theo quy ước (tokens từ thống kê tần suất, seed custom property). 3. Chạy split.cjs sinh base/ và features/. 4. Viết main.scss theo thứ tự lớp base -> theme -> late do TASK-002 chốt. 5. src/main.tsx: thay import '@/styles.css' bằng import '@/styles/main.scss' ở dòng 4, xóa dòng 6 import '@/theme.css'. 6. Build không minify + minify ra /Users/hoangphuc01975/.cache/lumina-scss/after-gate0/, chạy compare + analyze với baseline. 7. Biên dịch riêng abstracts/_index.scss phải ra CSS rỗng.",
+        "test": "compare = 0 khác biệt trên 3 chunk (2 lazy chưa đổi), analyze strict = 0, log build không có deprecation; npm run typecheck pass.",
+        "testIds": [
+          "TST-001",
+          "TST-002",
+          "TST-003",
+          "TST-004",
+          "TST-005",
+          "TST-006"
+        ],
+        "doneWhen": "Gate 0 xanh có log thật trong reports/gate0/; abstracts được tuyên bố đóng băng cho Phase 1.",
+        "filesToChange": [
+          {
+            "path": "package.json",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Thêm devDependencies.sass (sau đồng ý).",
+            "verification": "Đã đọc; chưa có sass."
+          },
+          {
+            "path": "package-lock.json",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Cập nhật bởi npm.",
+            "verification": "Tồn tại."
+          },
+          {
+            "path": "src/main.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Dòng 4: '@/styles.css' -> '@/styles/main.scss'; xóa dòng 6 import '@/theme.css'; giữ import Appearance.",
+            "verification": "Đã đọc dòng 1-12."
+          },
+          {
+            "path": "src/styles/main.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Entry @use theo thứ tự lớp.",
+            "verification": "src/styles/ chưa tồn tại (đã ls)."
+          },
+          {
+            "path": "src/styles/abstracts/_index.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "@forward tokens, breakpoints, mixins.",
+            "verification": "Thư mục mới."
+          },
+          {
+            "path": "src/styles/abstracts/_tokens.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Token màu/bo góc/khoảng cách/chữ + seed custom property.",
+            "verification": "Thư mục mới."
+          },
+          {
+            "path": "src/styles/abstracts/_breakpoints.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Các ngưỡng media đang dùng.",
+            "verification": "Thư mục mới."
+          },
+          {
+            "path": "src/styles/abstracts/_mixins.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "mq-max, reduced-motion, motion-ok, hover-none, dark, cq-max.",
+            "verification": "Thư mục mới."
+          },
+          {
+            "path": "src/styles/base/",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "_index, _root, _reset, _shell, _ui, _theme, _late (nguyên văn từ split.cjs).",
+            "verification": "Thư mục mới."
+          },
+          {
+            "path": "src/styles/features/",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "editor, ai-chat, inbox, mail, settings, publishing, calendar, agent: _index, partial, _theme, _late (nguyên văn).",
+            "verification": "Thư mục mới."
+          }
+        ],
+        "owner": "A0",
+        "phase": "0"
+      },
+      {
+        "id": "TASK-004",
+        "title": "Hoàn thiện lớp base: token hóa và mixin cho base/",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Base dùng chung toàn app; A0 sở hữu vì gắn với abstracts.",
+        "requirements": [
+          "REQ-002",
+          "REQ-003",
+          "REQ-005",
+          "BR-004",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-002",
+          "AC-003",
+          "AC-005"
+        ],
+        "inScope": "src/styles/base/* (~156 rule styles.css + ~16 rule theme.css: :root, reset, shell/sidebar/nav/topbar/rail, ui chung, appearance/theme-sample, dark :is(...) dùng chung).",
+        "outOfScope": "Không sửa thư mục feature. Không đổi tên class, không sửa TSX ngoài dòng import stylesheet, không xóa/gộp/tách rule, không @extend, không thay var(--x); không commit/push.",
+        "dependencies": [
+          "TASK-003"
+        ],
+        "approach": "Giống quy trình Phase 1: token trùng khớp, mixin, nesting an toàn; khối :root viết '--x: #{$cp-x};' cho ra đúng chuỗi; giữ :root dòng 433 ở vị trí manifest đã chốt.",
+        "test": "scoped-compare base = 0; kiểm riêng khối :root/custom property (AC-003).",
+        "testIds": [
+          "TST-003",
+          "TST-005"
+        ],
+        "doneWhen": "Scoped-compare base xanh, có log.",
+        "filesToChange": [
+          {
+            "path": "src/styles/base/",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Token hóa/mixin.",
+            "verification": "Do TASK-003 tạo."
+          }
+        ],
+        "owner": "A0",
+        "phase": "1"
+      },
+      {
+        "id": "TASK-005",
+        "title": "Tái cấu trúc SCSS inbox phần khung: layout, danh sách hội thoại, điều hướng hợp nhất, nhãn, chọn hàng loạt, panel khách hàng",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Phần việc song song chính; phụ thuộc Gate 0.",
+        "requirements": [
+          "REQ-002",
+          "REQ-003",
+          "REQ-005",
+          "REQ-007",
+          "BR-004",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-002",
+          "AC-003",
+          "AC-005",
+          "AC-007"
+        ],
+        "inScope": "Agent A1: chỉ thư mục src/styles/features/inbox/. Khối lượng ước lượng: ~445 rule styles.css + ~100 rule theme.css (unified-*, inbox-*, label-*, bulk, list, filter, thread-*, customer, profile-labels, header-search). Chia sở hữu file trong src/styles/features/inbox/ với A2 theo manifest: A1 sở hữu _index.scss, _theme.scss, _late.scss, _layout, _thread-list, _unified-nav, _customer-panel, _labels, _bulk, _search; A2 gửi dòng @use cần thêm cho A1 qua handoff (A1 là người duy nhất sửa _index/_theme).",
+        "outOfScope": "Không sửa src/styles/main.scss, src/styles/abstracts/*, src/styles/base/*, thư mục feature của agent khác, src/main.tsx. Cần token mới: khai báo biến private trong partial và ghi vào handoff để A0 cân nhắc ở Phase 2. Không đổi tên class, không sửa TSX ngoài dòng import stylesheet, không xóa/gộp/tách rule, không @extend, không thay var(--x); không commit/push.",
+        "dependencies": [
+          "TASK-003"
+        ],
+        "approach": "1. Đọc manifest và danh sách cặp conservative của feature trong /Users/hoangphuc01975/.cache/lumina-scss/reports/. 2. Thay literal bằng $token chỉ khi chuỗi giá trị trùng hoàn toàn. 3. Áp mixin (mq-max, reduced-motion, dark, cq-max) khi output giống hệt. 4. Nesting chỉ cho rule vốn liền kề, khai báo trước rule con. 5. Tách partial con theo thành phần, giữ thứ tự gốc; cập nhật _index.scss/_theme.scss của feature. 6. Xem từng cặp conservative: giải trình (vì sao không thể cùng khớp phần tử) hoặc đề xuất chuyển vào _late.scss. 7. Chạy scoped-compare sau mỗi bước lớn.",
+        "test": "scoped-compare.cjs inbox (và từng feature được giao) = 0 khác biệt multiset + 0 đảo thứ tự nội bộ; sass compile không cảnh báo; với lazy: biên dịch file lazy và compare với chunk baseline tương ứng.",
+        "testIds": [
+          "TST-002",
+          "TST-005",
+          "TST-008"
+        ],
+        "doneWhen": "Scoped-compare xanh có output thật đính kèm handoff; danh sách file đã sửa nằm trọn trong vùng sở hữu; bảng giải trình cặp conservative của feature hoàn tất.",
+        "filesToChange": [
+          {
+            "path": "src/styles/features/inbox/",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Partial do TASK-003 sinh: thay literal trùng khớp bằng token, áp mixin, nesting an toàn, tách partial con, sửa _index/_theme/_late của feature.",
+            "verification": "src/styles chưa tồn tại; thư mục do TASK-003 tạo."
+          }
+        ],
+        "owner": "A1",
+        "phase": "1"
+      },
+      {
+        "id": "TASK-006",
+        "title": "Tái cấu trúc SCSS inbox phần hội thoại: bong bóng chat, composer, tệp/ảnh/video, dock chat nhỏ, reaction/emoji/GIF, hình nền, trả lời",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Phần việc song song chính; phụ thuộc Gate 0.",
+        "requirements": [
+          "REQ-002",
+          "REQ-003",
+          "REQ-005",
+          "REQ-007",
+          "BR-004",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-002",
+          "AC-003",
+          "AC-005",
+          "AC-007"
+        ],
+        "inScope": "Agent A2: chỉ thư mục src/styles/features/inbox/. Khối lượng ước lượng: ~445 rule styles.css + ~100 rule theme.css (chat-bubble, chat-dock, chat-history, conversation-chat-*, conversation-assets, reaction-*, emoji-*, wallpaper-*, reply-*, chat-pin, chat-mute, chat-reminders). Chỉ sở hữu các partial _conversation, _composer, _bubbles, _attachments, _dock, _reactions-emoji, _wallpaper, _reply và _theme-conversation.scss trong src/styles/features/inbox/; không sửa _index/_theme/_late (thuộc A1).",
+        "outOfScope": "Không sửa src/styles/main.scss, src/styles/abstracts/*, src/styles/base/*, thư mục feature của agent khác, src/main.tsx. Cần token mới: khai báo biến private trong partial và ghi vào handoff để A0 cân nhắc ở Phase 2. Không đổi tên class, không sửa TSX ngoài dòng import stylesheet, không xóa/gộp/tách rule, không @extend, không thay var(--x); không commit/push.",
+        "dependencies": [
+          "TASK-003"
+        ],
+        "approach": "1. Đọc manifest và danh sách cặp conservative của feature trong /Users/hoangphuc01975/.cache/lumina-scss/reports/. 2. Thay literal bằng $token chỉ khi chuỗi giá trị trùng hoàn toàn. 3. Áp mixin (mq-max, reduced-motion, dark, cq-max) khi output giống hệt. 4. Nesting chỉ cho rule vốn liền kề, khai báo trước rule con. 5. Tách partial con theo thành phần, giữ thứ tự gốc; cập nhật _index.scss/_theme.scss của feature. 6. Xem từng cặp conservative: giải trình (vì sao không thể cùng khớp phần tử) hoặc đề xuất chuyển vào _late.scss. 7. Chạy scoped-compare sau mỗi bước lớn.",
+        "test": "scoped-compare.cjs inbox (và từng feature được giao) = 0 khác biệt multiset + 0 đảo thứ tự nội bộ; sass compile không cảnh báo; với lazy: biên dịch file lazy và compare với chunk baseline tương ứng.",
+        "testIds": [
+          "TST-002",
+          "TST-005",
+          "TST-008"
+        ],
+        "doneWhen": "Scoped-compare xanh có output thật đính kèm handoff; danh sách file đã sửa nằm trọn trong vùng sở hữu; bảng giải trình cặp conservative của feature hoàn tất.",
+        "filesToChange": [
+          {
+            "path": "src/styles/features/inbox/",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Partial do TASK-003 sinh: thay literal trùng khớp bằng token, áp mixin, nesting an toàn, tách partial con, sửa _index/_theme/_late của feature.",
+            "verification": "src/styles chưa tồn tại; thư mục do TASK-003 tạo."
+          }
+        ],
+        "owner": "A2",
+        "phase": "1"
+      },
+      {
+        "id": "TASK-007",
+        "title": "Tái cấu trúc SCSS editor: dự án, workspace, preview, timeline, panel media, cảnh, thuộc tính",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Phần việc song song chính; phụ thuộc Gate 0.",
+        "requirements": [
+          "REQ-002",
+          "REQ-003",
+          "REQ-005",
+          "REQ-007",
+          "BR-004",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-002",
+          "AC-003",
+          "AC-005",
+          "AC-007"
+        ],
+        "inScope": "Agent A3: chỉ thư mục src/styles/features/editor/. Khối lượng ước lượng: ~553 rule/2.052 khai báo/51,5 kB (editor-*, project(s)-*, workspace-*, canvas-*, preview-*, tl-*/timeline-*/track-*/ruler (chỉ styles.css), media-*, asset-*, voice/tts, scene-*, prop(s)-*, creation-*). ",
+        "outOfScope": "Không sửa src/styles/main.scss, src/styles/abstracts/*, src/styles/base/*, thư mục feature của agent khác, src/main.tsx. Cần token mới: khai báo biến private trong partial và ghi vào handoff để A0 cân nhắc ở Phase 2. Không đổi tên class, không sửa TSX ngoài dòng import stylesheet, không xóa/gộp/tách rule, không @extend, không thay var(--x); không commit/push.",
+        "dependencies": [
+          "TASK-003"
+        ],
+        "approach": "1. Đọc manifest và danh sách cặp conservative của feature trong /Users/hoangphuc01975/.cache/lumina-scss/reports/. 2. Thay literal bằng $token chỉ khi chuỗi giá trị trùng hoàn toàn. 3. Áp mixin (mq-max, reduced-motion, dark, cq-max) khi output giống hệt. 4. Nesting chỉ cho rule vốn liền kề, khai báo trước rule con. 5. Tách partial con theo thành phần, giữ thứ tự gốc; cập nhật _index.scss/_theme.scss của feature. 6. Xem từng cặp conservative: giải trình (vì sao không thể cùng khớp phần tử) hoặc đề xuất chuyển vào _late.scss. 7. Chạy scoped-compare sau mỗi bước lớn.",
+        "test": "scoped-compare.cjs editor (và từng feature được giao) = 0 khác biệt multiset + 0 đảo thứ tự nội bộ; sass compile không cảnh báo; với lazy: biên dịch file lazy và compare với chunk baseline tương ứng.",
+        "testIds": [
+          "TST-002",
+          "TST-005",
+          "TST-008"
+        ],
+        "doneWhen": "Scoped-compare xanh có output thật đính kèm handoff; danh sách file đã sửa nằm trọn trong vùng sở hữu; bảng giải trình cặp conservative của feature hoàn tất.",
+        "filesToChange": [
+          {
+            "path": "src/styles/features/editor/",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Partial do TASK-003 sinh: thay literal trùng khớp bằng token, áp mixin, nesting an toàn, tách partial con, sửa _index/_theme/_late của feature.",
+            "verification": "src/styles chưa tồn tại; thư mục do TASK-003 tạo."
+          }
+        ],
+        "owner": "A3",
+        "phase": "1"
+      },
+      {
+        "id": "TASK-008",
+        "title": "Tái cấu trúc SCSS AI chat (drawer, hội thoại, chọn model, mức suy nghĩ, kết nối AI, luồng tạo video) và đổi ai-workspace.css sang SCSS",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Phần việc song song chính; phụ thuộc Gate 0.",
+        "requirements": [
+          "REQ-002",
+          "REQ-003",
+          "REQ-005",
+          "REQ-007",
+          "BR-004",
+          "BR-006",
+          "REQ-004",
+          "REQ-001",
+          "BR-003"
+        ],
+        "acceptanceCriteria": [
+          "AC-002",
+          "AC-003",
+          "AC-005",
+          "AC-007",
+          "AC-004"
+        ],
+        "inScope": "Agent A4: chỉ thư mục src/styles/features/ai-chat/ và src/features/chat/ai-workspace.scss + dòng import ở src/features/chat/AIWorkspace.tsx:10. Khối lượng ước lượng: ~317 rule + 16 rule theme + 142 rule lazy ai-workspace (chat-ai-*, chat-drawer-*, chat-step, model-*, effort-*, thinking, splitter, connect-*, provider-*, submit-*). ",
+        "outOfScope": "Không sửa src/styles/main.scss, src/styles/abstracts/*, src/styles/base/*, thư mục feature của agent khác, src/main.tsx. Cần token mới: khai báo biến private trong partial và ghi vào handoff để A0 cân nhắc ở Phase 2. Không đổi tên class, không sửa TSX ngoài dòng import stylesheet, không xóa/gộp/tách rule, không @extend, không thay var(--x); không commit/push.",
+        "dependencies": [
+          "TASK-003"
+        ],
+        "approach": "1. Đọc manifest và danh sách cặp conservative của feature trong /Users/hoangphuc01975/.cache/lumina-scss/reports/. 2. Thay literal bằng $token chỉ khi chuỗi giá trị trùng hoàn toàn. 3. Áp mixin (mq-max, reduced-motion, dark, cq-max) khi output giống hệt. 4. Nesting chỉ cho rule vốn liền kề, khai báo trước rule con. 5. Tách partial con theo thành phần, giữ thứ tự gốc; cập nhật _index.scss/_theme.scss của feature. 6. Xem từng cặp conservative: giải trình (vì sao không thể cùng khớp phần tử) hoặc đề xuất chuyển vào _late.scss. 7. Chạy scoped-compare sau mỗi bước lớn.",
+        "test": "scoped-compare.cjs ai-chat (và từng feature được giao) = 0 khác biệt multiset + 0 đảo thứ tự nội bộ; sass compile không cảnh báo; với lazy: biên dịch file lazy và compare với chunk baseline tương ứng.",
+        "testIds": [
+          "TST-002",
+          "TST-005",
+          "TST-008",
+          "TST-004"
+        ],
+        "doneWhen": "Scoped-compare xanh có output thật đính kèm handoff; danh sách file đã sửa nằm trọn trong vùng sở hữu; bảng giải trình cặp conservative của feature hoàn tất.",
+        "filesToChange": [
+          {
+            "path": "src/styles/features/ai-chat/",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Partial do TASK-003 sinh: thay literal trùng khớp bằng token, áp mixin, nesting an toàn, tách partial con, sửa _index/_theme/_late của feature.",
+            "verification": "src/styles chưa tồn tại; thư mục do TASK-003 tạo."
+          },
+          {
+            "path": "src/features/chat/ai-workspace.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Nội dung nguyên văn từ ai-workspace.css rồi token hóa; @use '../../styles/abstracts' as *.",
+            "verification": "Thư mục src/features/chat tồn tại."
+          },
+          {
+            "path": "src/features/chat/AIWorkspace.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Chỉ dòng 10: '@/features/chat/ai-workspace.css' -> '@/features/chat/ai-workspace.scss'.",
+            "verification": "Đã grep dòng 10."
+          }
+        ],
+        "owner": "A4",
+        "phase": "1"
+      },
+      {
+        "id": "TASK-009",
+        "title": "Tái cấu trúc SCSS cài đặt, publishing, mail và đổi settings-hover.css sang SCSS",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Phần việc song song chính; phụ thuộc Gate 0.",
+        "requirements": [
+          "REQ-002",
+          "REQ-003",
+          "REQ-005",
+          "REQ-007",
+          "BR-004",
+          "BR-006",
+          "REQ-004",
+          "REQ-001",
+          "BR-003"
+        ],
+        "acceptanceCriteria": [
+          "AC-002",
+          "AC-003",
+          "AC-005",
+          "AC-007",
+          "AC-004"
+        ],
+        "inScope": "Agent A5: chỉ thư mục src/styles/features/settings/, src/styles/features/publishing/, src/styles/features/mail/ và src/features/settings/settings-hover.scss + dòng import ở SettingsPage.tsx:16 và ProviderKeys.tsx:1. Khối lượng ước lượng: settings ~158+18 rule, publishing ~11, mail ~92+17, lazy settings-hover 64 rule. ",
+        "outOfScope": "Không sửa src/styles/main.scss, src/styles/abstracts/*, src/styles/base/*, thư mục feature của agent khác, src/main.tsx. Cần token mới: khai báo biến private trong partial và ghi vào handoff để A0 cân nhắc ở Phase 2. Không đổi tên class, không sửa TSX ngoài dòng import stylesheet, không xóa/gộp/tách rule, không @extend, không thay var(--x); không commit/push.",
+        "dependencies": [
+          "TASK-003"
+        ],
+        "approach": "1. Đọc manifest và danh sách cặp conservative của feature trong /Users/hoangphuc01975/.cache/lumina-scss/reports/. 2. Thay literal bằng $token chỉ khi chuỗi giá trị trùng hoàn toàn. 3. Áp mixin (mq-max, reduced-motion, dark, cq-max) khi output giống hệt. 4. Nesting chỉ cho rule vốn liền kề, khai báo trước rule con. 5. Tách partial con theo thành phần, giữ thứ tự gốc; cập nhật _index.scss/_theme.scss của feature. 6. Xem từng cặp conservative: giải trình (vì sao không thể cùng khớp phần tử) hoặc đề xuất chuyển vào _late.scss. 7. Chạy scoped-compare sau mỗi bước lớn.",
+        "test": "scoped-compare.cjs settings (và từng feature được giao) = 0 khác biệt multiset + 0 đảo thứ tự nội bộ; sass compile không cảnh báo; với lazy: biên dịch file lazy và compare với chunk baseline tương ứng.",
+        "testIds": [
+          "TST-002",
+          "TST-005",
+          "TST-008",
+          "TST-004"
+        ],
+        "doneWhen": "Scoped-compare xanh có output thật đính kèm handoff; danh sách file đã sửa nằm trọn trong vùng sở hữu; bảng giải trình cặp conservative của feature hoàn tất.",
+        "filesToChange": [
+          {
+            "path": "src/styles/features/settings/",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Partial do TASK-003 sinh: thay literal trùng khớp bằng token, áp mixin, nesting an toàn, tách partial con, sửa _index/_theme/_late của feature.",
+            "verification": "src/styles chưa tồn tại; thư mục do TASK-003 tạo."
+          },
+          {
+            "path": "src/styles/features/publishing/",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Partial do TASK-003 sinh: thay literal trùng khớp bằng token, áp mixin, nesting an toàn, tách partial con, sửa _index/_theme/_late của feature.",
+            "verification": "src/styles chưa tồn tại; thư mục do TASK-003 tạo."
+          },
+          {
+            "path": "src/styles/features/mail/",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Partial do TASK-003 sinh: thay literal trùng khớp bằng token, áp mixin, nesting an toàn, tách partial con, sửa _index/_theme/_late của feature.",
+            "verification": "src/styles chưa tồn tại; thư mục do TASK-003 tạo."
+          },
+          {
+            "path": "src/features/settings/settings-hover.scss",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Nội dung nguyên văn từ settings-hover.css rồi token hóa.",
+            "verification": "Thư mục src/features/settings tồn tại."
+          },
+          {
+            "path": "src/features/settings/SettingsPage.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Chỉ dòng 16: đổi đuôi .css -> .scss.",
+            "verification": "Đã grep dòng 16."
+          },
+          {
+            "path": "src/features/ai/ProviderKeys.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Chỉ dòng 1: đổi đuôi .css -> .scss; chunk CSS vẫn tên ProviderKeys.",
+            "verification": "Đã grep dòng 1."
+          }
+        ],
+        "owner": "A5",
+        "phase": "1"
+      },
+      {
+        "id": "TASK-010",
+        "title": "Tái cấu trúc SCSS lịch và khung Agent",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Phần việc song song chính; phụ thuộc Gate 0.",
+        "requirements": [
+          "REQ-002",
+          "REQ-003",
+          "REQ-005",
+          "REQ-007",
+          "BR-004",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-002",
+          "AC-003",
+          "AC-005",
+          "AC-007"
+        ],
+        "inScope": "Agent A6: chỉ thư mục src/styles/features/calendar/, src/styles/features/agent/. Khối lượng ước lượng: calendar 36 rule styles.css + 257 rule/882 khai báo theme.css (--cal-* cục bộ giữ nguyên); agent 47 + 17 rule (ctx-*, agent-*). ",
+        "outOfScope": "Không sửa src/styles/main.scss, src/styles/abstracts/*, src/styles/base/*, thư mục feature của agent khác, src/main.tsx. Cần token mới: khai báo biến private trong partial và ghi vào handoff để A0 cân nhắc ở Phase 2. Không đổi tên class, không sửa TSX ngoài dòng import stylesheet, không xóa/gộp/tách rule, không @extend, không thay var(--x); không commit/push.",
+        "dependencies": [
+          "TASK-003"
+        ],
+        "approach": "1. Đọc manifest và danh sách cặp conservative của feature trong /Users/hoangphuc01975/.cache/lumina-scss/reports/. 2. Thay literal bằng $token chỉ khi chuỗi giá trị trùng hoàn toàn. 3. Áp mixin (mq-max, reduced-motion, dark, cq-max) khi output giống hệt. 4. Nesting chỉ cho rule vốn liền kề, khai báo trước rule con. 5. Tách partial con theo thành phần, giữ thứ tự gốc; cập nhật _index.scss/_theme.scss của feature. 6. Xem từng cặp conservative: giải trình (vì sao không thể cùng khớp phần tử) hoặc đề xuất chuyển vào _late.scss. 7. Chạy scoped-compare sau mỗi bước lớn.",
+        "test": "scoped-compare.cjs calendar (và từng feature được giao) = 0 khác biệt multiset + 0 đảo thứ tự nội bộ; sass compile không cảnh báo; với lazy: biên dịch file lazy và compare với chunk baseline tương ứng.",
+        "testIds": [
+          "TST-002",
+          "TST-005",
+          "TST-008"
+        ],
+        "doneWhen": "Scoped-compare xanh có output thật đính kèm handoff; danh sách file đã sửa nằm trọn trong vùng sở hữu; bảng giải trình cặp conservative của feature hoàn tất.",
+        "filesToChange": [
+          {
+            "path": "src/styles/features/calendar/",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Partial do TASK-003 sinh: thay literal trùng khớp bằng token, áp mixin, nesting an toàn, tách partial con, sửa _index/_theme/_late của feature.",
+            "verification": "src/styles chưa tồn tại; thư mục do TASK-003 tạo."
+          },
+          {
+            "path": "src/styles/features/agent/",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Partial do TASK-003 sinh: thay literal trùng khớp bằng token, áp mixin, nesting an toàn, tách partial con, sửa _index/_theme/_late của feature.",
+            "verification": "src/styles chưa tồn tại; thư mục do TASK-003 tạo."
+          }
+        ],
+        "owner": "A6",
+        "phase": "1"
+      },
+      {
+        "id": "TASK-011",
+        "title": "Hợp nhất và so sánh toàn bộ (Gate 2)",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Chỉ tại đây mới kiểm được cascade xuyên feature.",
+        "requirements": [
+          "REQ-001",
+          "REQ-003",
+          "REQ-004",
+          "REQ-005",
+          "REQ-006",
+          "REQ-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-002",
+          "AC-003",
+          "AC-004",
+          "AC-005",
+          "AC-007"
+        ],
+        "inScope": "Build không minify + minify ra /Users/hoangphuc01975/.cache/lumina-scss/after-phase1/; compare + analyze toàn bộ; sửa thứ tự main.scss hoặc chuyển rule vào _late khi có đảo; kiểm vùng sở hữu (AC-007); npm run typecheck và npm run build; tổng hợp token private các agent đề xuất (chỉ đưa vào abstracts nếu output không đổi).",
+        "outOfScope": "Không sửa nội dung rule ngoài việc di chuyển giữa partial/_late; Không đổi tên class, không sửa TSX ngoài dòng import stylesheet, không xóa/gộp/tách rule, không @extend, không thay var(--x); không commit/push.",
+        "dependencies": [
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010"
+        ],
+        "approach": "1. Build -> compare -> analyze. 2. Mỗi khác biệt: trả về agent sở hữu hoặc A0 sửa thứ tự. 3. Lặp tới xanh. 4. So danh sách file sửa của từng agent với manifest. 5. npm run typecheck, npm run build (ghi dist bình thường), grep log deprecation. 6. Xuất reports/conservative-review.md ngoài repo (cặp + giải trình + màn hình).",
+        "test": "TST-001..TST-006, TST-008 với output thật.",
+        "testIds": [
+          "TST-001",
+          "TST-002",
+          "TST-003",
+          "TST-004",
+          "TST-005",
+          "TST-006",
+          "TST-008"
+        ],
+        "doneWhen": "Mọi kiểm tra tự động xanh với log thật trong reports/gate2/; danh sách màn hình cần xem bằng mắt đã cập nhật theo cặp conservative.",
+        "filesToChange": [
+          {
+            "path": "src/styles/main.scss",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Chỉnh thứ tự @use nếu analyzer yêu cầu.",
+            "verification": "Do TASK-003 tạo."
+          },
+          {
+            "path": "src/styles/features/",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Chỉ di chuyển rule vào/ra _late.scss khi analyzer yêu cầu.",
+            "verification": "Do TASK-003 tạo."
+          }
+        ],
+        "owner": "A0",
+        "phase": "2"
+      },
+      {
+        "id": "TASK-012",
+        "title": "Checklist xem bằng mắt do người dùng thực hiện (và computed-style diff tùy chọn)",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Bằng chứng cuối cho 'không đổi giao diện' khi không có chụp ảnh tự động.",
+        "requirements": [
+          "REQ-005",
+          "REQ-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-006"
+        ],
+        "inScope": "Chuẩn bị checklist; người dùng chạy npm run desktop (hoặc npm run dev) và so với bản gốc (có thể mở song song bản gốc bằng cách chạy vite preview --outDir /Users/hoangphuc01975/.cache/lumina-scss/baseline/min nếu cần). Màn hình: (1) Projects/trang chủ, sidebar rail, logo; (2) Editor: preview, panel Media, Thuộc tính, timeline (kéo, playhead, ruler), danh sách cảnh 2 cột, popup lỗi tạo video; (3) Chat AI drawer: mở/đóng, kéo độ rộng, chọn model + tìm kiếm + tab nhà cung cấp, thanh mức suy nghĩ, tiến trình suy nghĩ, hộp thoại Kết nối AI; (4) AI Workspace (chunk lazy); (5) Inbox Zalo/Messenger/LinkedIn: danh sách hội thoại, menu '···', bộ lọc, nhãn + quản lý nhãn, chọn hàng loạt, tìm kiếm hợp nhất, điều hướng trái thu gọn; hội thoại: header, bong bóng, ảnh/video/tệp, popup ảnh, reaction, emoji/GIF picker, composer + trả lời + kéo thả, dock chat nhỏ + bong bóng thu nhỏ, thanh bên Thông tin hội thoại + Hình nền, panel khách hàng thu/mở; chuyển kênh, chuyển tài khoản, chuyển hội thoại (AGENTS.md); (6) Mail: đọc thư, bảng biểu newsletter, soạn thư mới, chữ ký, cài đặt mail; (7) Cài đặt: tài khoản, tích hợp (hover card — chunk lazy), Messenger Page list, Zalo QR, khóa nhà cung cấp AI, Giao diện (theme-sample); (8) Lịch: tháng/tuần/ngày, timeline giờ, panel phải, hộp nhắc hẹn; (9) Publishing workspace; (10) Khung Agent ngữ cảnh. Mỗi màn hình ở sáng + tối, bề rộng 1280/1100/900/600/430 px, thêm 1 lượt prefers-reduced-motion.",
+        "outOfScope": "Không tự đánh dấu PASS thay người dùng; computed-style diff chỉ chạy nếu người dùng đồng ý (câu hỏi mở 3).",
+        "dependencies": [
+          "TASK-011"
+        ],
+        "approach": "1. Xuất checklist dạng danh sách kiểm (trong report gửi người dùng, không tạo file .md trong repo). 2. Nếu được đồng ý: script ngoài repo dùng playwright-core + Chromium ~/Library/Caches/ms-playwright mở vite preview baseline và after, duyệt DOM các route web mở được, so getComputedStyle. 3. Ghi nhận phản hồi người dùng; khác biệt -> quay lại TASK-011.",
+        "test": "Người dùng xác nhận từng nhóm màn hình; (tùy chọn) computed-style diff = 0.",
+        "testIds": [
+          "TST-007"
+        ],
+        "doneWhen": "Người dùng xác nhận bằng lời không thấy khác biệt.",
+        "filesToChange": [],
+        "owner": "Người dùng + A0",
+        "phase": "2"
+      },
+      {
+        "id": "TASK-013",
+        "title": "Dọn dẹp: xóa CSS gốc, công cụ tạm và ghi quy ước SCSS",
+        "status": "TODO",
+        "priority": "P2",
+        "priorityReason": "Chỉ sau khi đã xanh và người dùng xác nhận.",
+        "requirements": [
+          "REQ-001",
+          "REQ-008"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-008"
+        ],
+        "inScope": "Xóa src/styles.css, src/theme.css, src/features/settings/settings-hover.css, src/features/chat/ai-workspace.css; build + compare lần cuối; thêm mục ngắn 'Quy ước SCSS' (vị trí partial, token, thứ tự lớp, quy tắc không đổi output) vào DESIGN.md; xóa /Users/hoangphuc01975/.cache/lumina-scss/tools sau khi người dùng đồng ý (giữ backup + baseline tới khi người dùng cho xóa).",
+        "outOfScope": "Không đổi nội dung SCSS. Không đổi tên class, không sửa TSX ngoài dòng import stylesheet, không xóa/gộp/tách rule, không @extend, không thay var(--x); không commit/push.",
+        "dependencies": [
+          "TASK-012"
+        ],
+        "approach": "1. Xác nhận người dùng (câu hỏi mở 5). 2. Xóa 4 file. 3. grep import .css trong src = rỗng. 4. npm run build + compare lần cuối. 5. Cập nhật DESIGN.md.",
+        "test": "Build pass; compare = 0; grep rỗng.",
+        "testIds": [
+          "TST-001",
+          "TST-005"
+        ],
+        "doneWhen": "Build/compare cuối xanh với log thật; DESIGN.md có mục quy ước.",
+        "filesToChange": [
+          {
+            "path": "src/styles.css",
+            "operation": "delete",
+            "existsAtPlanning": true,
+            "changes": "Xóa sau xác nhận.",
+            "verification": "Tồn tại."
+          },
+          {
+            "path": "src/theme.css",
+            "operation": "delete",
+            "existsAtPlanning": true,
+            "changes": "Xóa sau xác nhận.",
+            "verification": "Tồn tại."
+          },
+          {
+            "path": "src/features/settings/settings-hover.css",
+            "operation": "delete",
+            "existsAtPlanning": true,
+            "changes": "Xóa sau xác nhận.",
+            "verification": "Tồn tại."
+          },
+          {
+            "path": "src/features/chat/ai-workspace.css",
+            "operation": "delete",
+            "existsAtPlanning": true,
+            "changes": "Xóa sau xác nhận.",
+            "verification": "Tồn tại."
+          },
+          {
+            "path": "DESIGN.md",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Thêm mục 'Quy ước SCSS' ngắn.",
+            "verification": "Tồn tại, 132 dòng."
+          }
+        ],
+        "owner": "A0",
+        "phase": "2"
+      }
+    ],
+    "executionOrder": [
+      "TASK-001",
+      "TASK-002",
+      "TASK-003",
+      "TASK-004",
+      "TASK-005",
+      "TASK-006",
+      "TASK-007",
+      "TASK-008",
+      "TASK-009",
+      "TASK-010",
+      "TASK-011",
+      "TASK-012",
+      "TASK-013"
+    ],
+    "milestones": [
+      {
+        "id": "M0",
+        "name": "Phase 0: khung + tooling (Gate 0)",
+        "taskIds": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003"
+        ],
+        "exitCriteria": "compare baseline vs bản sinh nguyên văn = 0; analyze strict = 0; abstracts đóng băng."
+      },
+      {
+        "id": "M1",
+        "name": "Phase 1: song song theo feature",
+        "taskIds": [
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010"
+        ],
+        "exitCriteria": "Mỗi agent scoped-compare xanh, file sửa nằm trong vùng sở hữu."
+      },
+      {
+        "id": "M2",
+        "name": "Phase 2: hợp nhất + so sánh + mắt + dọn dẹp",
+        "taskIds": [
+          "TASK-011",
+          "TASK-012",
+          "TASK-013"
+        ],
+        "exitCriteria": "AC-001..AC-008 đạt."
+      }
+    ],
+    "codingGroups": [
+      {
+        "name": "A0 nền tảng + base + hợp nhất",
+        "taskIds": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003",
+          "TASK-004",
+          "TASK-011",
+          "TASK-013"
+        ],
+        "dependsOnGroups": [],
+        "ownedPaths": [
+          "src/main.tsx",
+          "package.json",
+          "package-lock.json",
+          "src/styles/main.scss",
+          "src/styles/abstracts/",
+          "src/styles/base/",
+          "DESIGN.md"
+        ]
+      },
+      {
+        "name": "A1 inbox khung",
+        "taskIds": [
+          "TASK-005"
+        ],
+        "dependsOnGroups": [
+          "A0 nền tảng + base + hợp nhất"
+        ],
+        "ownedPaths": [
+          "src/styles/features/inbox/_index.scss",
+          "src/styles/features/inbox/_theme.scss",
+          "src/styles/features/inbox/_late.scss",
+          "src/styles/features/inbox/{_layout,_thread-list,_unified-nav,_customer-panel,_labels,_bulk,_search}.scss"
+        ]
+      },
+      {
+        "name": "A2 inbox hội thoại",
+        "taskIds": [
+          "TASK-006"
+        ],
+        "dependsOnGroups": [
+          "A0 nền tảng + base + hợp nhất"
+        ],
+        "ownedPaths": [
+          "src/styles/features/inbox/{_conversation,_composer,_bubbles,_attachments,_dock,_reactions-emoji,_wallpaper,_reply,_theme-conversation}.scss"
+        ]
+      },
+      {
+        "name": "A3 editor",
+        "taskIds": [
+          "TASK-007"
+        ],
+        "dependsOnGroups": [
+          "A0 nền tảng + base + hợp nhất"
+        ],
+        "ownedPaths": [
+          "src/styles/features/editor/"
+        ]
+      },
+      {
+        "name": "A4 AI chat",
+        "taskIds": [
+          "TASK-008"
+        ],
+        "dependsOnGroups": [
+          "A0 nền tảng + base + hợp nhất"
+        ],
+        "ownedPaths": [
+          "src/styles/features/ai-chat/",
+          "src/features/chat/ai-workspace.scss",
+          "src/features/chat/AIWorkspace.tsx (chỉ dòng import)"
+        ]
+      },
+      {
+        "name": "A5 settings + publishing + mail",
+        "taskIds": [
+          "TASK-009"
+        ],
+        "dependsOnGroups": [
+          "A0 nền tảng + base + hợp nhất"
+        ],
+        "ownedPaths": [
+          "src/styles/features/settings/",
+          "src/styles/features/publishing/",
+          "src/styles/features/mail/",
+          "src/features/settings/settings-hover.scss",
+          "src/features/settings/SettingsPage.tsx (chỉ dòng import)",
+          "src/features/ai/ProviderKeys.tsx (chỉ dòng import)"
+        ]
+      },
+      {
+        "name": "A6 calendar + agent",
+        "taskIds": [
+          "TASK-010"
+        ],
+        "dependsOnGroups": [
+          "A0 nền tảng + base + hợp nhất"
+        ],
+        "ownedPaths": [
+          "src/styles/features/calendar/",
+          "src/styles/features/agent/"
+        ]
+      }
+    ],
+    "traceability": [
+      {
+        "requirement": "REQ-001",
+        "acceptanceCriteria": [
+          "AC-001"
+        ],
+        "tasks": [
+          "TASK-003",
+          "TASK-008",
+          "TASK-009",
+          "TASK-011",
+          "TASK-013"
+        ],
+        "tests": [
+          "TST-001"
+        ],
+        "testDescriptions": [
+          "npm run build pass, log không có Deprecation Sass; grep import .css nguồn trong src rỗng (sau TASK-013)."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-002",
+        "acceptanceCriteria": [
+          "AC-002"
+        ],
+        "tasks": [
+          "TASK-003",
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011"
+        ],
+        "tests": [
+          "TST-002"
+        ],
+        "testDescriptions": [
+          "sass compile src/styles/abstracts/_index.scss ra chuỗi rỗng; kiểm main.scss chỉ có @use; mỗi rule thuộc đúng partial theo manifest."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-003",
+        "acceptanceCriteria": [
+          "AC-003"
+        ],
+        "tasks": [
+          "TASK-003",
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011"
+        ],
+        "tests": [
+          "TST-003"
+        ],
+        "testDescriptions": [
+          "So khối :root/:root[data-theme=dark] (tên, giá trị, thứ tự) và đếm selector [data-theme=dark] (60 index, 7 AIWorkspace) với baseline."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-004",
+        "acceptanceCriteria": [
+          "AC-004"
+        ],
+        "tasks": [
+          "TASK-003",
+          "TASK-008",
+          "TASK-009",
+          "TASK-011"
+        ],
+        "tests": [
+          "TST-004"
+        ],
+        "testDescriptions": [
+          "dist có đúng 3 CSS index-/ProviderKeys-/AIWorkspace-; compare theo từng chunk = 0."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-005",
+        "acceptanceCriteria": [
+          "AC-005"
+        ],
+        "tasks": [
+          "TASK-002",
+          "TASK-003",
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011",
+          "TASK-012"
+        ],
+        "tests": [
+          "TST-005",
+          "TST-006"
+        ],
+        "testDescriptions": [
+          "compare.cjs baseline vs after (unmin và min) = 0 khác biệt multiset/khai báo/keyframes.",
+          "analyze.cjs: strict = 0; conservative = 0 hoặc có giải trình."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-006",
+        "acceptanceCriteria": [
+          "AC-005",
+          "AC-006"
+        ],
+        "tasks": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-011",
+          "TASK-012"
+        ],
+        "tests": [
+          "TST-005",
+          "TST-006",
+          "TST-007"
+        ],
+        "testDescriptions": [
+          "compare.cjs baseline vs after (unmin và min) = 0 khác biệt multiset/khai báo/keyframes.",
+          "analyze.cjs: strict = 0; conservative = 0 hoặc có giải trình.",
+          "Checklist mắt do người dùng xác nhận (sáng/tối, 5 bề rộng, reduced-motion); computed-style diff tùy chọn."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-007",
+        "acceptanceCriteria": [
+          "AC-007"
+        ],
+        "tasks": [
+          "TASK-002",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011"
+        ],
+        "tests": [
+          "TST-008"
+        ],
+        "testDescriptions": [
+          "Đối chiếu file sửa của từng agent với ownedPaths; scoped-compare từng feature xanh."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-008",
+        "acceptanceCriteria": [
+          "AC-008"
+        ],
+        "tasks": [
+          "TASK-001",
+          "TASK-013"
+        ],
+        "tests": [
+          "TST-009"
+        ],
+        "testDescriptions": [
+          "sha256 backup khớp; diễn tập rollback trên bản sao ngoài repo build ra compare = 0 với baseline."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-001",
+        "acceptanceCriteria": [
+          "AC-001"
+        ],
+        "tasks": [
+          "TASK-003"
+        ],
+        "tests": [
+          "TST-001"
+        ],
+        "testDescriptions": [
+          "npm run build pass, log không có Deprecation Sass; grep import .css nguồn trong src rỗng (sau TASK-013)."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-002",
+        "acceptanceCriteria": [
+          "AC-005"
+        ],
+        "tasks": [
+          "TASK-002",
+          "TASK-003",
+          "TASK-011"
+        ],
+        "tests": [
+          "TST-005",
+          "TST-006"
+        ],
+        "testDescriptions": [
+          "compare.cjs baseline vs after (unmin và min) = 0 khác biệt multiset/khai báo/keyframes.",
+          "analyze.cjs: strict = 0; conservative = 0 hoặc có giải trình."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-003",
+        "acceptanceCriteria": [
+          "AC-005"
+        ],
+        "tasks": [
+          "TASK-003",
+          "TASK-008",
+          "TASK-009"
+        ],
+        "tests": [
+          "TST-005",
+          "TST-008"
+        ],
+        "testDescriptions": [
+          "compare.cjs baseline vs after (unmin và min) = 0 khác biệt multiset/khai báo/keyframes.",
+          "Đối chiếu file sửa của từng agent với ownedPaths; scoped-compare từng feature xanh."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-004",
+        "acceptanceCriteria": [
+          "AC-005"
+        ],
+        "tasks": [
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010"
+        ],
+        "tests": [
+          "TST-005"
+        ],
+        "testDescriptions": [
+          "compare.cjs baseline vs after (unmin và min) = 0 khác biệt multiset/khai báo/keyframes."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-005",
+        "acceptanceCriteria": [
+          "AC-008"
+        ],
+        "tasks": [
+          "TASK-001",
+          "TASK-002"
+        ],
+        "tests": [
+          "TST-009"
+        ],
+        "testDescriptions": [
+          "sha256 backup khớp; diễn tập rollback trên bản sao ngoài repo build ra compare = 0 với baseline."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-006",
+        "acceptanceCriteria": [
+          "AC-007"
+        ],
+        "tasks": [
+          "TASK-002",
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010"
+        ],
+        "tests": [
+          "TST-008"
+        ],
+        "testDescriptions": [
+          "Đối chiếu file sửa của từng agent với ownedPaths; scoped-compare từng feature xanh."
+        ],
+        "result": "Not Run",
+        "evidence": []
+      }
+    ],
+    "remainingRisks": [
+      "Analyzer là heuristic tĩnh: class gắn động qua biểu thức không phải chuỗi literal hoặc lồng phần tử bất ngờ có thể lọt (đặc biệt selector kết thúc bằng thẻ như 'strong', 'span'); giảm thiểu bằng mức conservative + checklist mắt theo cặp nghi ngờ.",
+      "Mức conservative trong nguyên mẫu có ~2.330 cặp/~505 rule (nhiều dương tính giả); nếu người dùng đòi 0 tuyệt đối thì _late.scss sẽ lớn, làm giảm lợi ích tách file.",
+      "Hai agent A1/A2 cùng thư mục inbox: dễ giẫm chân nếu không tuân ownedPaths; A1 là người duy nhất sửa _index/_theme/_late của inbox.",
+      "Phase 1 nhiều agent sửa song song trong repo không có git: lỗi cú pháp của một agent làm hỏng vite build chung; vì vậy Phase 1 chỉ dùng scoped-compare biên dịch entry riêng ngoài repo.",
+      "esbuild minify có thể gộp/khử rule kề nhau khác nhau giữa trước/sau dù tương đương; so sánh chính dựa trên bản không minify.",
+      "Sass đổi định dạng màu/số; nếu normalizer thiếu trường hợp sẽ báo khác biệt giả (an toàn) — cần sửa normalizer chứ không sửa SCSS.",
+      "Checklist mắt phụ thuộc người dùng và một số màn hình cần dữ liệu/tài khoản thật (inbox, mail, lịch Google); màn hình không mở được phải ghi rõ là chưa kiểm.",
+      "Thư mục /Users/hoangphuc01975/.cache/lumina-scss/ nằm ngoài repo: nếu bị xóa giữa chừng sẽ mất baseline/backup; nên giữ tới khi TASK-013 xong."
+    ]
+  }
+}

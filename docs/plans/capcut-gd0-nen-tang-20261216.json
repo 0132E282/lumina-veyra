@@ -1,0 +1,460 @@
+{
+  "title": "CapCut GĐ0: Nền tảng model, reducer undo/redo và tách component editor",
+  "description": "Plan con GĐ0 Nền tảng của roadmap CapCut editor: Đặt nền dữ liệu và trạng thái cho editor kiểu CapCut: model timeline lưu cùng project, reducer thuần có undo/redo và ràng buộc, tách Preview/Properties/Timeline khỏi src/App.tsx mà không đổi hành vi. Không phụ thuộc plan khác.",
+  "tags": [
+    "editor",
+    "timeline",
+    "react",
+    "foundation",
+    "capcut-editor"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "Đặt nền dữ liệu và trạng thái cho editor kiểu CapCut: model timeline lưu cùng project, reducer thuần có undo/redo và ràng buộc, tách Preview/Properties/Timeline khỏi src/App.tsx mà không đổi hành vi.",
+      "inScope": "Task TASK-001, TASK-002, TASK-003 của roadmap docs/plans/capcut-editor-features-20261216.json; REQ REQ-002, REQ-003, REQ-004, REQ-005, REQ-008, REQ-018, REQ-023.",
+      "outOfScope": "Mọi UI tương tác mới (GĐ1+), xuất video (GĐ6), đổi DB_VERSION/SQLite. Ngoài phạm vi chung: Không đổi layout workspace (DESIGN.md yêu cầu giữ Media, preview giữa, Thuộc tính, timeline dưới); không thêm nhiều track video chồng (PiP), keyframe, chroma key, AI auto-caption, text-to-speech, template, chuyển sang SQLite, tích hợp OpenCut, cài/bundle ffmpeg, thêm dependency npm/cargo; không sửa luồng tạo video AI/Chat AI.",
+      "currentState": "Đã đọc: src/App.tsx (509 dòng; TimelinePlaceholder, EditorPreview, EditorPropertiesPanel, EditorMediaPanel, SceneItem; nút Undo/Redo/Tách/Thu phóng và công cụ Văn bản/Âm thanh/Phụ đề đang disabled; preview phát nối tiếp scenes có video), src/project.ts (VideoProject, SceneClip{id,title,durationSeconds,description,video?:Blob}, IndexedDB DB_VERSION=1), src/features/media/ExportDialog.tsx (gửi base64 từng clip, poll tiến độ), src-tauri/src/video_export.rs (find_ffmpeg, run_ffmpeg timeout 300s/bước, normalize về 720p/30fps/H.264+AAC, concat demuxer, giới hạn 40 clip/80MB/500MB, size_for 9:16=720x1280), src-tauri/src/lib.rs (đăng ký 4 lệnh video_export), src/components/Icon.tsx (có undo/redo/scissors/zoom/volume/mute...), packages/editor-adapter/src/captions.ts (parseSrt/serializeSrt/parseTimestamp, thời gian ms) và overlays.ts (validateAudio 0..400%, fontStack hỗ trợ tiếng Việt), tests/editor/captions.test.ts (node --test chạy .ts trực tiếp; Node v26.15.0 trên máy). Không có ARCHITECTURE.md gốc; DESIGN.md + docs/design/ux-ui.md yêu cầu giữ nguyên layout editor. Repo không phải git nên không kiểm được thay đổi dở dang bằng git status. scripts/ci.sh tham chiếu apps/desktop (đường dẫn cũ, không còn tồn tại).",
+      "phase": "GĐ0 Nền tảng",
+      "roadmap": "docs/plans/capcut-editor-features-20261216.json",
+      "dependsOnPlans": [],
+      "unblocksPlans": [
+        "GĐ1 Timeline"
+      ],
+      "externalTaskDependencies": [],
+      "filesToChange": [
+        "src/App.tsx",
+        "src/features/editor/EditorWorkspace.tsx",
+        "src/features/editor/Preview.tsx",
+        "src/features/editor/PropertiesPanel.tsx",
+        "src/features/editor/Timeline.tsx",
+        "src/features/editor/composition.ts",
+        "src/features/editor/timelineModel.ts",
+        "src/features/editor/timelineState.ts",
+        "src/project.ts",
+        "tests/editor/timeline.test.ts"
+      ]
+    },
+    "requirements": [
+      {
+        "id": "REQ-002",
+        "description": "Kéo-thả item để đổi thứ tự (track Video) hoặc đổi vị trí thời gian (track Văn bản, Âm thanh, Phụ đề, Sticker).",
+        "source": "Yêu cầu người dùng mục 1"
+      },
+      {
+        "id": "REQ-003",
+        "description": "Tách item đang chọn tại vị trí playhead thành hai item liền nhau.",
+        "source": "Yêu cầu người dùng mục 1; nút Tách đang disabled ở src/App.tsx"
+      },
+      {
+        "id": "REQ-004",
+        "description": "Xóa item đang chọn khỏi timeline.",
+        "source": "Yêu cầu người dùng mục 1"
+      },
+      {
+        "id": "REQ-005",
+        "description": "Kéo mép trái/phải của item để cắt đầu/cuối (trim).",
+        "source": "Yêu cầu người dùng mục 1"
+      },
+      {
+        "id": "REQ-008",
+        "description": "Undo/Redo mọi thao tác chỉnh timeline qua nút và phím tắt.",
+        "source": "Yêu cầu người dùng mục 1; nút Undo/Redo đang disabled"
+      },
+      {
+        "id": "REQ-018",
+        "description": "Panel Thuộc tính chỉnh 'Cắt' bằng số: thời điểm bắt đầu/kết thúc trong nguồn (trim in/out).",
+        "source": "Yêu cầu người dùng mục 4; trường 'Cắt' hiện có hai ô timecode 00:00:00 trong EditorPropertiesPanel"
+      },
+      {
+        "id": "REQ-023",
+        "description": "Chỉnh sửa timeline được lưu cục bộ cùng project và project cũ (chỉ có scenes) mở được, tự dựng timeline từ scenes đã có video.",
+        "source": "Suy ra từ hiện trạng src/project.ts (lưu IndexedDB) và ràng buộc không làm hỏng project hiện có"
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-001",
+        "description": "Track Video là track nối tiếp (magnetic): các clip xếp liền nhau không khoảng trống; kéo-thả trên track này chỉ đổi thứ tự. Các track khác đặt tự do theo thời gian.",
+        "source": "Giả định theo hành vi mặc định của CapCut (main track); xem openQuestions"
+      },
+      {
+        "id": "BR-002",
+        "description": "Xóa item khỏi timeline không xóa scene/video gốc hay tệp media trong project.",
+        "source": "Suy ra: tránh mất dữ liệu video AI đã tạo (có tính phí)"
+      },
+      {
+        "id": "BR-003",
+        "description": "Trim/Cắt không vượt độ dài nguồn (0 ≤ inMs < outMs ≤ sourceDurationMs); item tối thiểu 100 ms.",
+        "source": "Giả định kỹ thuật, có thể chỉnh"
+      },
+      {
+        "id": "BR-004",
+        "description": "Tách chỉ thực hiện khi playhead nằm trong item được chọn và cách mỗi mép ≥ 100 ms; hai phần giữ nguyên thuộc tính, chuyển cảnh vào giữ ở phần đầu.",
+        "source": "Giả định kỹ thuật"
+      },
+      {
+        "id": "BR-005",
+        "description": "Lịch sử undo/redo chỉ trong phiên mở project, tối đa 100 bước; một lần kéo (pointerdown→pointerup) hoặc một lần chỉnh trường số = một bước; thao tác mới xóa nhánh redo.",
+        "source": "Giả định kỹ thuật"
+      },
+      {
+        "id": "BR-007",
+        "description": "Âm lượng 0–400%, fadeIn + fadeOut ≤ độ dài item (dùng lại validateAudio).",
+        "source": "packages/editor-adapter/src/overlays.ts"
+      },
+      {
+        "id": "BR-008",
+        "description": "Chuyển cảnh chỉ giữa hai clip liền kề trên track Video, thời lượng 200–2000 ms và ≤ một nửa độ dài clip ngắn hơn; tổng thời lượng giảm đúng bằng thời lượng chuyển cảnh.",
+        "source": "Ràng buộc của xfade/acrossfade; giá trị biên là giả định"
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-002",
+        "requirements": [
+          "REQ-002"
+        ],
+        "description": "Kéo clip 3 lên trước clip 1 trên track Video → thứ tự mới, không khoảng trống (BR-001); kéo text item sang 5 s → startMs = 5000 (snap 100 ms), không đổi thời lượng; preview và lưu phản ánh thay đổi.",
+        "source": "REQ-002, BR-001"
+      },
+      {
+        "id": "AC-003",
+        "requirements": [
+          "REQ-003"
+        ],
+        "description": "Chọn clip 0–8 s, playhead 3 s, bấm Tách hoặc Cmd/Ctrl+B → hai clip 0–3 s và 3–8 s với inMs/outMs nguồn liên tục; playhead ngoài item hoặc cách mép < 100 ms → nút Tách disabled.",
+        "source": "REQ-003, BR-004"
+      },
+      {
+        "id": "AC-004",
+        "requirements": [
+          "REQ-004"
+        ],
+        "description": "Chọn item, bấm Xóa hoặc Delete → item biến khỏi timeline, track Video tự dồn; scene/tệp gốc vẫn còn trong panel Media.",
+        "source": "REQ-004, BR-002"
+      },
+      {
+        "id": "AC-005",
+        "requirements": [
+          "REQ-005"
+        ],
+        "description": "Kéo mép trái clip vào 1 s → inMs tăng 1000 (đã nhân tốc độ), thời lượng giảm 1 s; không kéo được vượt 0/độ dài nguồn hoặc dưới 100 ms.",
+        "source": "REQ-005, BR-003"
+      },
+      {
+        "id": "AC-008",
+        "requirements": [
+          "REQ-008"
+        ],
+        "description": "Sau chuỗi thao tác (di chuyển, tách, xóa, trim, chỉnh thuộc tính), Undo khôi phục từng bước đúng trạng thái trước, Redo làm lại; phím tắt hoạt động trừ khi focus trong ô nhập (BR-006); nút disabled khi hết lịch sử.",
+        "source": "REQ-008, BR-005, BR-006"
+      },
+      {
+        "id": "AC-018",
+        "requirements": [
+          "REQ-018"
+        ],
+        "description": "Nhập Cắt bắt đầu 00:00:02 kết thúc 00:00:06 → item dùng đoạn nguồn 2–6 s, đồng bộ với kết quả kéo mép; giá trị không hợp lệ bị chặn theo BR-003.",
+        "source": "REQ-018, BR-003"
+      },
+      {
+        "id": "AC-023",
+        "requirements": [
+          "REQ-023"
+        ],
+        "description": "Mở project cũ không có timeline → track Video gồm các scene có video theo thứ tự cũ; chỉnh sửa rồi tải lại app → timeline giữ nguyên; scene mới tạo video xong được nối vào cuối track Video.",
+        "source": "REQ-023"
+      }
+    ],
+    "assumptions": [
+      "Track Video là track nối tiếp duy nhất (BR-001); không có track video chồng/PiP. 'Vị trí/kích thước' của clip là đặt khung clip trên canvas nền đen.",
+      "'Cắt' trong panel Thuộc tính là trim in/out theo thời gian (khớp hai ô timecode hiện có), không phải crop khung hình.",
+      "Lịch sử undo không lưu xuống đĩa; timeline lưu IndexedDB sau mỗi thao tác hoàn tất (debounce ~400 ms) qua updateProject hiện có; không cần tăng DB_VERSION vì trường mới là tùy chọn trong cùng object store."
+    ],
+    "openQuestions": [
+      "Track Video có cần đặt tự do (cho phép khoảng trống đen) thay vì nối tiếp không? Plan đang theo nối tiếp (BR-001).",
+      "'Cắt' có cần thêm crop khung hình (cắt viền ảnh) ngoài trim thời gian không? Plan chỉ làm trim."
+    ],
+    "blockers": [],
+    "technicalSolution": "1. MODEL (src/features/editor/timelineModel.ts, thời gian là số nguyên ms như captions.ts):\n- Timeline { version: 1; tracks: Track[] } với 5 track cố định theo thứ tự hiển thị: text, video, sticker, audio, subtitle (giữ 4 hàng hiện có + thêm Sticker).\n- VideoItem { id, kind:'video', sceneId, inMs, outMs, sourceDurationMs, speed, transform{x,y,widthPct,heightPct,rotationDeg,opacityPct}, filter: FilterId, volumePct, muted, fadeInMs, fadeOutMs, transitionIn?: { type: TransitionId, durationMs } } — không có startMs vì track nối tiếp (BR-001), start tính bằng layoutVideoTrack().\n- TextItem { id, kind:'text', startMs, durationMs, text, fontFamily, fontSizePx, color, backgroundColor|null, transform }.\n- SubtitleItem { id, kind:'subtitle', startMs, endMs, text } + style chung của track subtitle (fontSizePx, color, backgroundColor, y).\n- AudioItem { id, kind:'audio', assetId, startMs, inMs, outMs, sourceDurationMs, volumePct, muted, fadeInMs, fadeOutMs }.\n- StickerItem { id, kind:'sticker', startMs, durationMs, emoji?: string, assetId?: string, transform }.\n- src/project.ts: VideoProject thêm timeline?: Timeline và mediaAssets?: MediaAsset[] { id, name, type, kind:'audio'|'image', data: Blob, durationMs? }. Không đổi DB_VERSION (trường tùy chọn). Migration lazy: ensureTimeline(project) dựng track video từ scenes có video theo thứ tự (sourceDurationMs = scene.durationSeconds*1000, sau đó cập nhật theo metadata thật của video khi tải) và syncScenes() nối scene mới có video vào cuối track nếu chưa có item tham chiếu sceneId (REQ-023). Rollback: bỏ qua trường timeline → app cũ vẫn đọc scenes như trước.\n\n2. TRẠNG THÁI & UNDO (src/features/editor/timelineState.ts, thuần, không JSX, chỉ cú pháp TS xóa được để node --test chạy trực tiếp):\n- EditorState { timeline, selectedId|null, past: Timeline[], future: Timeline[] }; reducer(state, action) với action: select, moveVideo(fromIdx,toIdx), moveItem(id,startMs), trimStart/trimEnd(id,deltaMs), split(id,playheadMs), remove(id), updateItem(id,patch), addItem(trackKind,item), addSubtitles(cues), setTransition(id,transition|null), undo, redo, beginGesture/endGesture (gộp một lần kéo thành một bước, BR-005), replace(timeline) cho sync.\n- Ràng buộc BR-003/004/007/008 được kiểm trong reducer (hành động vi phạm trả nguyên state); history cap 100.\n- src/features/editor/composition.ts (thuần): layoutVideoTrack() tính start/end mỗi clip sau tốc độ và chuyển cảnh, totalDurationMs(), itemsAt(ms) cho preview, sourceTimeAt(item, ms), và buildExportSpec(project, rasterOverlays) → spec JSON gửi Rust. Preview và xuất dùng chung (BR-011).\n- src/features/editor/effects.ts: danh mục FilterId/TransitionId/SpeedPreset với nhãn tiếng Việt và CSS filter cho preview; Rust giữ bảng ánh xạ ffmpeg tương ứng theo id (BR-009). Test so khớp danh sách id hai phía bằng hằng số trong test Rust + test Node.\n\n3. UI (src/features/editor/, tách khỏi src/App.tsx, giữ class CSS/layout hiện có):\n- EditorWorkspace.tsx: thay phần editor-panels + timeline trong ProjectWorkspace; giữ useReducer(timelineState) + playheadMs + zoom, đẩy timeline xuống onUpdate({ timeline }) debounce 400 ms khi state.timeline đổi và không đang kéo.\n\n5. RỦI RO & ROLLBACK: mọi thay đổi frontend nằm trong src/features/editor + chỉnh nhỏ App.tsx/project.ts; project cũ vẫn mở được vì timeline tùy chọn. Rollback xuất: ExportDialog quay về video_export_start (giữ nguyên). Không migration DB.",
+    "tasks": [
+      {
+        "id": "TASK-001",
+        "title": "Model timeline, media asset và migration từ scenes được định nghĩa và lưu cùng project",
+        "status": "DONE",
+        "priority": "P0",
+        "priorityReason": "Nền tảng dữ liệu cho mọi task sau; sai model làm hỏng lưu trữ project.",
+        "requirements": [
+          "REQ-023",
+          "BR-001",
+          "BR-002"
+        ],
+        "acceptanceCriteria": [
+          "AC-023"
+        ],
+        "inScope": "Kiểu Timeline/Track/các Item, MediaAsset; trường tùy chọn timeline và mediaAssets trong VideoProject; hàm ensureTimeline(project) và syncScenes(timeline, scenes) thuần; factory item mặc định.",
+        "outOfScope": "UI, reducer thao tác, đổi DB_VERSION, chuyển sang SQLite.",
+        "dependencies": [],
+        "approach": "1. Tạo src/features/editor/timelineModel.ts với kiểu ở technicalSolution mục 1 (thời gian ms nguyên, id crypto.randomUUID). 2. Thêm timeline?/mediaAssets? vào VideoProject trong src/project.ts (import type). 3. Viết ensureTimeline: nếu thiếu timeline → dựng track video từ scenes có video theo thứ tự, 4 track rỗng còn lại. 4. syncScenes: nối scene có video chưa được tham chiếu vào cuối; bỏ item tham chiếu sceneId không còn tồn tại. 5. Chỉ dùng cú pháp TS xóa được (không enum/namespace/parameter property) để node --test import trực tiếp.",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/timelineModel.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Kiểu model, factory item mặc định, ensureTimeline, syncScenes.",
+            "verification": "Thư mục src/features tồn tại; src/features/editor chưa có, sẽ tạo."
+          },
+          {
+            "path": "src/project.ts",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Thêm timeline?: Timeline, mediaAssets?: MediaAsset[] vào VideoProject; không đổi DB_NAME/DB_VERSION.",
+            "verification": "Đã đọc file khi lập plan."
+          },
+          {
+            "path": "tests/editor/timeline.test.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Test ensureTimeline/syncScenes (TST-023).",
+            "verification": "Thư mục tests/editor tồn tại (có captions.test.ts)."
+          }
+        ],
+        "test": "TST-023: node --test tests/editor/timeline.test.ts — project 3 scenes (1 chưa có video) → track video 2 item đúng thứ tự; thêm video cho scene còn lại → syncScenes nối cuối; xóa scene → item tham chiếu bị bỏ; project có sẵn timeline giữ nguyên. npm run typecheck pass.",
+        "doneWhen": "Test TST-023 và typecheck pass với output thật; project cũ trong IndexedDB mở được không lỗi.",
+        "evidence": "node --test tests/editor/: 15/15 pass (TST-023 x3); npm run typecheck pass. IndexedDB mở project cũ chưa kiểm thủ công (timeline tùy chọn, DB_VERSION=1)."
+      },
+      {
+        "id": "TASK-002",
+        "title": "Reducer timeline thuần với undo/redo và các thao tác chỉnh sửa có ràng buộc",
+        "status": "DONE",
+        "priority": "P0",
+        "priorityReason": "Toàn bộ thao tác timeline và undo/redo phụ thuộc; kiểm thử được không cần UI.",
+        "requirements": [
+          "REQ-002",
+          "REQ-003",
+          "REQ-004",
+          "REQ-005",
+          "REQ-008",
+          "REQ-018",
+          "BR-001",
+          "BR-003",
+          "BR-004",
+          "BR-005",
+          "BR-007",
+          "BR-008"
+        ],
+        "acceptanceCriteria": [
+          "AC-002",
+          "AC-003",
+          "AC-004",
+          "AC-005",
+          "AC-008",
+          "AC-018"
+        ],
+        "inScope": "src/features/editor/timelineState.ts: EditorState, reducer với các action ở technicalSolution mục 2, history cap 100, gesture gộp bước; src/features/editor/composition.ts phần layoutVideoTrack/totalDurationMs/itemsAt/sourceTimeAt.",
+        "outOfScope": "Component React, buildExportSpec (TASK-013), raster.",
+        "dependencies": [
+          "TASK-001"
+        ],
+        "approach": "1. Viết reducer bất biến; mỗi action làm đổi timeline thì đẩy snapshot cũ vào past (trừ khi đang trong gesture: chỉ đẩy ở beginGesture), xóa future. 2. split: chia item theo sourceTimeAt, BR-004. 3. trim: chặn theo BR-003, tính theo speed. 4. moveVideo đổi thứ tự; moveItem đặt startMs ≥ 0 snap 100 ms. 5. remove không đụng scenes/mediaAssets (BR-002). 6. setTransition kiểm BR-008. 7. updateItem âm thanh dùng validateAudio (BR-007). 8. composition.ts: layout clip nối tiếp trừ thời lượng chuyển cảnh.",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/timelineState.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Reducer, action types, history.",
+            "verification": "Tạo mới trong src/features/editor."
+          },
+          {
+            "path": "src/features/editor/composition.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "layoutVideoTrack, totalDurationMs, itemsAt, sourceTimeAt (dùng chung preview/xuất).",
+            "verification": "Tạo mới."
+          },
+          {
+            "path": "tests/editor/timeline.test.ts",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Thêm test reducer và layout (TST-002..005, TST-008, TST-018, TST-019a).",
+            "verification": "Được tạo ở TASK-001."
+          }
+        ],
+        "test": "node --test tests/editor/timeline.test.ts: TST-002 moveVideo 2→0 không khoảng trống, moveItem snap 100 ms; TST-003 split 0–8 s tại 3 s → 0–3/3–8 nguồn liên tục, split sát mép bị từ chối; TST-004 remove giữ scenes; TST-005 trim không vượt nguồn/<100 ms, đúng với speed 2; TST-008 chuỗi 5 thao tác undo×5 về ban đầu, redo×5 trở lại, gesture nhiều bước = 1 undo, cap 100; TST-018 updateItem in/out hợp lệ/không hợp lệ; TST-019a layout có chuyển cảnh 1 s giảm tổng 1 s, chuyển cảnh > nửa clip bị từ chối.",
+        "doneWhen": "Toàn bộ test reducer pass với output thật; typecheck pass.",
+        "evidence": "node --test tests/editor/: TST-002/003/004/005/008/018/019a pass; typecheck pass."
+      },
+      {
+        "id": "TASK-003",
+        "title": "Tách Preview/Properties/Timeline khỏi App.tsx sang src/features/editor mà không đổi hành vi",
+        "status": "PARTIAL",
+        "priority": "P0",
+        "priorityReason": "Giảm rủi ro khi thêm tính năng vào App.tsx 509 dòng; tạo điểm gắn state editor.",
+        "requirements": [
+          "REQ-023"
+        ],
+        "acceptanceCriteria": [
+          "AC-023"
+        ],
+        "inScope": "Di chuyển EditorPreview, EditorPropertiesPanel, TimelinePlaceholder, fmtTime sang file riêng; tạo EditorWorkspace.tsx giữ useReducer + playhead + zoom + persist debounce; ProjectWorkspace dùng EditorWorkspace; chuyển timelineActions (Undo/Redo/Tách/Thu phóng) từ App vào Timeline.",
+        "outOfScope": "Tính năng mới; đổi layout/CSS; EditorMediaPanel/SceneItem/BatchBar (giữ trong App.tsx).",
+        "dependencies": [
+          "TASK-001",
+          "TASK-002"
+        ],
+        "approach": "1. Tạo EditorWorkspace nhận project + onUpdate, gọi ensureTimeline/syncScenes khi project.scenes đổi (dispatch replace không ghi history). 2. Persist: useEffect trên state.timeline, debounce 400 ms, bỏ qua khi đang gesture, gọi onUpdate({ timeline }). 3. Di chuyển component, giữ nguyên className và aria-label. 4. Xóa prop timelineActions khỏi App/ProjectWorkspace.",
+        "filesToChange": [
+          {
+            "path": "src/App.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Bỏ EditorPreview/EditorPropertiesPanel/TimelinePlaceholder/fmtTime/timelineActions; ProjectWorkspace render EditorWorkspace.",
+            "verification": "Đã đọc file (dòng 199-206, 367-378, 426-509)."
+          },
+          {
+            "path": "src/features/editor/EditorWorkspace.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Container state editor, persist debounce.",
+            "verification": "Tạo mới."
+          },
+          {
+            "path": "src/features/editor/Preview.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Chuyển EditorPreview hiện có.",
+            "verification": "Tạo mới."
+          },
+          {
+            "path": "src/features/editor/PropertiesPanel.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Chuyển EditorPropertiesPanel hiện có.",
+            "verification": "Tạo mới."
+          },
+          {
+            "path": "src/features/editor/Timeline.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Chuyển TimelinePlaceholder + nút hành động.",
+            "verification": "Tạo mới."
+          }
+        ],
+        "test": "npm run typecheck && npm run build pass; mở app (npm run dev hoặc npm run desktop), project có scenes đã tạo video: preview phát nối tiếp như trước, layout không đổi (so ảnh chụp trước/sau); tải lại → project.timeline đã được lưu (DevTools IndexedDB).",
+        "doneWhen": "Build pass, smoke thủ công không có thay đổi hành vi/hiển thị, có ảnh chụp đối chiếu.",
+        "evidence": "npm run typecheck và npm run build pass; App.tsx dùng EditorWorkspace, timelineActions đã bỏ. Smoke 2026-12-16 (Playwright-core + Chrome, 1440x900, evidence .agents/storage/capcut-gd0-smoke/): PASS preview phát được, layout 3 panel + timeline giữ nguyên sau reload, timeline lưu IndexedDB và giống hệt sau reload. CÒN THIẾU: (1) ảnh chụp đối chiếu trước/sau refactor (không có baseline), (2) chưa chứng minh phát nối tiếp sang clip 2, (3) panel Thuộc tính bị ChatDrawer che ở 1440px nên chưa xác nhận bằng ảnh; (4) lần chạy lại bị nhiễu do GĐ1 đang sửa src/features/editor nên chưa có kết quả trên code GĐ0 ổn định."
+      }
+    ],
+    "executionOrder": [
+      "TASK-001",
+      "TASK-002",
+      "TASK-003"
+    ],
+    "codingGroups": [
+      {
+        "name": "GĐ0 Nền tảng",
+        "taskIds": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003"
+        ],
+        "dependsOnGroups": []
+      }
+    ],
+    "traceability": [
+      {
+        "requirementId": "REQ-002",
+        "acceptanceCriteria": [
+          "AC-002"
+        ],
+        "tasks": [
+          "TASK-002"
+        ],
+        "test": "TST-002 node (reducer moveVideo/moveItem) + thủ công kéo-thả trên app.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-003",
+        "acceptanceCriteria": [
+          "AC-003"
+        ],
+        "tasks": [
+          "TASK-002"
+        ],
+        "test": "TST-003 node (split, biên BR-004) + thủ công Cmd/Ctrl+B.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-004",
+        "acceptanceCriteria": [
+          "AC-004"
+        ],
+        "tasks": [
+          "TASK-002"
+        ],
+        "test": "TST-004 node (remove giữ scenes) + thủ công Delete.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-005",
+        "acceptanceCriteria": [
+          "AC-005"
+        ],
+        "tasks": [
+          "TASK-002"
+        ],
+        "test": "TST-005 node (trim biên, speed) + thủ công kéo mép.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-008",
+        "acceptanceCriteria": [
+          "AC-008"
+        ],
+        "tasks": [
+          "TASK-002"
+        ],
+        "test": "TST-008 node (history, gesture, cap 100) + thủ công phím tắt và chặn khi focus ô nhập.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-018",
+        "acceptanceCriteria": [
+          "AC-018"
+        ],
+        "tasks": [
+          "TASK-002"
+        ],
+        "test": "TST-018 node (updateItem in/out) + thủ công nhập timecode.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-023",
+        "acceptanceCriteria": [
+          "AC-023"
+        ],
+        "tasks": [
+          "TASK-001",
+          "TASK-003"
+        ],
+        "test": "TST-023 node ensureTimeline/syncScenes + thủ công tải lại app giữ timeline.",
+        "result": "Not Run"
+      }
+    ],
+    "remainingRisks": [
+      {
+        "description": "Lưu toàn bộ project (kèm Blob) vào IndexedDB mỗi lần chỉnh có thể chậm khi project lớn.",
+        "mitigation": "Debounce 400 ms, không lưu khi đang kéo; đo thời gian lưu trong smoke test, tách store asset là thay đổi riêng nếu cần."
+      },
+      {
+        "description": "scripts/ci.sh tham chiếu apps/desktop (đường dẫn cũ), nên test mới không tự chạy trong CI script.",
+        "mitigation": "Chạy trực tiếp: npm run typecheck, npm run build, node --test tests/editor/*.test.ts, cargo test trong src-tauri. Sửa ci.sh ngoài phạm vi plan này."
+      },
+      {
+        "description": "Các giả định chưa chốt (track Video nối tiếp, 'Cắt' là trim, danh sách font/bộ lọc/chuyển cảnh/tốc độ, độ phân giải 720p) có thể khác mong muốn.",
+        "mitigation": "Đã ghi trong openQuestions; đều là lựa chọn đảo ngược được trong timelineModel/effects/size_for."
+      }
+    ]
+  }
+}

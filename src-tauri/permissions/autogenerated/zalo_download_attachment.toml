@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-download-attachment"
+description = "Enables the zalo_download_attachment command without any pre-configured scope."
+commands.allow = ["zalo_download_attachment"]
+
+[[permission]]
+identifier = "deny-zalo-download-attachment"
+description = "Denies the zalo_download_attachment command without any pre-configured scope."
+commands.deny = ["zalo_download_attachment"]

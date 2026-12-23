@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-messenger-api-start"
+description = "Enables the messenger_api_start command without any pre-configured scope."
+commands.allow = ["messenger_api_start"]
+
+[[permission]]
+identifier = "deny-messenger-api-start"
+description = "Denies the messenger_api_start command without any pre-configured scope."
+commands.deny = ["messenger_api_start"]

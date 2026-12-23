@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-cli-login"
+description = "Enables the ai_cli_login command without any pre-configured scope."
+commands.allow = ["ai_cli_login"]
+
+[[permission]]
+identifier = "deny-ai-cli-login"
+description = "Denies the ai_cli_login command without any pre-configured scope."
+commands.deny = ["ai_cli_login"]

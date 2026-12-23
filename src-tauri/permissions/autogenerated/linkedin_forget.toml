@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-linkedin-forget"
+description = "Enables the linkedin_forget command without any pre-configured scope."
+commands.allow = ["linkedin_forget"]
+
+[[permission]]
+identifier = "deny-linkedin-forget"
+description = "Denies the linkedin_forget command without any pre-configured scope."
+commands.deny = ["linkedin_forget"]

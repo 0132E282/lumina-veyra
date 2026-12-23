@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>Lumina Veyra dùng camera khi bạn gọi video trong Messenger.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Lumina Veyra dùng micro khi bạn ghi tin nhắn thoại, gọi thoại hoặc gọi video trong Messenger.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Lumina Veyra chuyển giọng nói của bạn thành chữ khi bạn bấm nút micro trong ô soạn tin.</string>
+</dict>
+</plist>

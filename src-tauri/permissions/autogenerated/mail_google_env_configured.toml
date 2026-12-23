@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mail-google-env-configured"
+description = "Enables the mail_google_env_configured command without any pre-configured scope."
+commands.allow = ["mail_google_env_configured"]
+
+[[permission]]
+identifier = "deny-mail-google-env-configured"
+description = "Denies the mail_google_env_configured command without any pre-configured scope."
+commands.deny = ["mail_google_env_configured"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-linkedin-messages"
+description = "Enables the linkedin_messages command without any pre-configured scope."
+commands.allow = ["linkedin_messages"]
+
+[[permission]]
+identifier = "deny-linkedin-messages"
+description = "Denies the linkedin_messages command without any pre-configured scope."
+commands.deny = ["linkedin_messages"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-events-publish"
+description = "Enables the events_publish command without any pre-configured scope."
+commands.allow = ["events_publish"]
+
+[[permission]]
+identifier = "deny-events-publish"
+description = "Denies the events_publish command without any pre-configured scope."
+commands.deny = ["events_publish"]

@@ -1,0 +1,159 @@
+// Conversation labels kept on this device only (nothing is synced to the channel provider).
+import { useSyncExternalStore } from 'react';
+
+export type InboxLabel = { id: string; name: string; color: string; pinnedIn?: string[]; prompts?: Record<string, string> };
+type State = { labels: InboxLabel[]; assigned: Record<string, string[]> };
+export const isLabelColor = (color: string) => /^#[0-9a-f]{6}$/i.test(color);
+export const LABEL_COLORS = ['#0068ff', '#12b76a', '#f79009', '#f04438', '#7a5af8', '#06aed4', '#ee46bc', '#667085'];
+const KEY = 'lumina-inbox-labels';
+const MAX_LABELS = 30;
+export const labelPromptLimit = 400;
+
+export function labelPrompt(label: InboxLabel, account: string) {
+  const value = label.prompts?.[account];
+  return typeof value === 'string' ? value.trim().slice(0, labelPromptLimit) : '';
+}
+
+export function saveLabelPrompt(id: string, account: string, text: string) {
+  const labels = state.labels.map(label => {
+    if (label.id !== id) return label;
+    const prompts = { ...label.prompts };
+    if (text.trim()) prompts[account] = text.trim().slice(0, labelPromptLimit);
+    else delete prompts[account];
+    return { ...label, prompts };
+  });
+  commit({ ...state, labels });
+}
+
+const fixedLabels: InboxLabel[] = [
+  { id: 'family', name: 'Gia đình', color: '#ef19be' },
+  { id: 'work', name: 'Công việc', color: '#fb6900' },
+  { id: 'customer', name: 'Khách hàng', color: '#dc1818' },
+  { id: 'friends', name: 'Bạn bè', color: '#ffbf00' },
+  { id: 'later', name: 'Trả lời sau', color: '#46c483' },
+  { id: 'colleague', name: 'Đồng nghiệp', color: '#0068ff' }, 
+];
+// Match retired presets by ID and name so custom labels with similar names survive.
+const retiredFamily = new Map([
+  ['parents', 'Cha mẹ'], ['older-siblings', 'Anh chị'], ['younger-brother', 'Em trai'],
+  ['younger-sister', 'Em gái'], ['grandparents', 'Ông bà'],
+]);
+
+export function moveLabel(source: string, target: string) {
+  const labels = [...state.labels];
+  const from = labels.findIndex(l => l.id === source);
+  const to = labels.findIndex(l => l.id === target);
+  if (from < 0 || to < 0 || from === to) return;
+  const [item] = labels.splice(from, 1);
+  labels.splice(to, 0, item!);
+  commit({ ...state, labels });
+}
+
+const nameKey = (name: string) => name.trim().normalize('NFC').toLowerCase();
+const fixedNames = new Set(fixedLabels.map(label => nameKey(label.name)));
+export const isFixedLabel = (label: InboxLabel) => fixedNames.has(nameKey(label.name));
+
+// Keep the existing ID for assignments, pins and prompts. A renamed legacy
+// label keeps its own ID even when a default with that ID must be restored.
+function restoreLabels(saved: InboxLabel[]) {
+  const byName = new Map(saved.map(label => [nameKey(label.name), label]));
+  const ids = new Set(saved.map(label => label.id));
+  const fixed = fixedLabels.map(label => {
+    const existing = byName.get(nameKey(label.name));
+    if (existing) return { ...existing, name: label.name };
+    let id = label.id;
+    while (ids.has(id)) id = 'default:' + id;
+    return { ...label, id };
+  });
+  return [...fixed, ...saved.filter(label => !isFixedLabel(label))];
+}
+
+function load(): State {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    const saved: InboxLabel[] = Array.isArray(raw?.labels) ? raw.labels.filter((l: InboxLabel) => typeof l?.id === 'string' && typeof l?.name === 'string' && typeof l?.color === 'string') : [];
+    // Only older stores need missing presets restored. New lists may be intentionally empty.
+    let labels = raw?.version === 2 ? saved : restoreLabels(saved);
+    if (raw?.ordered && raw.version !== 2) {
+      const rank = new Map(saved.map((l, i) => [l.id, i]));
+      labels.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+    }
+    const retired = new Set(labels.filter(l => retiredFamily.get(l.id.replace(/^(default:)+/, '')) === l.name).map(l => l.id));
+    labels = labels.filter(label => !retired.has(label.id));
+    const family = labels.find(label => label.name === 'Gia đình');
+    for (const label of labels) {
+      if (!Array.isArray(label.pinnedIn)) delete label.pinnedIn;
+    }
+    const ids = new Set(labels.map((l: InboxLabel) => l.id));
+    const assigned: Record<string, string[]> = {};
+    if (raw?.assigned && typeof raw.assigned === 'object') {
+      for (const [thread, list] of Object.entries(raw.assigned)) {
+        if (!Array.isArray(list)) continue;
+        const kept = new Set<string>();
+        for (const id of list) {
+          if (ids.has(id)) kept.add(id);
+          else if (family && retired.has(id)) kept.add(family.id);
+        }
+        if (kept.size) assigned[thread] = [...kept];
+      }
+    }
+    return { labels, assigned };
+  } catch { return { labels: restoreLabels([]), assigned: {} }; }
+}
+let state: State = load();
+const listeners = new Set<() => void>();
+function commit(next: State) {
+  state = next;
+  try { localStorage.setItem(KEY, JSON.stringify({ ...state, version: 2 })); } catch { /* Storage is optional. */ }
+  listeners.forEach((fn) => fn());
+}
+export const useLabels = () => useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => state);
+
+const clean = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 30);
+export function createLabel(name: string, color: string): string | null {
+  const text = clean(name);
+  if (!text || state.labels.length >= MAX_LABELS || state.labels.some((l) => nameKey(l.name) === nameKey(text))) return null;
+  const id = crypto.randomUUID();
+  const nameLabel = fixedLabels.find(label => nameKey(label.name) === nameKey(text))?.name ?? text;
+  const added = { id, name: nameLabel, color: isLabelColor(color) ? color.toLowerCase() : LABEL_COLORS[0]! };
+  commit({ ...state, labels: [...state.labels, added] });
+  return id;
+}
+export function updateLabel(id: string, patch: Partial<Pick<InboxLabel, 'name' | 'color'>>) {
+  const name = patch.name === undefined ? undefined : clean(patch.name);
+  if (name !== undefined && (!name || state.labels.some(l => l.id === id ? isFixedLabel(l) : nameKey(l.name) === nameKey(name)))) return;
+  commit({ ...state, labels: state.labels.map((l) => l.id === id ? { ...l, ...(name ? { name } : {}), ...(patch.color && isLabelColor(patch.color) ? { color: patch.color.toLowerCase() } : {}) } : l) });
+}
+export function deleteLabel(id: string) {
+  const assigned: Record<string, string[]> = {};
+  for (const [thread, list] of Object.entries(state.assigned)) { const kept = list.filter((item) => item !== id); if (kept.length) assigned[thread] = kept; }
+  commit({ ...state, labels: state.labels.filter((l) => l.id !== id), assigned });
+}
+export function toggleLabel(thread: string, labelId: string) {
+  const list = state.assigned[thread] ?? [];
+  const next = list.includes(labelId) ? list.filter((id) => id !== labelId) : [...list, labelId];
+  const assigned = { ...state.assigned };
+  if (next.length) assigned[thread] = next; else delete assigned[thread];
+  commit({ ...state, assigned });
+}
+/** Adds or removes one label on many conversations in one save. */
+export function setLabelOnMany(threads: string[], labelId: string, on: boolean) {
+  const assigned = { ...state.assigned };
+  for (const thread of threads) {
+    const list = assigned[thread] ?? [];
+    const next = on ? (list.includes(labelId) ? list : [...list, labelId]) : list.filter((id) => id !== labelId);
+    if (next.length) assigned[thread] = next; else delete assigned[thread];
+  }
+  commit({ ...state, assigned });
+}
+export const labelsOf = (current: State, thread: string) => (current.assigned[thread] ?? []).map((id) => current.labels.find((l) => l.id === id)).filter((l): l is InboxLabel => !!l);
+
+// Sidebar shortcuts belong to the current Lumina view, independently of label assignments.
+export function toggleLabelPin(id: string, scope: string) {
+  const labels = state.labels.map(label => {
+    if (label.id !== id) return label;
+    const pins = label.pinnedIn ?? [];
+    return { ...label, pinnedIn: pins.includes(scope) ? pins.filter(key => key !== scope) : [...pins, scope] };
+  });
+  commit({ ...state, labels });
+}

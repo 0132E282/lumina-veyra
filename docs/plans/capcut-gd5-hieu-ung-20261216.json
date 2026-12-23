@@ -1,0 +1,328 @@
+{
+  "title": "CapCut GĐ5: Bộ lọc màu, chuyển cảnh và sticker",
+  "description": "Plan con GĐ5 Hiệu ứng của roadmap CapCut editor: Bộ lọc màu có sẵn, chuyển cảnh giữa clip liền kề, sticker emoji/PNG, xem được ở preview. Phụ thuộc: GĐ2 Thuộc tính.",
+  "tags": [
+    "editor",
+    "effects",
+    "transitions",
+    "stickers",
+    "capcut-editor"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "Bộ lọc màu có sẵn, chuyển cảnh giữa clip liền kề, sticker emoji/PNG, xem được ở preview.",
+      "inScope": "Task TASK-011, TASK-012 của roadmap docs/plans/capcut-editor-features-20261216.json; REQ REQ-016, REQ-019, REQ-020, REQ-021.",
+      "outOfScope": "Ánh xạ ffmpeg khi xuất (GĐ6), LUT, sticker động. Ngoài phạm vi chung: Không đổi layout workspace (DESIGN.md yêu cầu giữ Media, preview giữa, Thuộc tính, timeline dưới); không thêm nhiều track video chồng (PiP), keyframe, chroma key, AI auto-caption, text-to-speech, template, chuyển sang SQLite, tích hợp OpenCut, cài/bundle ffmpeg, thêm dependency npm/cargo; không sửa luồng tạo video AI/Chat AI.",
+      "currentState": "Đã đọc: src/App.tsx (509 dòng; TimelinePlaceholder, EditorPreview, EditorPropertiesPanel, EditorMediaPanel, SceneItem; nút Undo/Redo/Tách/Thu phóng và công cụ Văn bản/Âm thanh/Phụ đề đang disabled; preview phát nối tiếp scenes có video), src/project.ts (VideoProject, SceneClip{id,title,durationSeconds,description,video?:Blob}, IndexedDB DB_VERSION=1), src/features/media/ExportDialog.tsx (gửi base64 từng clip, poll tiến độ), src-tauri/src/video_export.rs (find_ffmpeg, run_ffmpeg timeout 300s/bước, normalize về 720p/30fps/H.264+AAC, concat demuxer, giới hạn 40 clip/80MB/500MB, size_for 9:16=720x1280), src-tauri/src/lib.rs (đăng ký 4 lệnh video_export), src/components/Icon.tsx (có undo/redo/scissors/zoom/volume/mute...), packages/editor-adapter/src/captions.ts (parseSrt/serializeSrt/parseTimestamp, thời gian ms) và overlays.ts (validateAudio 0..400%, fontStack hỗ trợ tiếng Việt), tests/editor/captions.test.ts (node --test chạy .ts trực tiếp; Node v26.15.0 trên máy). Không có ARCHITECTURE.md gốc; DESIGN.md + docs/design/ux-ui.md yêu cầu giữ nguyên layout editor. Repo không phải git nên không kiểm được thay đổi dở dang bằng git status. scripts/ci.sh tham chiếu apps/desktop (đường dẫn cũ, không còn tồn tại).",
+      "phase": "GĐ5 Hiệu ứng",
+      "roadmap": "docs/plans/capcut-editor-features-20261216.json",
+      "dependsOnPlans": [
+        {
+          "plan": "GĐ2 Thuộc tính",
+          "path": "docs/plans/capcut-gd2-thuoc-tinh-20261216.json",
+          "requiredTasks": [
+            "TASK-007"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "GĐ6 Xuất theo composition"
+      ],
+      "externalTaskDependencies": [
+        "TASK-006",
+        "TASK-007"
+      ],
+      "filesToChange": [
+        "src/features/editor/Preview.tsx",
+        "src/features/editor/PropertiesPanel.tsx",
+        "src/features/editor/Timeline.tsx",
+        "src/features/editor/effects.ts",
+        "src/features/editor/importers.ts",
+        "src/styles.css"
+      ]
+    },
+    "requirements": [
+      {
+        "id": "REQ-016",
+        "description": "Panel Thuộc tính chỉnh vị trí (X/Y), kích thước (W/H %), xoay (độ), độ mờ (opacity %) của item được chọn có hình ảnh.",
+        "source": "Yêu cầu người dùng mục 4; các trường đang disabled trong EditorPropertiesPanel"
+      },
+      {
+        "id": "REQ-019",
+        "description": "Chuyển cảnh giữa hai clip video liền kề (xfade) với kiểu và thời lượng chọn được.",
+        "source": "Yêu cầu người dùng mục 5"
+      },
+      {
+        "id": "REQ-020",
+        "description": "Áp bộ lọc màu có sẵn cho clip video.",
+        "source": "Yêu cầu người dùng mục 5"
+      },
+      {
+        "id": "REQ-021",
+        "description": "Thêm sticker là emoji hoặc ảnh PNG từ máy, có vị trí/kích thước/xoay/độ mờ và thời gian hiển thị.",
+        "source": "Yêu cầu người dùng mục 5"
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-008",
+        "description": "Chuyển cảnh chỉ giữa hai clip liền kề trên track Video, thời lượng 200–2000 ms và ≤ một nửa độ dài clip ngắn hơn; tổng thời lượng giảm đúng bằng thời lượng chuyển cảnh.",
+        "source": "Ràng buộc của xfade/acrossfade; giá trị biên là giả định"
+      },
+      {
+        "id": "BR-009",
+        "description": "Bộ lọc màu, kiểu chuyển cảnh, tốc độ chỉ nhận giá trị trong danh sách cho phép; Rust tự ánh xạ sang filter ffmpeg, không bao giờ nhận chuỗi filter thô từ UI.",
+        "source": "Ràng buộc an toàn; nối tiếp nguyên tắc không dùng shell trong video_export.rs"
+      },
+      {
+        "id": "BR-012",
+        "description": "Tệp import: âm thanh audio/* ≤ 80 MB, ảnh sticker image/png ≤ 10 MB; tổng dữ liệu gửi xuất ≤ 500 MB như giới hạn hiện có.",
+        "source": "Giới hạn hiện có trong video_export.rs (MAX_CLIP_BYTES, MAX_TOTAL_BYTES); giới hạn PNG là giả định"
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-016",
+        "requirements": [
+          "REQ-016"
+        ],
+        "description": "Chỉnh X/Y/W/H/Xoay/Độ mờ của clip, text, sticker → preview cập nhật ngay; giá trị lưu cùng project; file xuất có cùng vị trí/kích thước/góc/độ mờ (sai lệch ≤ 2 px ở độ phân giải xuất).",
+        "source": "REQ-016, BR-011"
+      },
+      {
+        "id": "AC-019",
+        "requirements": [
+          "REQ-019"
+        ],
+        "description": "Chọn chuyển cảnh 'fade' 1 s giữa clip 1 và 2 → timeline hiển thị biểu tượng chuyển cảnh, tổng thời lượng giảm 1 s; preview xem gần đúng; file xuất có hiệu ứng xfade đúng kiểu tại đúng thời điểm.",
+        "source": "REQ-019, BR-008"
+      },
+      {
+        "id": "AC-020",
+        "requirements": [
+          "REQ-020"
+        ],
+        "description": "Chọn bộ lọc (ví dụ Đen trắng) cho clip → preview đổi màu ngay qua CSS filter; file xuất có cùng hiệu ứng (so sánh trực quan khung hình).",
+        "source": "REQ-020, BR-009"
+      },
+      {
+        "id": "AC-021",
+        "requirements": [
+          "REQ-021"
+        ],
+        "description": "Thêm sticker emoji và sticker PNG (nền trong suốt) → hiện trên track Sticker và preview, chỉnh được vị trí/kích thước/xoay/độ mờ/thời gian; file xuất giữ trong suốt và đúng thời gian.",
+        "source": "REQ-021"
+      }
+    ],
+    "assumptions": [
+      "Tốc độ chọn trong {0.5, 0.75, 1, 1.25, 1.5, 2}; bộ lọc màu: Không, Đen trắng, Sepia, Ấm, Lạnh, Rực rỡ, Nhạt màu; chuyển cảnh: fade, dissolve, wipeleft, wiperight, slideleft, slideright, circleopen.",
+      "Preview chuyển cảnh là mô phỏng gần đúng (crossfade CSS hai thẻ video); file xuất là chuẩn cuối cùng. Âm lượng > 100% trong preview dùng Web Audio GainNode nếu khả dụng, không thì giới hạn 100% chỉ ở preview."
+    ],
+    "openQuestions": [
+      "Danh sách font, bộ lọc, chuyển cảnh, tốc độ và bộ emoji ở assumptions có đúng mong muốn không?"
+    ],
+    "blockers": [
+      "Chỉ bắt đầu khi các plan phụ thuộc đã DONE: docs/plans/capcut-gd2-thuoc-tinh-20261216.json."
+    ],
+    "technicalSolution": "effects.ts: FilterId/TransitionId/SpeedPreset với nhãn và CSS filter cho preview; Rust giữ bảng ánh xạ ffmpeg theo id (GĐ6, BR-009).\n\nChuyển cảnh lưu ở VideoItem.transitionIn, layoutVideoTrack (GĐ0) trừ thời lượng chồng.\n\n3. UI (src/features/editor/, tách khỏi src/App.tsx, giữ class CSS/layout hiện có):\n- Preview.tsx: một thẻ <video> cho clip hiện tại (thêm thẻ thứ hai khi trong vùng chuyển cảnh), seek theo sourceTimeAt, playbackRate = speed, CSS transform/opacity/filter; overlay DOM cho text/phụ đề/sticker trong khoảng thời gian; <audio> cho mỗi AudioItem đồng bộ với đồng hồ playhead (requestAnimationFrame, resync khi lệch > 150 ms); volume/mute/fade tính mỗi frame.\n- importers.ts: đọc tệp âm thanh (kiểm loại/kích thước, lấy duration qua HTMLAudioElement metadata), PNG sticker (kiểm image/png, kích thước), SRT (File.text() → parseSrt từ packages/editor-adapter/src/captions.ts).",
+    "tasks": [
+      {
+        "id": "TASK-011",
+        "title": "Bộ lọc màu và chuyển cảnh giữa clip",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Giai đoạn 5.",
+        "requirements": [
+          "REQ-019",
+          "REQ-020",
+          "BR-008",
+          "BR-009"
+        ],
+        "acceptanceCriteria": [
+          "AC-019",
+          "AC-020"
+        ],
+        "inScope": "effects.ts (FilterId, TransitionId, nhãn, CSS filter); Properties: chọn bộ lọc cho clip; nút chuyển cảnh giữa hai clip trên track Video mở menu kiểu + thời lượng; preview áp CSS filter và crossfade gần đúng bằng thẻ video thứ hai trong vùng chuyển cảnh.",
+        "outOfScope": "Bộ lọc tùy chỉnh (độ sáng/tương phản tự do), LUT, chuyển cảnh ngoài danh sách.",
+        "dependencies": [
+          "TASK-006",
+          "TASK-007"
+        ],
+        "approach": "1. Danh mục id theo assumptions. 2. setTransition kiểm BR-008. 3. Preview: trong [start_next, start_next+duration) phát đồng thời hai clip, opacity theo tiến độ (fade/dissolve) hoặc clip-path cho wipe/slide/circle (gần đúng).",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/effects.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Danh mục bộ lọc/chuyển cảnh/tốc độ.",
+            "verification": "Tạo mới."
+          },
+          {
+            "path": "src/features/editor/Timeline.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Nút chuyển cảnh giữa clip.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/PropertiesPanel.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Chọn bộ lọc, sửa/xóa chuyển cảnh.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/Preview.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "CSS filter, crossfade hai video.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/styles.css",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Biểu tượng chuyển cảnh trên track, menu chọn.",
+            "verification": "Đã đọc."
+          }
+        ],
+        "test": "TST-020: chọn Đen trắng → preview xám ngay, undo trở lại; TST-019: thêm fade 1 s giữa clip 1–2 → tổng giảm 1 s, preview chuyển mờ; thời lượng > nửa clip ngắn bị chặn (node test TST-019a ở TASK-002).",
+        "doneWhen": "Phần preview/UI của AC-019, AC-020 đạt có ghi chú kiểm; build pass."
+      },
+      {
+        "id": "TASK-012",
+        "title": "Sticker emoji và ảnh PNG",
+        "status": "TODO",
+        "priority": "P2",
+        "priorityReason": "Giai đoạn 5; ít phụ thuộc, làm sau bộ lọc/chuyển cảnh.",
+        "requirements": [
+          "REQ-021",
+          "REQ-016",
+          "BR-012"
+        ],
+        "acceptanceCriteria": [
+          "AC-021",
+          "AC-016"
+        ],
+        "inScope": "Nút Sticker trên toolbar mở bảng emoji có sẵn (khoảng 24 emoji) và 'Tải PNG'; PNG lưu MediaAsset kind image; StickerItem tại playhead 3 s; Properties transform/thời gian; overlay preview.",
+        "outOfScope": "Sticker động (GIF/APNG/WebP), thư viện sticker trực tuyến.",
+        "dependencies": [
+          "TASK-007"
+        ],
+        "approach": "1. importers.readPng: chỉ image/png, ≤ 10 MB, đọc kích thước tự nhiên qua createImageBitmap. 2. Thêm track sticker vào Timeline (đã có hàng từ TASK-004). 3. Preview: <img> hoặc span emoji với transform chung.",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/importers.ts",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "readPng.",
+            "verification": "Tạo ở TASK-009."
+          },
+          {
+            "path": "src/features/editor/Timeline.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Nút Sticker + bảng emoji.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/PropertiesPanel.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Form sticker.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/Preview.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Lớp sticker.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/styles.css",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Bảng emoji, item sticker.",
+            "verification": "Đã đọc."
+          }
+        ],
+        "test": "TST-021: thêm emoji và PNG nền trong suốt, chỉnh vị trí/kích thước/xoay/độ mờ/thời gian → preview đúng, phần trong suốt giữ nguyên; JPG hoặc > 10 MB bị từ chối; undo/tải lại giữ đúng.",
+        "doneWhen": "Phần preview/UI của AC-021 đạt có ghi chú kiểm; build pass."
+      }
+    ],
+    "executionOrder": [
+      "TASK-011",
+      "TASK-012"
+    ],
+    "codingGroups": [
+      {
+        "name": "GĐ5 Hiệu ứng",
+        "taskIds": [
+          "TASK-011",
+          "TASK-012"
+        ],
+        "dependsOnGroups": [
+          "GĐ2 Thuộc tính"
+        ]
+      }
+    ],
+    "traceability": [
+      {
+        "requirementId": "REQ-016",
+        "acceptanceCriteria": [
+          "AC-016"
+        ],
+        "tasks": [
+          "TASK-012"
+        ],
+        "test": "TST-016a thủ công preview transform + khung hình file xuất (TST-022, ≤ 2 px).",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-019",
+        "acceptanceCriteria": [
+          "AC-019"
+        ],
+        "tasks": [
+          "TASK-011"
+        ],
+        "test": "TST-019a node layout + TST-019 thủ công preview + cargo test xfade offset + khung file xuất.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-020",
+        "acceptanceCriteria": [
+          "AC-020"
+        ],
+        "tasks": [
+          "TASK-011"
+        ],
+        "test": "TST-020 thủ công preview + cargo test ánh xạ filter + so khung file xuất.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-021",
+        "acceptanceCriteria": [
+          "AC-021"
+        ],
+        "tasks": [
+          "TASK-012"
+        ],
+        "test": "TST-021 thủ công sticker emoji/PNG + khung file xuất giữ trong suốt.",
+        "result": "Not Run"
+      }
+    ],
+    "remainingRisks": [
+      {
+        "description": "Preview đa track trong webview khó đồng bộ chính xác (seek trễ, nhiều thẻ media, chuyển cảnh chỉ mô phỏng), có thể lệch so với file xuất.",
+        "mitigation": "Dùng chung composition.ts cho thời gian (BR-011), resync khi lệch > 150 ms; ghi rõ preview chuyển cảnh là gần đúng; file xuất là chuẩn."
+      },
+      {
+        "description": "Các giả định chưa chốt (track Video nối tiếp, 'Cắt' là trim, danh sách font/bộ lọc/chuyển cảnh/tốc độ, độ phân giải 720p) có thể khác mong muốn.",
+        "mitigation": "Đã ghi trong openQuestions; đều là lựa chọn đảo ngược được trong timelineModel/effects/size_for."
+      }
+    ]
+  }
+}

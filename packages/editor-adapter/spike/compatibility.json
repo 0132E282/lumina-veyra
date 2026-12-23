@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "note": "Template. Every value is not_run until measured natively; do not fill from browser runs or assumptions.",
+  "candidates": {
+    "classic": { "pinnedCommit": null, "license": null },
+    "rewrite": { "pinnedCommit": null, "license": null }
+  },
+  "platforms": {
+    "windows-x64-webview2": { "import": "not_run", "edit": "not_run", "saveReopen": "not_run", "preview": "not_run", "export": "not_run", "codecs": "not_run", "wasm": "not_run", "vietnameseFont": "not_run", "peakMemoryMb": null },
+    "macos-arm64-wkwebview": { "import": "not_run", "edit": "not_run", "saveReopen": "not_run", "preview": "not_run", "export": "not_run", "codecs": "not_run", "wasm": "not_run", "vietnameseFont": "not_run", "peakMemoryMb": null }
+  },
+  "conclusion": null
+}

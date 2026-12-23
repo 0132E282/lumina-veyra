@@ -1,0 +1,26 @@
+[package]
+name = "lumina-veyra-connectors"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+
+[dependencies]
+sha2 = "0.10"
+getrandom = "0.3"
+lumina-veyra-store = { path = "../store" }
+lumina-veyra-media = { path = "../media" }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
+
+[[test]]
+name = "contract"
+path = "../../tests/connectors/contract.rs"
+
+[workspace]
+
+[[test]]
+name = "gmail"
+path = "../../tests/connectors/gmail.rs"

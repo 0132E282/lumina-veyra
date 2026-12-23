@@ -1,0 +1,214 @@
+[
+  {
+    "title": "Thiết kế UX/UI Lumina Veyra",
+    "description": "Wireframe desktop; luồng chuẩn bị video trong Chat AI bên phải, editor riêng với media/preview/thuộc tính/timeline; accessibility và responsive.",
+    "tags": [
+      "design",
+      "ux-ui",
+      "desktop",
+      "ai-video"
+    ],
+    "path": "docs/design/ux-ui.md"
+  },
+  {
+    "title": "Yêu cầu Lumina Veyra",
+    "description": "Phạm vi xác nhận, 30 yêu cầu và các giả định/điểm quyết định, gồm AI Video theo project và voice-over EverAI có provider gate.",
+    "tags": [
+      "requirements",
+      "scope",
+      "ai-video",
+      "voiceover"
+    ],
+    "path": "docs/requirement-analysis.md"
+  },
+  {
+    "title": "Đánh giá source tham chiếu",
+    "description": "Snapshot OpenClaw Personal và OpenCut rewrite/classic, khả năng kế thừa và license gates.",
+    "tags": [
+      "reference",
+      "openclaw",
+      "opencut"
+    ],
+    "path": "docs/reference-assessment.md"
+  },
+  {
+    "title": "Bản đồ thiết kế hệ thống",
+    "description": "Điểm vào HLD, data/IPC, provider integration, video pipeline và UX trong system/design.",
+    "tags": [
+      "system-design",
+      "architecture"
+    ],
+    "path": "docs/system-design.md"
+  },
+  {
+    "title": "Thiết kế và triển khai toàn bộ Lumina Veyra",
+    "description": "Plan triển khai toàn bộ Lumina Veyra: 30 yêu cầu, 37 task và 11 milestone; gồm giao tiếp, OpenCut, publishing, AI Video chat, generation gates và EverAI voice-over.",
+    "tags": [
+      "desktop",
+      "rust",
+      "react",
+      "sqlite",
+      "openclaw",
+      "opencut",
+      "publishing",
+      "voiceover"
+    ],
+    "path": "docs/plans/lumina-veyra-full-system-20261212.json"
+  },
+  {
+    "title": "Ca nghiệm thu Lumina Veyra",
+    "description": "49 testcase thiết kế từ REQ/BR, mọi trạng thái Not Run; gồm AI Video chat/storyboard/batch/project recovery/OpenCut assembly và EverAI voice-over.",
+    "tags": [
+      "acceptance",
+      "native",
+      "testcases"
+    ],
+    "path": "docs/repo/acceptance-testcases.md"
+  },
+  {
+    "title": "Kiểm tra UI AI Video và bộ đặc tả",
+    "description": "Build Rust/React và browser smoke cho AI Video chat/voice-over scaffold; screenshot cục bộ. Native Tauri, EverAI API thật và testcase nghiệm thu vẫn chưa chạy.",
+    "tags": [
+      "verification",
+      "ai-video",
+      "desktop",
+      "evidence"
+    ],
+    "path": "docs/verification.md"
+  },
+  {
+    "title": "Lumina Veyra: roadmap triển khai theo nhóm tính năng",
+    "description": "Roadmap tổng chia plan gốc lumina-veyra-full-system-20261212 (37 task, G0-G10) thành 8 plan con theo nhóm tính năng: thứ tự, phụ thuộc, khả năng song song và độ phủ yêu cầu. Chi tiết REQ/AC/task nằm trong từng plan con; plan gốc giữ nguyên.",
+    "tags": [
+      "roadmap",
+      "desktop",
+      "email",
+      "connectors",
+      "editor",
+      "publishing",
+      "ai-video",
+      "voiceover",
+      "release",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-veyra-roadmap-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Nền tảng desktop, IPC, SQLite, vault, connector harness và spike OpenCut",
+    "description": "Plan con Nền tảng desktop (G0+G1) của roadmap Lumina Veyra: TASK-001, TASK-002, TASK-003, TASK-004, TASK-005, TASK-015 giữ nguyên từ plan gốc. Phụ thuộc: không phụ thuộc plan khác.",
+    "tags": [
+      "desktop",
+      "tauri",
+      "rust",
+      "react",
+      "sqlite",
+      "ipc",
+      "vault",
+      "opencut",
+      "foundation",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-nen-tang-desktop-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Gmail, inbox hợp nhất, compose/outbox, Outlook, danh bạ/tìm kiếm và tray/notification",
+    "description": "Plan con Email và giao tiếp (G2) của roadmap Lumina Veyra: TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1).",
+    "tags": [
+      "email",
+      "gmail",
+      "outlook",
+      "inbox",
+      "search",
+      "notifications",
+      "rust",
+      "react",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-email-giao-tiep-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Connector Messenger/Zalo/WhatsApp cá nhân và OpenClaw bridge có gate",
+    "description": "Plan con Chat cá nhân (G5) của roadmap Lumina Veyra: TASK-012, TASK-013, TASK-014, TASK-030 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1).",
+    "tags": [
+      "messenger",
+      "zalo",
+      "whatsapp",
+      "openclaw",
+      "connectors",
+      "gated",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-chat-ca-nhan-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Media library, adapter OpenCut, timeline, overlay/SRT và render worker",
+    "description": "Plan con Media và editor (G3) của roadmap Lumina Veyra: TASK-016, TASK-017, TASK-018, TASK-019, TASK-020 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1).",
+    "tags": [
+      "media",
+      "editor",
+      "opencut",
+      "timeline",
+      "render",
+      "ffmpeg",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-media-editor-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Composer, scheduler/calendar, publisher YouTube/Facebook/Instagram/TikTok và automation",
+    "description": "Plan con Đăng bài và lịch (G4) của roadmap Lumina Veyra: TASK-021, TASK-022, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), Media và editor (G3).",
+    "tags": [
+      "publishing",
+      "scheduler",
+      "youtube",
+      "facebook",
+      "instagram",
+      "tiktok",
+      "automation",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-dang-bai-lich-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Chat AI Video theo project, storyboard, batch generation và OpenCut auto-assembly",
+    "description": "Plan con AI Video (G7+G8+G9) của roadmap Lumina Veyra: TASK-033, TASK-034, TASK-035, TASK-036 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), Media và editor (G3), Hardening và phát hành (G6).",
+    "tags": [
+      "ai-video",
+      "chat",
+      "storyboard",
+      "batch",
+      "opencut",
+      "provider-gated",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-ai-video-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Voice-over EverAI từ kịch bản với provider gate và kiểm soát chi phí",
+    "description": "Plan con Voice-over EverAI (G10) của roadmap Lumina Veyra: TASK-037 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), AI Video (G7+G8+G9), Hardening và phát hành (G6).",
+    "tags": [
+      "voiceover",
+      "everai",
+      "tts",
+      "provider-gated",
+      "cost-control",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-voiceover-everai-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Backup/restore, hardening boundary, CI/packaging/updater và nghiệm thu native",
+    "description": "Plan con Hardening và phát hành (G6) của roadmap Lumina Veyra: TASK-028, TASK-029, TASK-031, TASK-032 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), Email và giao tiếp (G2), Chat cá nhân (G5), Media và editor (G3), Đăng bài và lịch (G4), AI Video (G7+G8+G9), Voice-over EverAI (G10).",
+    "tags": [
+      "backup",
+      "security",
+      "packaging",
+      "updater",
+      "ci",
+      "release",
+      "acceptance",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-hardening-phat-hanh-20261216.json"
+  }
+]

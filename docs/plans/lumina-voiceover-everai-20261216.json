@@ -1,0 +1,280 @@
+{
+  "title": "Lumina Veyra: Voice-over EverAI từ kịch bản với provider gate và kiểm soát chi phí",
+  "description": "Plan con Voice-over EverAI (G10) của roadmap Lumina Veyra: TASK-037 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), AI Video (G7+G8+G9), Hardening và phát hành (G6).",
+  "tags": [
+    "voiceover",
+    "everai",
+    "tts",
+    "provider-gated",
+    "cost-control",
+    "lumina-veyra"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "G10 EverAI voice-over: EverAI API, voice ID, pricing/credit, data handling and credential path are verified; user confirmation precedes every billable request; only real API audio is marked generated.",
+      "inScope": "Task TASK-037 của plan gốc docs/plans/lumina-veyra-full-system-20261212.json (milestone G10); yêu cầu REQ-030, BR-007.",
+      "outOfScope": "Task thuộc plan con khác: Nền tảng desktop (G0+G1) (TASK-001, TASK-002, TASK-003, TASK-004, TASK-005, TASK-015), Email và giao tiếp (G2) (TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011), Chat cá nhân (G5) (TASK-012, TASK-013, TASK-014, TASK-030), Media và editor (G3) (TASK-016, TASK-017, TASK-018, TASK-019, TASK-020), Đăng bài và lịch (G4) (TASK-021, TASK-022, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027), AI Video (G7+G8+G9) (TASK-033, TASK-034, TASK-035, TASK-036), Hardening và phát hành (G6) (TASK-028, TASK-029, TASK-031, TASK-032). Không commit/push/deploy, không ghi real database, không gửi dữ liệu ra ngoài/không gọi provider có tính phí ngoài test account/kịch bản được phép (planningNotes plan gốc).",
+      "currentState": "Trạng thái task theo plan gốc (giữ nguyên, không cập nhật ở bước chia plan): BLOCKED=1. Chi tiết: TASK-037 BLOCKED. Evidence từng task giữ nguyên trong trường evidence. Lệch đường dẫn khi lập plan con 2026-12-16: thư mục apps/desktop/ không còn trong repo (source desktop nằm ở src/ và src-tauri/ gốc); filesToChange gốc giữ nguyên, coder phải ánh xạ trước khi sửa.",
+      "phase": "Voice-over EverAI (G10)",
+      "roadmap": "docs/plans/lumina-veyra-roadmap-20261216.json",
+      "sourcePlan": "docs/plans/lumina-veyra-full-system-20261212.json",
+      "milestones": [
+        "G10"
+      ],
+      "dependsOnPlans": [
+        {
+          "plan": "Nền tảng desktop (G0+G1)",
+          "path": "docs/plans/lumina-nen-tang-desktop-20261216.json",
+          "requiredTasks": [
+            "TASK-003"
+          ]
+        },
+        {
+          "plan": "AI Video (G7+G8+G9)",
+          "path": "docs/plans/lumina-ai-video-20261216.json",
+          "requiredTasks": [
+            "TASK-033"
+          ]
+        },
+        {
+          "plan": "Hardening và phát hành (G6)",
+          "path": "docs/plans/lumina-hardening-phat-hanh-20261216.json",
+          "requiredTasks": [
+            "TASK-029"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "Hardening và phát hành (G6)"
+      ],
+      "externalTaskDependencies": [
+        "TASK-003",
+        "TASK-029",
+        "TASK-033"
+      ],
+      "filesToChange": [
+        "apps/desktop/src-tauri/Cargo.toml",
+        "apps/desktop/src-tauri/src/lib.rs",
+        "apps/desktop/src/App.tsx",
+        "apps/desktop/src/project.ts"
+      ],
+      "confirmedDecisions": [
+        "Đã xác nhận thêm voice-over từ kịch bản qua EverAI; sample MP3 được dùng để nghe thử cục bộ, không được trình bày như output đã tạo từ API.",
+        "Người dùng xác nhận có thể bắt đầu triển khai theo plan ngay sau khi plan được chốt; từng bước vẫn tuân theo dependency và provider/cost/data gates đã nêu."
+      ],
+      "taskAcceptancePolicy": "AC cấp yêu cầu được nghiệm thu tổng hợp sau các task đóng góp. Mỗi task nghiệm thu đúng phạm vi inScope và test/doneWhen riêng; không coi bootstrap phải hoàn tất mọi màn hình, và không đánh toàn REQ DONE chỉ vì một task thành phần xong.",
+      "idNamespaceNote": "Mã TASK/REQ/BR/AC trong plan này là mã của plan gốc docs/plans/lumina-veyra-full-system-20261212.json; roadmap CapCut dùng bộ mã riêng trùng số (TASK-001.., REQ-001..), khi tham chiếu chéo phải ghi kèm tên plan (vd capcut-gd1:TASK-004)."
+    },
+    "requirements": [
+      {
+        "id": "REQ-030",
+        "title": "Tạo voice-over từ kịch bản đã chọn bằng EverAI với giọng/cấu hình đã xác minh và xác nhận chi phí trước khi gọi",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-041"
+        ]
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-007",
+        "title": "Quyền native và secret chỉ qua boundary allowlist",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-032"
+        ]
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-032",
+        "requirements": [
+          "BR-007"
+        ],
+        "criterion": "Custom command/resource/account/path đều kiểm ở Rust; worker media không có provider token.",
+        "testIds": [
+          "TST-032"
+        ]
+      },
+      {
+        "id": "AC-041",
+        "requirements": [
+          "REQ-030"
+        ],
+        "criterion": "Từ kịch bản đã chọn, người dùng có thể yêu cầu EverAI tạo voice-over với voice/configuration được API xác nhận; nghe mẫu cục bộ được phân biệt rõ với audio API. Gọi provider chỉ sau khi credential hợp lệ và người dùng xem/đồng ý thông tin chi phí/credit cùng dữ liệu gửi đi. Chỉ audio thật từ response đã kiểm tra mới thành asset; lỗi/voice không hỗ trợ không được thay bằng sample.",
+        "testIds": [
+          "TST-049"
+        ]
+      }
+    ],
+    "assumptions": [
+      "AI tạo video đã được yêu cầu; bước đầu chỉ triển khai UI project desktop. Provider generation và ASR vẫn chưa bật cho đến khi provider/chi phí/dữ liệu được xác nhận."
+    ],
+    "openQuestions": [
+      "Q-005: Chốt provider/model AI tạo ảnh/video/voice, credential flow, vùng xử lý dữ liệu, retention và điều kiện sử dụng đầu ra trước khi bật generation thật; EverAI voice ID `vi_female_thuytien_mn`, API contract/giá cần xác minh.",
+      "Q-006: Chốt ngân sách/giới hạn batch và xác nhận nội dung nào được gửi tới provider; voice-over chỉ gửi script sau consent dữ liệu và cost/credit.",
+      "Q-PATH-01: filesToChange gốc dùng apps/desktop/ nhưng thư mục không còn; ánh xạ sang src/, src-tauri/ theo quyết định ở plan Nền tảng desktop."
+    ],
+    "blockers": [
+      "GATE-EVERAI-TTS: EverAI API contract, voice ID `vi_female_thuytien_mn`, giá/credit, data transfer terms và credential path chưa xác minh; không gọi request có tính phí cho đến khi đủ thông tin và user consent.",
+      "PATH-DRIFT (ghi nhận khi chia plan): TASK-037: apps/desktop/src/App.tsx, apps/desktop/src-tauri/src/lib.rs, apps/desktop/src-tauri/Cargo.toml, apps/desktop/src/project.ts"
+    ],
+    "technicalSolution": "Trích từ technicalSolution của plan gốc docs/plans/lumina-veyra-full-system-20261212.json, chỉ phần liên quan Voice-over EverAI (G10):\nĐọc thiết kế canonical ở system/architecture.md, system/data-and-contracts.md, system/integrations.md, system/video-pipeline.md và design/ux-ui.md.\nLuồng: React UI → Tauri typed IPC → Rust services → repositories/vault/connectors. SQLite local điều phối một writer và durable jobs. Không HTTP loopback mặc định hoặc SQL trực tiếp từ UI.\nTriển khai ngoài máy và external writes không được thực hiện bởi plan này. Các native/provider acceptance cần kịch bản và tài khoản test được phép; không tự gửi/đăng trong lúc chỉ làm tài liệu.\n### Voice-over EverAI\nScript voice-over lấy từ project revision/kịch bản người dùng chọn. UI nêu rõ dữ liệu gửi, voice/configuration và giá/credit trước khi dispatch; credential ở backend/secret boundary, response được xác minh media type và lưu thành asset có trạng thái. MP3 sample chỉ dùng nghe cục bộ và không được báo là output API. Gọi thật chỉ sau khi xác minh endpoint/voice ID/terms/pricing và có consent; request timeout/unknown cần trạng thái đối soát thay vì báo thành công hoặc gọi lặp mù.\n\nPhụ thuộc chéo plan con (từ dependencies gốc):\n- TASK-003 (Nền tảng desktop (G0+G1)) cần cho: TASK-037\n- TASK-029 (Hardening và phát hành (G6)) cần cho: TASK-037\n- TASK-033 (AI Video (G7+G8+G9)) cần cho: TASK-037",
+    "tasks": [
+      {
+        "id": "TASK-037",
+        "title": "Hoàn thiện voice-over EverAI từ kịch bản với kiểm soát chi phí và credential",
+        "status": "BLOCKED",
+        "priority": "P1",
+        "priorityReason": "Người dùng đã yêu cầu voice-over nhưng voice ID/API contract, thông tin giá và credential triển khai chưa được xác minh; không được gửi request hoặc phát sinh chi phí trước gate.",
+        "requirements": [
+          "REQ-030",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-041"
+        ],
+        "inScope": "Xác minh EverAI TTS API/voice ID/giá/data terms; tạo voice-over từ script revision qua backend credential boundary; UI trình bày dữ liệu/credit cần thiết trước consent; validate response/audio, lưu thành asset; local sample luôn tách khỏi generated result.",
+        "outOfScope": "Không suy ra API schema hoặc giá từ URL/sample; không gửi API key vào frontend/log; không coi sample MP3 là kết quả; không gọi API billable trước khi người dùng cấu hình credential và chấp thuận request; không tự đổi voice nếu voice ID không tồn tại.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-029",
+          "TASK-033"
+        ],
+        "approach": "Đọc API contract và capabilities chính thức; xác minh sample voice ID và tham số hỗ trợ; nếu đủ gate, gọi provider chỉ từ backend với secret store hiện hành, gửi đúng script revision, hiển thị chi phí/dữ liệu trước dispatch, validate MIME/duration/file và ghi asset/operation status có thể đối soát. Giữ local sample riêng. Không xác minh được voice hoặc giá thì duy trì BLOCKED và nêu điều kiện còn thiếu.",
+        "test": "Mock contract: success/invalid voice/401/429/timeout/malformed audio, cancel/result validation, no secret logs and no false-success. Manual live test chỉ với API key do người dùng cấu hình, account/voice được xác nhận và consent chi phí/data rõ; không dùng sample làm expected provider result.",
+        "testIds": [
+          "TST-049"
+        ],
+        "doneWhen": "EverAI endpoint/voice/configuration/terms/price verified; safe credential and consent path implemented; true provider response verified and stored; sample clearly labeled; AC-041 passes without sending unapproved billable requests.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/App.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Hiển thị voice selection, cost/data confirmation, state và phân biệt sample/generated audio.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/lib.rs",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Backend-only EverAI TTS dispatch, credential handling, response validation và error/state mapping.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src-tauri/Cargo.toml",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Chỉ điều chỉnh dependency nếu contract thực tế yêu cầu; dependency reqwest hiện có.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src/project.ts",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Liên kết script revision, voice request/status và generated audio asset vào project persistence.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          }
+        ],
+        "designReferences": [
+          "docs/design/ux-ui.md#4-ai-video-workspace-project-với-chat-ai-bên-phải",
+          "system/video-pipeline.md#9-tạo-video-từ-kịch-bản-bằng-ai",
+          "system/architecture.md#7-bảo-mật-và-riêng-tư"
+        ],
+        "milestone": "G10",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      }
+    ],
+    "executionOrder": [
+      "TASK-037"
+    ],
+    "milestones": [
+      {
+        "id": "G10",
+        "title": "EverAI voice-over",
+        "tasks": [
+          "TASK-037"
+        ],
+        "exitCriteria": "EverAI API, voice ID, pricing/credit, data handling and credential path are verified; user confirmation precedes every billable request; only real API audio is marked generated.",
+        "size": "M, provider-gated"
+      }
+    ],
+    "codingGroups": [
+      {
+        "id": "CG-10",
+        "title": "AI planning, batch, voice-over và OpenCut assembly",
+        "tasks": [
+          "TASK-037"
+        ],
+        "dependsOnGroups": [
+          "CG-02",
+          "CG-03",
+          "CG-06",
+          "CG-08",
+          "CG-09"
+        ],
+        "note": "Nhóm gốc gồm TASK-034, TASK-035, TASK-036, TASK-037; task còn lại thuộc plan con khác."
+      }
+    ],
+    "traceability": [
+      {
+        "requirement": "REQ-030",
+        "acceptanceCriteria": [
+          "AC-041"
+        ],
+        "tasks": [
+          "TASK-037"
+        ],
+        "tests": [
+          "TST-049"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-007",
+        "acceptanceCriteria": [
+          "AC-032"
+        ],
+        "tasks": [
+          "TASK-037"
+        ],
+        "tests": [
+          "TST-032"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-002 (Nền tảng desktop (G0+G1))",
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-006 (Email và giao tiếp (G2))",
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-010 (Email và giao tiếp (G2))",
+          "TASK-012 (Chat cá nhân (G5))",
+          "TASK-013 (Chat cá nhân (G5))",
+          "TASK-014 (Chat cá nhân (G5))",
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-016 (Media và editor (G3))",
+          "TASK-017 (Media và editor (G3))",
+          "TASK-020 (Media và editor (G3))",
+          "TASK-029 (Hardening và phát hành (G6))",
+          "TASK-030 (Chat cá nhân (G5))",
+          "TASK-031 (Hardening và phát hành (G6))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ],
+        "note": "TASK-037 tham chiếu BR-007 trong trường requirements nhưng traceability plan gốc không liệt kê; bổ sung khi chia plan để giữ liên kết requirement -> task."
+      }
+    ],
+    "remainingRisks": [
+      "EverAI voice ID/contract/price may differ from the supplied sample URL; retain the BLOCKED gate until verified."
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sticker-png"
+description = "Enables the sticker_png command without any pre-configured scope."
+commands.allow = ["sticker_png"]
+
+[[permission]]
+identifier = "deny-sticker-png"
+description = "Denies the sticker_png command without any pre-configured scope."
+commands.deny = ["sticker_png"]

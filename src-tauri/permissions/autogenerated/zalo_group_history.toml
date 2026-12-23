@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-group-history"
+description = "Enables the zalo_group_history command without any pre-configured scope."
+commands.allow = ["zalo_group_history"]
+
+[[permission]]
+identifier = "deny-zalo-group-history"
+description = "Denies the zalo_group_history command without any pre-configured scope."
+commands.deny = ["zalo_group_history"]

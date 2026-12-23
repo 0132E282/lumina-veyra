@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-everai-tts-is-configured"
+description = "Enables the everai_tts_is_configured command without any pre-configured scope."
+commands.allow = ["everai_tts_is_configured"]
+
+[[permission]]
+identifier = "deny-everai-tts-is-configured"
+description = "Denies the everai_tts_is_configured command without any pre-configured scope."
+commands.deny = ["everai_tts_is_configured"]

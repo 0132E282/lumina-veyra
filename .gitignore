@@ -1,0 +1,8 @@
+.env
+node_modules
+dist
+
+# build output
+target
+.DS_Store
+.agents/storage

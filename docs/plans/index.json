@@ -1,0 +1,299 @@
+[
+  {
+    "title": "Thiết kế và triển khai toàn bộ Lumina Veyra",
+    "description": "Plan triển khai toàn bộ Lumina Veyra: 30 yêu cầu, 37 task và 11 milestone; gồm giao tiếp, OpenCut, publishing, AI Video chat, generation gates và EverAI voice-over.",
+    "tags": [
+      "desktop",
+      "rust",
+      "react",
+      "sqlite",
+      "openclaw",
+      "opencut",
+      "publishing",
+      "ai-video",
+      "voiceover"
+    ],
+    "path": "docs/plans/lumina-veyra-full-system-20261212.json"
+  },
+  {
+    "title": "Tính năng chỉnh sửa video kiểu CapCut cho editor (roadmap)",
+    "description": "Roadmap tổng chia 7 plan con theo giai đoạn (GĐ0-GĐ6) cho editor kiểu CapCut: thứ tự, phụ thuộc và đường dẫn plan con. Chi tiết REQ/AC/task nằm trong từng plan con.",
+    "tags": [
+      "editor",
+      "timeline",
+      "react",
+      "rust",
+      "ffmpeg",
+      "subtitles",
+      "audio",
+      "export",
+      "roadmap",
+      "capcut-editor"
+    ],
+    "path": "docs/plans/capcut-editor-features-20261216.json"
+  },
+  {
+    "title": "CapCut GĐ0: Nền tảng model, reducer undo/redo và tách component editor",
+    "description": "Plan con GĐ0 Nền tảng của roadmap CapCut editor: Đặt nền dữ liệu và trạng thái cho editor kiểu CapCut: model timeline lưu cùng project, reducer thuần có undo/redo và ràng buộc, tách Preview/Properties/Timeline khỏi src/App.tsx mà không đổi hành vi. Không phụ thuộc plan khác.",
+    "tags": [
+      "editor",
+      "timeline",
+      "react",
+      "foundation",
+      "capcut-editor"
+    ],
+    "path": "docs/plans/capcut-gd0-nen-tang-20261216.json"
+  },
+  {
+    "title": "CapCut GĐ1: Timeline tương tác, Tách/Xóa/Undo và preview theo playhead",
+    "description": "Plan con GĐ1 Timeline của roadmap CapCut editor: Timeline dùng được: chọn, kéo-thả, kéo mép cắt, thu phóng, playhead kéo được, Tách/Xóa/Undo/Redo + phím tắt, preview phát đúng theo composition. Phụ thuộc: GĐ0 Nền tảng.",
+    "tags": [
+      "editor",
+      "timeline",
+      "react",
+      "undo-redo",
+      "capcut-editor"
+    ],
+    "path": "docs/plans/capcut-gd1-timeline-20261216.json"
+  },
+  {
+    "title": "CapCut GĐ2: Panel Thuộc tính clip (vị trí, kích thước, xoay, độ mờ, tốc độ, cắt)",
+    "description": "Plan con GĐ2 Thuộc tính của roadmap CapCut editor: Panel Thuộc tính chỉnh được clip đang chọn và preview phản ánh ngay. Phụ thuộc: GĐ1 Timeline.",
+    "tags": [
+      "editor",
+      "properties",
+      "react",
+      "capcut-editor"
+    ],
+    "path": "docs/plans/capcut-gd2-thuoc-tinh-20261216.json"
+  },
+  {
+    "title": "CapCut GĐ3: Text item và phụ đề (nhập tay, import .srt)",
+    "description": "Plan con GĐ3 Văn bản & Phụ đề của roadmap CapCut editor: Thêm text item có font/cỡ/màu/nền/vị trí và phụ đề theo thời gian (nhập tay, import .srt) hiển thị ở preview. Phụ thuộc: GĐ2 Thuộc tính.",
+    "tags": [
+      "editor",
+      "text",
+      "subtitles",
+      "srt",
+      "capcut-editor"
+    ],
+    "path": "docs/plans/capcut-gd3-van-ban-phu-de-20261216.json"
+  },
+  {
+    "title": "CapCut GĐ4: Nhạc nền, âm lượng, tắt tiếng, fade in/out",
+    "description": "Plan con GĐ4 Âm thanh của roadmap CapCut editor: Import tệp âm thanh làm nhạc nền và chỉnh âm lượng/mute/fade cho item âm thanh và clip video, nghe đúng ở preview. Phụ thuộc: GĐ2 Thuộc tính.",
+    "tags": [
+      "editor",
+      "audio",
+      "react",
+      "capcut-editor"
+    ],
+    "path": "docs/plans/capcut-gd4-am-thanh-20261216.json"
+  },
+  {
+    "title": "CapCut GĐ5: Bộ lọc màu, chuyển cảnh và sticker",
+    "description": "Plan con GĐ5 Hiệu ứng của roadmap CapCut editor: Bộ lọc màu có sẵn, chuyển cảnh giữa clip liền kề, sticker emoji/PNG, xem được ở preview. Phụ thuộc: GĐ2 Thuộc tính.",
+    "tags": [
+      "editor",
+      "effects",
+      "transitions",
+      "stickers",
+      "capcut-editor"
+    ],
+    "path": "docs/plans/capcut-gd5-hieu-ung-20261216.json"
+  },
+  {
+    "title": "CapCut GĐ6: Xuất video theo composition bằng ffmpeg filter_complex",
+    "description": "Plan con GĐ6 Xuất theo composition của roadmap CapCut editor: File MP4 xuất khớp mọi chỉnh sửa: thứ tự, trim, tốc độ, transform, bộ lọc, chuyển cảnh, text, phụ đề, sticker, âm thanh. Phụ thuộc: GĐ3 Văn bản & Phụ đề, GĐ4 Âm thanh, GĐ5 Hiệu ứng.",
+    "tags": [
+      "export",
+      "ffmpeg",
+      "rust",
+      "tauri",
+      "capcut-editor"
+    ],
+    "path": "docs/plans/capcut-gd6-xuat-composition-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: roadmap triển khai theo nhóm tính năng",
+    "description": "Roadmap tổng chia plan gốc lumina-veyra-full-system-20261212 (37 task, G0-G10) thành 8 plan con theo nhóm tính năng: thứ tự, phụ thuộc, khả năng song song và độ phủ yêu cầu. Chi tiết REQ/AC/task nằm trong từng plan con; plan gốc giữ nguyên.",
+    "tags": [
+      "roadmap",
+      "desktop",
+      "email",
+      "connectors",
+      "editor",
+      "publishing",
+      "ai-video",
+      "voiceover",
+      "release",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-veyra-roadmap-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Nền tảng desktop, IPC, SQLite, vault, connector harness và spike OpenCut",
+    "description": "Plan con Nền tảng desktop (G0+G1) của roadmap Lumina Veyra: TASK-001, TASK-002, TASK-003, TASK-004, TASK-005, TASK-015 giữ nguyên từ plan gốc. Phụ thuộc: không phụ thuộc plan khác.",
+    "tags": [
+      "desktop",
+      "tauri",
+      "rust",
+      "react",
+      "sqlite",
+      "ipc",
+      "vault",
+      "opencut",
+      "foundation",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-nen-tang-desktop-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Gmail, inbox hợp nhất, compose/outbox, Outlook, danh bạ/tìm kiếm và tray/notification",
+    "description": "Plan con Email và giao tiếp (G2) của roadmap Lumina Veyra: TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1).",
+    "tags": [
+      "email",
+      "gmail",
+      "outlook",
+      "inbox",
+      "search",
+      "notifications",
+      "rust",
+      "react",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-email-giao-tiep-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Connector Messenger/Zalo/WhatsApp cá nhân và OpenClaw bridge có gate",
+    "description": "Plan con Chat cá nhân (G5) của roadmap Lumina Veyra: TASK-012, TASK-013, TASK-014, TASK-030 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1).",
+    "tags": [
+      "messenger",
+      "zalo",
+      "whatsapp",
+      "openclaw",
+      "connectors",
+      "gated",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-chat-ca-nhan-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Media library, adapter OpenCut, timeline, overlay/SRT và render worker",
+    "description": "Plan con Media và editor (G3) của roadmap Lumina Veyra: TASK-016, TASK-017, TASK-018, TASK-019, TASK-020 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1).",
+    "tags": [
+      "media",
+      "editor",
+      "opencut",
+      "timeline",
+      "render",
+      "ffmpeg",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-media-editor-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Composer, scheduler/calendar, publisher YouTube/Facebook/Instagram/TikTok và automation",
+    "description": "Plan con Đăng bài và lịch (G4) của roadmap Lumina Veyra: TASK-021, TASK-022, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), Media và editor (G3).",
+    "tags": [
+      "publishing",
+      "scheduler",
+      "youtube",
+      "facebook",
+      "instagram",
+      "tiktok",
+      "automation",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-dang-bai-lich-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Chat AI Video theo project, storyboard, batch generation và OpenCut auto-assembly",
+    "description": "Plan con AI Video (G7+G8+G9) của roadmap Lumina Veyra: TASK-033, TASK-034, TASK-035, TASK-036 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), Media và editor (G3), Hardening và phát hành (G6).",
+    "tags": [
+      "ai-video",
+      "chat",
+      "storyboard",
+      "batch",
+      "opencut",
+      "provider-gated",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-ai-video-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Voice-over EverAI từ kịch bản với provider gate và kiểm soát chi phí",
+    "description": "Plan con Voice-over EverAI (G10) của roadmap Lumina Veyra: TASK-037 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), AI Video (G7+G8+G9), Hardening và phát hành (G6).",
+    "tags": [
+      "voiceover",
+      "everai",
+      "tts",
+      "provider-gated",
+      "cost-control",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-voiceover-everai-20261216.json"
+  },
+  {
+    "title": "Lumina Veyra: Backup/restore, hardening boundary, CI/packaging/updater và nghiệm thu native",
+    "description": "Plan con Hardening và phát hành (G6) của roadmap Lumina Veyra: TASK-028, TASK-029, TASK-031, TASK-032 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), Email và giao tiếp (G2), Chat cá nhân (G5), Media và editor (G3), Đăng bài và lịch (G4), AI Video (G7+G8+G9), Voice-over EverAI (G10).",
+    "tags": [
+      "backup",
+      "security",
+      "packaging",
+      "updater",
+      "ci",
+      "release",
+      "acceptance",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/lumina-hardening-phat-hanh-20261216.json"
+  },
+  {
+    "title": "Tái cấu trúc CSS toàn cục sang SCSS theo partial và token chung, không đổi giao diện",
+    "description": "Chuyển src/styles.css (2598 dòng), src/theme.css (602 dòng) và 2 CSS lazy sang SCSS: token/mixin chung, partial theo feature, entry main.scss giữ đúng thứ tự cascade; kiểm chứng bằng so sánh CSS biên dịch trước/sau; chia việc cho nhiều subagent song song.",
+    "tags": [
+      "frontend",
+      "css",
+      "scss",
+      "sass",
+      "refactor",
+      "design-tokens",
+      "vite",
+      "lumina-veyra"
+    ],
+    "path": "docs/plans/scss-tai-cau-truc-styles-20261223.json"
+  },
+  {
+    "title": "Tách CSS một file sang SCSS theo token, mixin và partial feature (không đổi giao diện)",
+    "description": "Chuyển src/styles.css, src/theme.css và 2 CSS lazy (settings-hover, ai-workspace) sang SCSS (@use, sass modern API): abstracts token/mixin không xuất CSS, partial theo feature, entry main.scss giữ thứ tự cascade (theme thắng styles). Kiểm chứng bằng so sánh tập rule đã chuẩn hóa trước/sau và phân tích đảo thứ tự cascade; công cụ tạm ngoài repo; chia nhiều subagent theo quyền sở hữu partial.",
+    "tags": [
+      "frontend",
+      "css",
+      "scss",
+      "sass",
+      "refactor",
+      "design-tokens",
+      "cascade",
+      "parallel-subagents"
+    ],
+    "path": "docs/plans/scss-hoa-styles-20261223.json"
+  },
+  {
+    "title": "Messenger cá nhân nhiều tài khoản: cô lập phiên Facebook, hộp thư riêng, chuyển tài khoản",
+    "description": "Kế hoạch Messenger cá nhân nhiều tài khoản: 10 yêu cầu, 8 quy tắc, 12 AC, 12 task. Registry slot, webview profile_identifier riêng (macOS 14+/WebView2, Linux data_directory), lưu trữ/sự kiện/API theo tài khoản, migration giữ tài khoản hiện có ở kho mặc định, giới hạn webview chạy đồng thời, UI Cài đặt → Kết nối và AccountPicker.",
+    "tags": [
+      "messenger",
+      "multi-account",
+      "tauri",
+      "webview",
+      "rust",
+      "react",
+      "inbox",
+      "settings",
+      "migration",
+      "resources"
+    ],
+    "path": "docs/plans/messenger-ca-nhan-nhieu-tai-khoan-20261223.json"
+  }
+]

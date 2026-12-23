@@ -1,0 +1,337 @@
+//! Công cụ "Máy của tôi": đọc RAM, CPU, ổ đĩa và tiến trình. Chỉ ĐỌC từ hệ điều hành.
+//! Dữ liệu không được lưu và không gửi đi đâu. Không có lệnh kết thúc tiến trình trong bản này.
+//!
+//! Nguồn số liệu bộ nhớ trên macOS (giống cách Activity Monitor tính, đã đối chiếu trên máy thật):
+//! - Ứng dụng = trang ẩn danh ("Anonymous pages") - trang có thể thu hồi ("Pages purgeable").
+//! - Có dây = "Pages wired down". Nén = "Pages occupied by compressor".
+//! - Đang dùng = Ứng dụng + Có dây + Nén. Tệp đệm = "File-backed pages" + "Pages purgeable".
+//! - Áp lực: `kern.memorystatus_vm_pressure_level` (1 bình thường, 2 cảnh báo, 4 nghiêm trọng);
+//!   đồ thị vẽ `100 - kern.memorystatus_level`.
+//! Các lệnh hệ thống được gọi trực tiếp với tham số cố định, không qua shell.
+use serde::Serialize;
+use std::sync::{Mutex, OnceLock};
+use sysinfo::{Disks, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind, Users};
+
+const MAX_PROCESSES: usize = 60;
+const MAX_QUERY: usize = 64;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ram { pub total: u64, pub used: u64, pub available: u64, pub swap_total: u64, pub swap_used: u64 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskInfo { pub name: String, pub mount: String, pub fs: String, pub total: u64, pub available: u64, pub removable: bool }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcInfo {
+    pub pid: u32, pub name: String, pub memory: u64,
+    /// % CPU của tiến trình (100 = một lõi đầy); `None` ở lần đọc đầu.
+    pub cpu: Option<f32>,
+    pub threads: Option<u32>,
+    pub user: Option<String>,
+    /// Gói `.app` ngoài cùng chứa tiến trình (chỉ macOS); `None` nếu không nằm trong gói app.
+    pub app: Option<String>,
+    pub app_name: Option<String>,
+}
+
+/// Chi tiết bộ nhớ kiểu Activity Monitor (byte). Chỉ có trên macOS.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryBreakdown { pub app: u64, pub wired: u64, pub compressed: u64, pub cached: u64, pub used: u64 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pressure {
+    /// "normal" | "warn" | "critical"
+    pub level: String,
+    /// 0-100, từ `kern.memorystatus_level` (phần trăm bộ nhớ chưa bị áp lực).
+    pub percent: Option<u32>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuTimes { pub user: f32, pub system: f32, pub idle: f32 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    pub os: String,
+    pub ram: Ram,
+    pub memory: Option<MemoryBreakdown>,
+    pub pressure: Option<Pressure>,
+    /// Phần trăm CPU toàn máy (0-100); `None` ở lần đọc đầu tiên vì hệ điều hành cần hai mốc để tính.
+    pub cpu_usage: Option<f32>,
+    pub cpu_times: Option<CpuTimes>,
+    pub cpu_cores: usize,
+    pub process_count: usize,
+    pub disks: Vec<DiskInfo>,
+    pub processes: Vec<ProcInfo>,
+    pub cleanup_supported: bool,
+}
+
+struct State { sys: System, warmed: bool, users: Users }
+
+fn system() -> &'static Mutex<State> {
+    static SYS: OnceLock<Mutex<State>> = OnceLock::new();
+    SYS.get_or_init(|| Mutex::new(State { sys: System::new(), warmed: false, users: Users::new() }))
+}
+
+/// Bỏ các ổ ảo/phụ của macOS (APFS chia sẻ cùng một vùng chứa) để không hiện trùng dung lượng.
+fn is_visible_disk(mount: &str, total: u64) -> bool {
+    if total == 0 { return false; }
+    if cfg!(target_os = "macos") {
+        if mount.starts_with("/System/Volumes/") && mount != "/System/Volumes/Data" { return false; }
+        if mount.starts_with("/private/var/") || mount.starts_with("/Library/Developer/") { return false; }
+        // "/" (chỉ đọc) và Data cùng một vùng chứa: chỉ giữ Data khi có.
+        if mount == "/" { return false; }
+    }
+    if cfg!(target_os = "linux") && (mount.starts_with("/snap/") || mount.starts_with("/boot/efi") || mount.starts_with("/run/") || mount.starts_with("/sys") || mount.starts_with("/proc") || mount.starts_with("/dev")) { return false; }
+    true
+}
+
+/// Các chỉ số `vm_stat` cần dùng, đã quy ra số trang.
+#[derive(Debug, Default, PartialEq)]
+struct VmStat { page_size: u64, wired: u64, purgeable: u64, file_backed: u64, anonymous: u64, compressor: u64 }
+
+/// Đọc đầu ra `vm_stat`: dòng đầu có kích thước trang, các dòng sau dạng "Tên:   số.".
+fn parse_vm_stat(text: &str) -> Option<VmStat> {
+    let mut v = VmStat::default();
+    for line in text.lines() {
+        if let Some(rest) = line.split("page size of ").nth(1) {
+            v.page_size = rest.split_whitespace().next()?.parse().ok()?;
+            continue;
+        }
+        let Some((key, val)) = line.split_once(':') else { continue };
+        let Ok(n) = val.trim().trim_end_matches('.').parse::<u64>() else { continue };
+        match key.trim() {
+            "Pages wired down" => v.wired = n,
+            "Pages purgeable" => v.purgeable = n,
+            "File-backed pages" => v.file_backed = n,
+            "Anonymous pages" => v.anonymous = n,
+            "Pages occupied by compressor" => v.compressor = n,
+            _ => {}
+        }
+    }
+    if v.page_size == 0 { return None; }
+    Some(v)
+}
+
+fn breakdown(v: &VmStat) -> MemoryBreakdown {
+    let page = v.page_size;
+    let app = v.anonymous.saturating_sub(v.purgeable) * page;
+    let wired = v.wired * page;
+    let compressed = v.compressor * page;
+    MemoryBreakdown { app, wired, compressed, cached: (v.file_backed + v.purgeable) * page, used: app + wired + compressed }
+}
+
+/// Đọc "1" / "2" / "4" từ `kern.memorystatus_vm_pressure_level` và `kern.memorystatus_level` (hai dòng, theo thứ tự tham số).
+fn parse_pressure(text: &str) -> Option<Pressure> {
+    let mut lines = text.lines().map(str::trim);
+    let level = match lines.next()?.parse::<u32>().ok()? { 1 => "normal", 2 => "warn", 4 => "critical", _ => return None };
+    let percent = lines.next().and_then(|l| l.parse::<u32>().ok()).map(|free| 100u32.saturating_sub(free.min(100)));
+    Some(Pressure { level: level.into(), percent })
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::*;
+    use std::process::{Command, Stdio};
+
+    fn run(program: &str, args: &[&str]) -> Option<String> {
+        let out = Command::new(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+        if !out.status.success() { return None; }
+        String::from_utf8(out.stdout).ok()
+    }
+
+    pub fn memory() -> Option<MemoryBreakdown> { parse_vm_stat(&run("/usr/bin/vm_stat", &[])?).map(|v| breakdown(&v)) }
+
+    pub fn pressure() -> Option<Pressure> {
+        parse_pressure(&run("/usr/sbin/sysctl", &["-n", "kern.memorystatus_vm_pressure_level", "kern.memorystatus_level"])?)
+    }
+
+    // Giao diện C của libSystem (đã có sẵn khi liên kết), chỉ đọc số liệu.
+    #[repr(C)]
+    #[derive(Default)]
+    struct TaskInfo { virtual_size: u64, resident_size: u64, total_user: u64, total_system: u64, threads_user: u64, threads_system: u64, ints: [i32; 12] }
+    extern "C" {
+        fn mach_host_self() -> u32;
+        fn host_statistics(host: u32, flavor: i32, info: *mut i32, count: *mut u32) -> i32;
+        fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, buffer: *mut std::ffi::c_void, size: i32) -> i32;
+    }
+
+    /// Số luồng của một tiến trình (`PROC_PIDTASKINFO`); `None` nếu không đủ quyền.
+    pub fn threads(pid: u32) -> Option<u32> {
+        let mut info = TaskInfo::default();
+        let size = std::mem::size_of::<TaskInfo>() as i32;
+        // SAFETY: bộ đệm là struct #[repr(C)] đúng kích thước 96 byte của `proc_taskinfo`, sống suốt lời gọi.
+        let n = unsafe { proc_pidinfo(pid as i32, 4, 0, (&mut info as *mut TaskInfo).cast(), size) };
+        if n != size { return None; }
+        u32::try_from(info.ints[9]).ok()
+    }
+
+    /// Tổng tick CPU từ lúc khởi động: (user + nice, system, idle).
+    pub fn cpu_ticks() -> Option<(u64, u64, u64)> {
+        let mut t = [0i32; 4];
+        let mut count = 4u32;
+        // SAFETY: `HOST_CPU_LOAD_INFO` (3) ghi tối đa 4 số nguyên 32 bit vào mảng có đúng 4 phần tử.
+        let rc = unsafe { host_statistics(mach_host_self(), 3, t.as_mut_ptr(), &mut count) };
+        if rc != 0 { return None; }
+        let u = |i: usize| u64::from(t[i] as u32);
+        Some((u(0) + u(3), u(1), u(2)))
+    }
+}
+
+fn cpu_times() -> Option<CpuTimes> {
+    #[cfg(target_os = "macos")]
+    {
+        static PREV: Mutex<Option<(u64, u64, u64)>> = Mutex::new(None);
+        let now = mac::cpu_ticks()?;
+        let mut prev = PREV.lock().unwrap_or_else(|p| p.into_inner());
+        let last = prev.replace(now)?;
+        let (du, ds, di) = (now.0.wrapping_sub(last.0) as f32, now.1.wrapping_sub(last.1) as f32, now.2.wrapping_sub(last.2) as f32);
+        let total = du + ds + di;
+        if total <= 0.0 { return None; }
+        Some(CpuTimes { user: du / total * 100.0, system: ds / total * 100.0, idle: di / total * 100.0 })
+    }
+    #[cfg(not(target_os = "macos"))]
+    { None }
+}
+
+fn read_overview(sort: &str, query: &str) -> Overview {
+    let mut guard = system().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let State { sys, warmed, users } = &mut *guard;
+    sys.refresh_memory();
+    sys.refresh_cpu_usage();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All, true,
+        ProcessRefreshKind::nothing().with_memory().with_cpu().with_exe(UpdateKind::OnlyIfNotSet).with_user(UpdateKind::OnlyIfNotSet),
+    );
+    if users.list().is_empty() { users.refresh(); }
+    let cpu_usage = if *warmed { Some(sys.global_cpu_usage()) } else { None };
+    let cpu = cpu_times();
+    let ram = Ram { total: sys.total_memory(), used: sys.used_memory(), available: sys.available_memory(), swap_total: sys.total_swap(), swap_used: sys.used_swap() };
+    let needle = query.trim().to_lowercase();
+    let mut matched: Vec<&sysinfo::Process> = sys.processes().values()
+        .filter(|p| needle.is_empty() || p.name().to_string_lossy().to_lowercase().contains(&needle))
+        .collect();
+    let process_count = sys.processes().len();
+    if sort == "cpu" {
+        matched.sort_by(|a, b| b.cpu_usage().partial_cmp(&a.cpu_usage()).unwrap_or(std::cmp::Ordering::Equal));
+    } else {
+        matched.sort_by(|a, b| b.memory().cmp(&a.memory()));
+    }
+    matched.truncate(MAX_PROCESSES);
+    let processes: Vec<ProcInfo> = matched.into_iter()
+        .map(|p| {
+            let bundle = if cfg!(target_os = "macos") { p.exe().and_then(crate::app_icons::bundle_of) } else { None };
+            #[cfg(target_os = "macos")]
+            let threads = mac::threads(p.pid().as_u32());
+            #[cfg(not(target_os = "macos"))]
+            let threads = None;
+            ProcInfo {
+                pid: p.pid().as_u32(), name: p.name().to_string_lossy().into_owned(), memory: p.memory(),
+                cpu: if *warmed { Some(p.cpu_usage()) } else { None },
+                threads,
+                user: p.user_id().and_then(|id| users.get_user_by_id(id)).map(|u| u.name().to_string()),
+                app_name: bundle.as_deref().and_then(crate::app_icons::bundle_name),
+                app: bundle.map(|b| b.to_string_lossy().into_owned()),
+            }
+        })
+        .collect();
+    *warmed = true;
+    let mut disks: Vec<DiskInfo> = Disks::new_with_refreshed_list().iter()
+        .filter(|d| is_visible_disk(&d.mount_point().to_string_lossy(), d.total_space()))
+        .map(|d| DiskInfo {
+            name: d.name().to_string_lossy().into_owned(),
+            mount: d.mount_point().to_string_lossy().into_owned(),
+            fs: d.file_system().to_string_lossy().into_owned(),
+            total: d.total_space(),
+            available: d.available_space(),
+            removable: d.is_removable(),
+        })
+        .collect();
+    disks.sort_by(|a, b| a.mount.cmp(&b.mount));
+    disks.dedup_by(|a, b| a.mount == b.mount);
+    #[cfg(target_os = "macos")]
+    let (memory, pressure) = (mac::memory(), mac::pressure());
+    #[cfg(not(target_os = "macos"))]
+    let (memory, pressure) = (None, None);
+    Overview {
+        os: System::long_os_version().or_else(System::name).unwrap_or_default(),
+        ram, memory, pressure, cpu_usage, cpu_times: cpu, cpu_cores: sys.cpus().len(), process_count, disks, processes,
+        cleanup_supported: crate::cleanup::supported(),
+    }
+}
+
+/// `sort`: "memory" (mặc định) hoặc "cpu". `query`: lọc theo tên tiến trình (không phân biệt hoa thường).
+#[tauri::command]
+pub async fn system_overview(sort: Option<String>, query: Option<String>) -> Result<Overview, String> {
+    let sort = sort.unwrap_or_default();
+    let query: String = query.unwrap_or_default().chars().take(MAX_QUERY).collect();
+    tauri::async_runtime::spawn_blocking(move || read_overview(&sort, &query))
+        .await
+        .map_err(|e| format!("Không đọc được thông tin máy: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VM_STAT: &str = "Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                    22879.
+Pages active:                                 443874.
+Pages wired down:                             175262.
+Pages purgeable:                                8597.
+\"Translation faults\":                     1393482371.
+File-backed pages:                            326256.
+Anonymous pages:                              560993.
+Pages stored in compressor:                  1113186.
+Pages occupied by compressor:                 445598.
+";
+
+    #[test]
+    fn parses_vm_stat_and_matches_activity_monitor_formula() {
+        let v = parse_vm_stat(VM_STAT).unwrap();
+        assert_eq!(v.page_size, 16384);
+        let b = breakdown(&v);
+        assert_eq!(b.app, (560993 - 8597) * 16384);
+        assert_eq!(b.wired, 175262 * 16384);
+        assert_eq!(b.compressed, 445598 * 16384);
+        assert_eq!(b.cached, (326256 + 8597) * 16384);
+        assert_eq!(b.used, b.app + b.wired + b.compressed);
+        assert!(parse_vm_stat("không phải vm_stat").is_none());
+    }
+
+    #[test]
+    fn parses_pressure_levels() {
+        let p = parse_pressure("1\n59\n").unwrap();
+        assert_eq!((p.level.as_str(), p.percent), ("normal", Some(41)));
+        assert_eq!(parse_pressure("4\n").unwrap().level, "critical");
+        assert_eq!(parse_pressure("2\n10\n").unwrap().level, "warn");
+        assert!(parse_pressure("9\n").is_none());
+        assert!(parse_pressure("").is_none());
+    }
+
+    #[test]
+    fn overview_reads_real_values() {
+        let o = read_overview("memory", "");
+        assert!(o.ram.total > 0 && o.ram.used <= o.ram.total);
+        assert!(!o.processes.is_empty() && o.processes.len() <= MAX_PROCESSES);
+        assert!(o.processes.windows(2).all(|w| w[0].memory >= w[1].memory));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let o2 = read_overview("cpu", "");
+        assert!(o2.cpu_times.is_some() || !cfg!(target_os = "macos"));
+        if let Some(t) = &o2.cpu_times { assert!((t.user + t.system + t.idle - 100.0).abs() < 0.5); }
+        #[cfg(target_os = "macos")]
+        {
+            let m = o2.memory.as_ref().expect("vm_stat");
+            assert!(m.used > 0 && m.used < o2.ram.total * 2);
+            assert!(o2.pressure.is_some());
+            println!("{}", serde_json::to_string(&o2.memory).unwrap());
+        }
+        let none = read_overview("memory", "zzzz-không-có-tiến-trình-này");
+        assert!(none.processes.is_empty());
+    }
+}

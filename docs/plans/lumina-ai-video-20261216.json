@@ -1,0 +1,536 @@
+{
+  "title": "Lumina Veyra: Chat AI Video theo project, storyboard, batch generation và OpenCut auto-assembly",
+  "description": "Plan con AI Video (G7+G8+G9) của roadmap Lumina Veyra: TASK-033, TASK-034, TASK-035, TASK-036 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), Media và editor (G3), Hardening và phát hành (G6).",
+  "tags": [
+    "ai-video",
+    "chat",
+    "storyboard",
+    "batch",
+    "opencut",
+    "provider-gated",
+    "lumina-veyra"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "G7 AI Video desktop UI đầu tiên: Tạo/mở project và lưu script/settings/reference cục bộ; chat/generation nói rõ provider chưa cấu hình và không giả kết quả. G8 AI script planning và batch generation: Provider, credential, data consent và budget được chốt; storyboard cần approval; batch item có status/recovery/asset validation. G9 OpenCut AI auto-assembly: OpenCut adapter native spike đạt; clip đã duyệt tạo timeline draft có thể save/reopen/export trên OS hỗ trợ.",
+      "inScope": "Task TASK-033, TASK-034, TASK-035, TASK-036 của plan gốc docs/plans/lumina-veyra-full-system-20261212.json (milestone G7, G8, G9); yêu cầu REQ-026, REQ-027, REQ-028, REQ-029.",
+      "outOfScope": "Task thuộc plan con khác: Nền tảng desktop (G0+G1) (TASK-001, TASK-002, TASK-003, TASK-004, TASK-005, TASK-015), Email và giao tiếp (G2) (TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011), Chat cá nhân (G5) (TASK-012, TASK-013, TASK-014, TASK-030), Media và editor (G3) (TASK-016, TASK-017, TASK-018, TASK-019, TASK-020), Đăng bài và lịch (G4) (TASK-021, TASK-022, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027), Voice-over EverAI (G10) (TASK-037), Hardening và phát hành (G6) (TASK-028, TASK-029, TASK-031, TASK-032). Không commit/push/deploy, không ghi real database, không gửi dữ liệu ra ngoài/không gọi provider có tính phí ngoài test account/kịch bản được phép (planningNotes plan gốc).",
+      "currentState": "Trạng thái task theo plan gốc (giữ nguyên, không cập nhật ở bước chia plan): BLOCKED=3, IN_PROGRESS=1. Chi tiết: TASK-033 IN_PROGRESS; TASK-034 BLOCKED; TASK-035 BLOCKED; TASK-036 BLOCKED. Evidence từng task giữ nguyên trong trường evidence. Lệch đường dẫn khi lập plan con 2026-12-16: thư mục apps/desktop/ không còn trong repo (source desktop nằm ở src/ và src-tauri/ gốc); filesToChange gốc giữ nguyên, coder phải ánh xạ trước khi sửa.",
+      "phase": "AI Video (G7+G8+G9)",
+      "roadmap": "docs/plans/lumina-veyra-roadmap-20261216.json",
+      "sourcePlan": "docs/plans/lumina-veyra-full-system-20261212.json",
+      "milestones": [
+        "G7",
+        "G8",
+        "G9"
+      ],
+      "dependsOnPlans": [
+        {
+          "plan": "Nền tảng desktop (G0+G1)",
+          "path": "docs/plans/lumina-nen-tang-desktop-20261216.json",
+          "requiredTasks": [
+            "TASK-001",
+            "TASK-003",
+            "TASK-004",
+            "TASK-015"
+          ]
+        },
+        {
+          "plan": "Media và editor (G3)",
+          "path": "docs/plans/lumina-media-editor-20261216.json",
+          "requiredTasks": [
+            "TASK-017"
+          ]
+        },
+        {
+          "plan": "Hardening và phát hành (G6)",
+          "path": "docs/plans/lumina-hardening-phat-hanh-20261216.json",
+          "requiredTasks": [
+            "TASK-029"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "Voice-over EverAI (G10)",
+        "Hardening và phát hành (G6)"
+      ],
+      "externalTaskDependencies": [
+        "TASK-001",
+        "TASK-003",
+        "TASK-004",
+        "TASK-015",
+        "TASK-017",
+        "TASK-029"
+      ],
+      "filesToChange": [
+        "apps/desktop/src/App.tsx",
+        "apps/desktop/src/features/editor/EditorPage.tsx",
+        "apps/desktop/src/project.ts",
+        "apps/desktop/src/styles.css",
+        "packages/editor-adapter/src/index.ts"
+      ],
+      "confirmedDecisions": [
+        "AI video theo project thuộc phạm vi; bước đầu triển khai UI desktop chạy được, chưa nối AI provider",
+        "AI Video UI lưu project/draft cục bộ; provider thật yêu cầu chốt dịch vụ và điều kiện dữ liệu/chi phí",
+        "Giữ nguyên workspace chỉnh sửa chính: Media, preview ở giữa, inspector/thuộc tính và timeline; mọi bước chuẩn bị tạo video nằm trong Chat AI bên phải.",
+        "Trong Chat AI chọn loại video và thời lượng, chọn/sửa kịch bản, xác định nhân vật/bối cảnh/hoạt động, tải ảnh tham chiếu, chọn storyboard/frame và chỉ bắt đầu tạo sau khi xem lại tóm tắt.",
+        "Brief trên 1.000 ký tự gửi kèm dưới dạng tệp; có nút tải tệp chủ động.",
+        "Người dùng xác nhận có thể bắt đầu triển khai theo plan ngay sau khi plan được chốt; từng bước vẫn tuân theo dependency và provider/cost/data gates đã nêu."
+      ],
+      "taskAcceptancePolicy": "AC cấp yêu cầu được nghiệm thu tổng hợp sau các task đóng góp. Mỗi task nghiệm thu đúng phạm vi inScope và test/doneWhen riêng; không coi bootstrap phải hoàn tất mọi màn hình, và không đánh toàn REQ DONE chỉ vì một task thành phần xong.",
+      "idNamespaceNote": "Mã TASK/REQ/BR/AC trong plan này là mã của plan gốc docs/plans/lumina-veyra-full-system-20261212.json; roadmap CapCut dùng bộ mã riêng trùng số (TASK-001.., REQ-001..), khi tham chiếu chéo phải ghi kèm tên plan (vd capcut-gd1:TASK-004)."
+    },
+    "requirements": [
+      {
+        "id": "REQ-026",
+        "title": "Chat AI lập kịch bản theo loại video và thời lượng, duyệt nhân vật/bối cảnh/hoạt động/ảnh tham chiếu/storyboard trước khi tạo",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-037"
+        ]
+      },
+      {
+        "id": "REQ-027",
+        "title": "AI tạo nhiều video/biến thể theo batch, giữ cấu hình project và tỉ lệ 9:16, 16:9, 1:1",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-038"
+        ]
+      },
+      {
+        "id": "REQ-028",
+        "title": "Project lưu kịch bản, nhân vật, bối cảnh, media AI, trạng thái từng job và bản dựng để tiếp tục sau này",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-039"
+        ]
+      },
+      {
+        "id": "REQ-029",
+        "title": "Tạo timeline OpenCut từ các clip được duyệt, tự nối/dựng nháp và xuất bản render bất biến",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-040"
+        ]
+      }
+    ],
+    "businessRules": [],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-036",
+        "requirements": [
+          "REQ-026",
+          "REQ-027",
+          "REQ-028"
+        ],
+        "criterion": "UI desktop tạo/mở và lưu project draft cục bộ; trong Chat AI người dùng chọn loại video (ví dụ kể chuyện hoặc review sản phẩm), thời lượng, nhập brief/chọn kịch bản, quản lý nhân vật-bối cảnh-hoạt động, tải ảnh tham chiếu và chọn storyboard/frame. Brief trên 1.000 ký tự được đính kèm dạng tệp. Tóm tắt được duyệt trước nút Bắt đầu tạo. Preview vẫn giữa workspace và timeline bên dưới; sau khi tạo, màn hình chỉnh sửa Media/preview/thuộc tính/timeline giữ nguyên bố cục. Khi chưa cấu hình provider, không gửi request và không hiện kết quả AI giả.",
+        "testIds": [
+          "TST-044"
+        ]
+      },
+      {
+        "id": "AC-037",
+        "requirements": [
+          "REQ-026"
+        ],
+        "criterion": "Với provider/model đã được duyệt và capability được xác minh, kịch bản tạo thành storyboard có thể sửa gồm nhân vật, bối cảnh, hoạt động và shot; người dùng duyệt storyboard trước khi tạo media.",
+        "testIds": [
+          "TST-045"
+        ]
+      },
+      {
+        "id": "AC-038",
+        "requirements": [
+          "REQ-027"
+        ],
+        "criterion": "Batch tạo trạng thái riêng cho từng cảnh/biến thể, thể hiện provider/model và thông tin chi phí đã xác minh; retry lỗi không tạo lại item đã hoàn tất hoặc lặp lần dispatch có kết quả chưa rõ.",
+        "testIds": [
+          "TST-046"
+        ]
+      },
+      {
+        "id": "AC-039",
+        "requirements": [
+          "REQ-028"
+        ],
+        "criterion": "Mở lại project khôi phục script, storyboard, reference/AI asset refs, batch item states, revisions và bản dựng; mất kết nối hoặc restart không biến job dở/unknown thành hoàn tất.",
+        "testIds": [
+          "TST-047"
+        ]
+      },
+      {
+        "id": "AC-040",
+        "requirements": [
+          "REQ-029"
+        ],
+        "criterion": "Các scene/clip được duyệt tạo timeline draft qua EditorAdapter đã kiểm chứng; project revision, thứ tự clip và asset refs giữ được khi save/reopen; export chỉ lấy revision đã lưu và không tự publish.",
+        "testIds": [
+          "TST-048"
+        ]
+      }
+    ],
+    "assumptions": [
+      "AI tạo video đã được yêu cầu; bước đầu chỉ triển khai UI project desktop. Provider generation và ASR vẫn chưa bật cho đến khi provider/chi phí/dữ liệu được xác nhận.",
+      "OpenCut classic là ứng viên tách editor do upstream dẫn chiếu; rewrite GPUI không thay stack React."
+    ],
+    "openQuestions": [
+      "Q-005: Chốt provider/model AI tạo ảnh/video/voice, credential flow, vùng xử lý dữ liệu, retention và điều kiện sử dụng đầu ra trước khi bật generation thật; EverAI voice ID `vi_female_thuytien_mn`, API contract/giá cần xác minh.",
+      "Q-006: Chốt ngân sách/giới hạn batch và xác nhận nội dung nào được gửi tới provider; voice-over chỉ gửi script sau consent dữ liệu và cost/credit.",
+      "Q-PATH-01: Xem plan Nền tảng desktop — filesToChange gốc dùng apps/desktop/ nhưng thư mục không còn; cần chốt ánh xạ sang src/, src-tauri/."
+    ],
+    "blockers": [
+      "GATE-AI-PROVIDER: không dispatch generation thật cho đến khi provider/model, credential, data transfer consent, chi phí/limit và retention/license được chốt.",
+      "GATE-EDITOR-AI-ASSEMBLY: không bật auto-assembly/export từ batch cho đến khi TASK-015 spike OpenCut đạt và EditorAdapter hỗ trợ import, serialize, save/reopen được kiểm chứng.",
+      "GATE-AI-MODULE-PATH: TASK-034/TASK-035 specify AICreationAdapter and per-item job behavior, but architecture has no concrete code module path; architect/coder must map these to the accepted crate layout before creating files.",
+      "GATE-EDITOR: chưa chạy OpenCut native spike trên hai OS; chặn kết luận tích hợp/export editor đã đạt.",
+      "PATH-DRIFT (ghi nhận khi chia plan): TASK-033: apps/desktop/src/App.tsx, apps/desktop/src/project.ts, apps/desktop/src/styles.css | TASK-036: apps/desktop/src/features/editor/EditorPage.tsx"
+    ],
+    "technicalSolution": "Trích từ technicalSolution của plan gốc docs/plans/lumina-veyra-full-system-20261212.json, chỉ phần liên quan AI Video (G7+G8+G9):\nĐọc thiết kế canonical ở system/architecture.md, system/data-and-contracts.md, system/integrations.md, system/video-pipeline.md và design/ux-ui.md.\nLuồng: React UI → Tauri typed IPC → Rust services → repositories/vault/connectors. SQLite local điều phối một writer và durable jobs. Không HTTP loopback mặc định hoặc SQL trực tiếp từ UI.\nOpenCut: spike source pin classic/rewrite, không ép GPUI vào React. Adapter bọc OpenCut document/version, asset resolver, commands và render plan; native export/codec/peak memory gate trước vendoring/integration release.\nTriển khai ngoài máy và external writes không được thực hiện bởi plan này. Các native/provider acceptance cần kịch bản và tài khoản test được phép; không tự gửi/đăng trong lúc chỉ làm tài liệu.\nAI Video: project lưu script/settings/reference và có UI chat panel phải; UI-only slice không dispatch. Sau khi người dùng chọn provider, plan storyboard thành revision cần approval; generation từng scene/variant có status riêng, billable confirmation và unknown reconciliation; asset xác minh xong mới vào project. Auto-assembly chỉ qua OpenCut EditorAdapter sau native spike, tách khỏi provider và publisher. TikTok 9:16 là preset/metadata; upload connector là gate riêng.\n\nPhụ thuộc chéo plan con (từ dependencies gốc):\n- TASK-001 (Nền tảng desktop (G0+G1)) cần cho: TASK-033\n- TASK-003 (Nền tảng desktop (G0+G1)) cần cho: TASK-034, TASK-035\n- TASK-004 (Nền tảng desktop (G0+G1)) cần cho: TASK-035\n- TASK-015 (Nền tảng desktop (G0+G1)) cần cho: TASK-036\n- TASK-017 (Media và editor (G3)) cần cho: TASK-036\n- TASK-029 (Hardening và phát hành (G6)) cần cho: TASK-034, TASK-035",
+    "tasks": [
+      {
+        "id": "TASK-033",
+        "title": "Chat AI Video theo project, lưu cấu hình và giữ nguyên workspace editor",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Người dùng xác nhận UI desktop chạy được trước khi chọn provider AI.",
+        "requirements": [
+          "REQ-026",
+          "REQ-027",
+          "REQ-028"
+        ],
+        "acceptanceCriteria": [
+          "AC-036"
+        ],
+        "inScope": "Tạo/mở project; Chat AI phải thu brief, loại video/thời lượng, cho chọn/sửa kịch bản, nhân vật/bối cảnh/hoạt động, upload reference và chọn frame/storyboard; brief >1.000 ký tự đính kèm file; xem summary trước start. Giữ preview giữa, timeline dưới và editor Media/preview/thuộc tính/timeline nguyên trạng.",
+        "outOfScope": "Không tạo phản hồi AI/storyboard/video giả; không gọi provider khi chưa cấu hình/được phép; không đổi màn hình editor chính; không coi sample MP3 là voice-over từ API; không tích hợp đăng/publish.",
+        "dependencies": [
+          "TASK-001"
+        ],
+        "approach": "Hoàn thiện shell React/Tauri theo DESIGN.md và docs/design/ux-ui.md; lưu lựa chọn trong project draft, tóm tắt dữ liệu người dùng trước hành động; brief dài qua attachment; disabled/unconfigured state giải thích rõ; giữ sample audio tách khỏi generated assets.",
+        "test": "Tạo project với loại video kể chuyện/review, thời lượng, brief ngắn và >1.000 ký tự; xác nhận attachment, chọn kịch bản/nhân vật/bối cảnh/hoạt động, ảnh và frame; xác nhận preview/timeline/editor layout giữ nguyên; reload project; provider chưa cấu hình không phát sinh response giả; phân biệt nghe sample với output API.",
+        "testIds": [
+          "TST-044"
+        ],
+        "doneWhen": "AC-036 đạt trong runtime UI; build/typecheck thành công; lưu evidence screenshot ở storage task folder; không hiển thị dữ liệu AI giả.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/App.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Project list, form tạo project, workspace, chat provider-unconfigured state.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src/project.ts",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Local project model và persistence API cho script, ratio, batch/reference image.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src/styles.css",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Layout desktop, responsive và token theo DESIGN.md.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          }
+        ],
+        "designReferences": [
+          "DESIGN.md",
+          "docs/design/ux-ui.md#4-ai-video-workspace-project-với-chat-ai-bên-phải",
+          "system/video-pipeline.md#9-tạo-video-từ-kịch-bản-bằng-ai"
+        ],
+        "milestone": "G7",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Existing UI implements brief/attachment/script/reference/storyboard/summary with disabled generation; npm run build passes. AC-036 runtime UI check and screenshot evidence not captured (no browser/native run)."
+        ]
+      },
+      {
+        "id": "TASK-034",
+        "title": "AI script planning thành storyboard có thể duyệt",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Cần để chuyển yêu cầu kịch bản thành nhân vật/cảnh/hoạt động có thể chỉnh trước khi tạo media.",
+        "requirements": [
+          "REQ-026"
+        ],
+        "acceptanceCriteria": [
+          "AC-037"
+        ],
+        "inScope": "Sau khi provider/model và data consent được chốt, nhận script + loại/thời lượng; trả structured storyboard có nhân vật/bối cảnh/hoạt động/shot; validate schema/revision, cho sửa/duyệt và chặn media dispatch trước approval. FilesToChange cố ý rỗng đến khi đóng GATE-AI-MODULE-PATH; không tự tạo đường dẫn mới.",
+        "outOfScope": "Không chọn provider/model thay người dùng, không dispatch media generation, không lưu secret ở frontend/DB nội dung.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-029",
+          "TASK-033"
+        ],
+        "approach": "Sau khi provider được chọn, implement service/adapter theo capability; validate structured response, persist project revision và không thay nội dung gốc nếu không được duyệt.",
+        "test": "Fixture storyboard hợp lệ/thiếu field/Unicode; script edit conflicts; provider chưa có capability; đảm bảo không dispatch media trước approval.",
+        "testIds": [
+          "TST-045"
+        ],
+        "doneWhen": "Provider/model, data transfer consent và contract đã chốt; AC-037 có integration evidence; lỗi/response không hợp lệ được xử lý an toàn.",
+        "filesToChange": [],
+        "designReferences": [
+          "system/video-pipeline.md#9-tạo-video-từ-kịch-bản-bằng-ai",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md#4-ai-video-workspace-project-với-chat-ai-bên-phải"
+        ],
+        "milestone": "G8",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      },
+      {
+        "id": "TASK-035",
+        "title": "AI batch generation theo item và trạng thái phục hồi",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Batch generation là yêu cầu cốt lõi; provider, giá và điều kiện xử lý dữ liệu chưa được chọn.",
+        "requirements": [
+          "REQ-027",
+          "REQ-028"
+        ],
+        "acceptanceCriteria": [
+          "AC-038",
+          "AC-039"
+        ],
+        "inScope": "Sau generation provider/cost/data gate, tạo job riêng theo scene/variant với project revision + idempotency key; persist provider/model/status/error/cost details, validate/download result thành local asset, retry từng item và reconcile unknown trước redispatch. FilesToChange cố ý rỗng đến khi đóng GATE-AI-MODULE-PATH; không tự tạo đường dẫn mới.",
+        "outOfScope": "Không giả lập kết quả hoặc giá; không blind-retry item có trạng thái remote unknown; không tự đăng/publish.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-004",
+          "TASK-029",
+          "TASK-034"
+        ],
+        "approach": "Chọn provider sau consent; snapshot project revision, idempotency key và billable item trước dispatch; tải/verify asset rồi gắn vào project; giữ item status bền vững.",
+        "test": "Batch nhiều item với success/failure/timeout/unknown/cancel, disk/import error, retry item lỗi và xác nhận item hoàn tất không dispatch lần nữa.",
+        "testIds": [
+          "TST-046",
+          "TST-047"
+        ],
+        "doneWhen": "Provider/model, chi phí/budget, retention và data consent chốt; AC-038/039 đạt bằng provider test account hoặc contract fixture được phân loại rõ; local persistence phục hồi trạng thái đúng.",
+        "filesToChange": [],
+        "designReferences": [
+          "system/video-pipeline.md#9-tạo-video-từ-kịch-bản-bằng-ai"
+        ],
+        "milestone": "G8",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      },
+      {
+        "id": "TASK-036",
+        "title": "Nối các clip được duyệt vào OpenCut timeline draft",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Tạo bản dựng tự động cần EditorAdapter tương thích và generation asset thật.",
+        "requirements": [
+          "REQ-029"
+        ],
+        "acceptanceCriteria": [
+          "AC-040"
+        ],
+        "inScope": "Sau OpenCut adapter native gate và clip approval, ánh xạ scene order + asset refs sang draft timeline; preserve gaps lỗi/chưa xong, save/reopen project revision, preview và export revision-bound; không publish tự động.",
+        "outOfScope": "Không dựa vào OpenCut rewrite Editor API/headless chưa phát hành; không âm thầm bỏ cảnh lỗi; không auto-publish lên TikTok.",
+        "dependencies": [
+          "TASK-015",
+          "TASK-017",
+          "TASK-035"
+        ],
+        "approach": "Chờ native spike; bổ sung command adapter/import mapping theo versioned document; validate capability, preserve scene gaps and asset refs; enable only when save/reopen/export spike passes.",
+        "test": "Project fixture nhiều scene, item thiếu/lỗi, order change, save/reopen, unsupported adapter capability; xác nhận export revision-bound và không trigger publisher.",
+        "testIds": [
+          "TST-048"
+        ],
+        "doneWhen": "OpenCut adapter/native spike đạt; AC-040 evidence trên Windows/macOS; timeline draft có thể lưu/mở lại; export output kiểm chứng trước ready.",
+        "filesToChange": [
+          {
+            "path": "packages/editor-adapter/src/index.ts",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Add approved-scene insertion, asset mapping and versioned serialization to EditorAdapter.",
+            "verification": "File absent; packages/editor-adapter is named in system/architecture.md §5; adapter contract is specified in system/video-pipeline.md §3."
+          },
+          {
+            "path": "apps/desktop/src/features/editor/EditorPage.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Open and edit the generated draft in the established editor workspace.",
+            "verification": "File absent; features/editor is in system/architecture.md §5 and UI layout is specified in docs/design/ux-ui.md."
+          }
+        ],
+        "designReferences": [
+          "system/video-pipeline.md#1-source-và-chiến-lược-tích-hợp",
+          "system/video-pipeline.md#3-editoradapter-contract-đề-xuất",
+          "system/video-pipeline.md#9-tạo-video-từ-kịch-bản-bằng-ai"
+        ],
+        "milestone": "G9",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      }
+    ],
+    "executionOrder": [
+      "TASK-033",
+      "TASK-034",
+      "TASK-035",
+      "TASK-036"
+    ],
+    "milestones": [
+      {
+        "id": "G7",
+        "title": "AI Video desktop UI đầu tiên",
+        "tasks": [
+          "TASK-033"
+        ],
+        "exitCriteria": "Tạo/mở project và lưu script/settings/reference cục bộ; chat/generation nói rõ provider chưa cấu hình và không giả kết quả.",
+        "size": "M"
+      },
+      {
+        "id": "G8",
+        "title": "AI script planning và batch generation",
+        "tasks": [
+          "TASK-034",
+          "TASK-035"
+        ],
+        "exitCriteria": "Provider, credential, data consent và budget được chốt; storyboard cần approval; batch item có status/recovery/asset validation.",
+        "size": "XL, phụ thuộc provider"
+      },
+      {
+        "id": "G9",
+        "title": "OpenCut AI auto-assembly",
+        "tasks": [
+          "TASK-036"
+        ],
+        "exitCriteria": "OpenCut adapter native spike đạt; clip đã duyệt tạo timeline draft có thể save/reopen/export trên OS hỗ trợ.",
+        "size": "L, phụ thuộc G0/G3"
+      }
+    ],
+    "codingGroups": [
+      {
+        "id": "CG-09",
+        "title": "Chat AI Video project UI",
+        "tasks": [
+          "TASK-033"
+        ],
+        "dependsOnGroups": [
+          "CG-01"
+        ],
+        "note": null
+      },
+      {
+        "id": "CG-10",
+        "title": "AI planning, batch, voice-over và OpenCut assembly",
+        "tasks": [
+          "TASK-034",
+          "TASK-035",
+          "TASK-036"
+        ],
+        "dependsOnGroups": [
+          "CG-02",
+          "CG-03",
+          "CG-06",
+          "CG-08",
+          "CG-09"
+        ],
+        "note": "Nhóm gốc gồm TASK-034, TASK-035, TASK-036, TASK-037; task còn lại thuộc plan con khác."
+      }
+    ],
+    "traceability": [
+      {
+        "requirement": "REQ-026",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-037"
+        ],
+        "tasks": [
+          "TASK-033",
+          "TASK-034"
+        ],
+        "tests": [
+          "TST-044",
+          "TST-045"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-027",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-038"
+        ],
+        "tasks": [
+          "TASK-033",
+          "TASK-035"
+        ],
+        "tests": [
+          "TST-044",
+          "TST-046"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-028",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-039"
+        ],
+        "tasks": [
+          "TASK-033",
+          "TASK-035"
+        ],
+        "tests": [
+          "TST-044",
+          "TST-047"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-029",
+        "acceptanceCriteria": [
+          "AC-040"
+        ],
+        "tasks": [
+          "TASK-036"
+        ],
+        "tests": [
+          "TST-048"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      }
+    ],
+    "remainingRisks": [
+      "R-011 Chưa chọn AI provider/model nên capability lập storyboard, reference consistency, status/cancel, chi phí, retention và quyền sử dụng output chưa xác định; generation tiếp tục BLOCKED.",
+      "R-012 Tauri UI prototype dùng local project storage ở frontend; cần chuyển source of truth sang Rust/SQLite + managed asset service trước khi coi là production.",
+      "R-013 OpenCut rewrite chưa công bố API/headless; batch auto-assembly/export còn phụ thuộc native spike/classic adapter.",
+      "Vòng phụ thuộc cấp plan: TASK-034/035 cần TASK-029 (plan Hardening) trong khi TASK-032 (plan Hardening) cần mọi task AI Video; xử lý bằng thứ tự cấp task trong roadmap, không phải chờ cả plan."
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+export const commands = [
+  ['/read', 'Đọc tin gần đây trên máy'],
+  ['/profile', 'Xem hồ sơ liên hệ'],
+  ['/group', 'Xem thông tin nhóm'],
+  ['/message', 'Nhắn tin · chọn nền tảng và người nhận'],
+  ['/write', 'Soạn văn bản hoặc tin trả lời'],
+  ['/summary', 'Tóm tắt nội dung'],
+] as const;
+
+export function parseCommand(input: string) {
+  const match = /^\/(\w+)\b\s*/.exec(input.trimStart());
+  const raw = match?.[1]?.toLowerCase();
+  const name = raw === 'writing' || raw === 'wrating' || raw === 'reating' ? 'write' : raw === 'reading' ? 'read' : raw;
+  const task = match ? input.trimStart().slice(match[0].length).trim() : input.trim();
+  const local = name === 'read' || name === 'profile' || name === 'group';
+  const instruction = name === 'write' || name === 'message' ? 'Soạn đúng một bản nháp theo yêu cầu. Chỉ trả về nội dung để gửi, không tiêu đề, lời dẫn, Markdown hay phương án khác. Không gửi đi. Không bịa thông tin.'
+    : name === 'summary' ? 'Tóm tắt nội dung thành các ý chính. Chỉ dùng thông tin được cung cấp.' : '';
+  return { name, task, local, instruction };
+}
+
+export const foldName = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
+
+// Only a standalone @ starts a lookup. An @ inside an email belongs to the query.
+export function parseMention(prefix: string) {
+  const match = /(?:^|\s)@((?:(?:email|mail|message|messenger|zalo|linkedin)\s+@)?(?:(?!\s@)[^\n])*)$/i.exec(prefix);
+  if (!match) return;
+  const raw = match[1]!;
+  const tag = /^(email|mail|message|messenger|zalo|linkedin)(?:\s+|$)/i.exec(raw);
+  const name = tag?.[1]?.toLowerCase();
+  const channel = name === 'email' || name === 'mail' ? 'mail' : name === 'zalo' || name === 'linkedin' ? name : name ? 'messenger' : undefined;
+  return { start: prefix.length - raw.length - 1, channel, query: foldName(raw.slice(tag?.[0].length ?? 0).replace(/^@/, '').trim()) };
+}
+
+export function matchesWords(words:string,text:string,search=false) {
+  const normalize=(s:string)=>foldName(s).replace(/[^a-z0-9]+/g,' ').trim();
+  const q=normalize(text);
+  return !!q && words.split(/[,;\n]/).some(w=>{
+    const word=normalize(w);
+    return word && (search ? word.includes(q) : (' '+q+' ').includes(' '+word+' '));
+  });
+}
+

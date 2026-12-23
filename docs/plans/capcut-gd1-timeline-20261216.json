@@ -1,0 +1,507 @@
+{
+  "title": "CapCut GĐ1: Timeline tương tác, Tách/Xóa/Undo và preview theo playhead",
+  "description": "Plan con GĐ1 Timeline của roadmap CapCut editor: Timeline dùng được: chọn, kéo-thả, kéo mép cắt, thu phóng, playhead kéo được, Tách/Xóa/Undo/Redo + phím tắt, preview phát đúng theo composition. Phụ thuộc: GĐ0 Nền tảng.",
+  "tags": [
+    "editor",
+    "timeline",
+    "react",
+    "undo-redo",
+    "capcut-editor"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "Timeline dùng được: chọn, kéo-thả, kéo mép cắt, thu phóng, playhead kéo được, Tách/Xóa/Undo/Redo + phím tắt, preview phát đúng theo composition.",
+      "inScope": "Task TASK-004, TASK-005, TASK-006 của roadmap docs/plans/capcut-editor-features-20261216.json; REQ REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-017.",
+      "outOfScope": "Thuộc tính (GĐ2), text/phụ đề/âm thanh/hiệu ứng (GĐ3-5), xuất (GĐ6). Ngoài phạm vi chung: Không đổi layout workspace (DESIGN.md yêu cầu giữ Media, preview giữa, Thuộc tính, timeline dưới); không thêm nhiều track video chồng (PiP), keyframe, chroma key, AI auto-caption, text-to-speech, template, chuyển sang SQLite, tích hợp OpenCut, cài/bundle ffmpeg, thêm dependency npm/cargo; không sửa luồng tạo video AI/Chat AI.",
+      "currentState": "Đã đọc: src/App.tsx (509 dòng; TimelinePlaceholder, EditorPreview, EditorPropertiesPanel, EditorMediaPanel, SceneItem; nút Undo/Redo/Tách/Thu phóng và công cụ Văn bản/Âm thanh/Phụ đề đang disabled; preview phát nối tiếp scenes có video), src/project.ts (VideoProject, SceneClip{id,title,durationSeconds,description,video?:Blob}, IndexedDB DB_VERSION=1), src/features/media/ExportDialog.tsx (gửi base64 từng clip, poll tiến độ), src-tauri/src/video_export.rs (find_ffmpeg, run_ffmpeg timeout 300s/bước, normalize về 720p/30fps/H.264+AAC, concat demuxer, giới hạn 40 clip/80MB/500MB, size_for 9:16=720x1280), src-tauri/src/lib.rs (đăng ký 4 lệnh video_export), src/components/Icon.tsx (có undo/redo/scissors/zoom/volume/mute...), packages/editor-adapter/src/captions.ts (parseSrt/serializeSrt/parseTimestamp, thời gian ms) và overlays.ts (validateAudio 0..400%, fontStack hỗ trợ tiếng Việt), tests/editor/captions.test.ts (node --test chạy .ts trực tiếp; Node v26.15.0 trên máy). Không có ARCHITECTURE.md gốc; DESIGN.md + docs/design/ux-ui.md yêu cầu giữ nguyên layout editor. Repo không phải git nên không kiểm được thay đổi dở dang bằng git status. scripts/ci.sh tham chiếu apps/desktop (đường dẫn cũ, không còn tồn tại).",
+      "phase": "GĐ1 Timeline",
+      "roadmap": "docs/plans/capcut-editor-features-20261216.json",
+      "dependsOnPlans": [
+        {
+          "plan": "GĐ0 Nền tảng",
+          "path": "docs/plans/capcut-gd0-nen-tang-20261216.json",
+          "requiredTasks": [
+            "TASK-001",
+            "TASK-002",
+            "TASK-003"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "GĐ2 Thuộc tính"
+      ],
+      "externalTaskDependencies": [
+        "TASK-003"
+      ],
+      "filesToChange": [
+        "src/components/Icon.tsx",
+        "src/features/editor/EditorWorkspace.tsx",
+        "src/features/editor/Preview.tsx",
+        "src/features/editor/Timeline.tsx",
+        "src/features/editor/useEditorShortcuts.ts",
+        "src/styles.css"
+      ]
+    },
+    "requirements": [
+      {
+        "id": "REQ-001",
+        "description": "Chọn một item trên timeline (click); item được chọn hiển thị nổi bật và là đối tượng của panel Thuộc tính, Tách, Xóa.",
+        "source": "Yêu cầu người dùng mục 1 (Timeline cơ bản)"
+      },
+      {
+        "id": "REQ-002",
+        "description": "Kéo-thả item để đổi thứ tự (track Video) hoặc đổi vị trí thời gian (track Văn bản, Âm thanh, Phụ đề, Sticker).",
+        "source": "Yêu cầu người dùng mục 1"
+      },
+      {
+        "id": "REQ-003",
+        "description": "Tách item đang chọn tại vị trí playhead thành hai item liền nhau.",
+        "source": "Yêu cầu người dùng mục 1; nút Tách đang disabled ở src/App.tsx"
+      },
+      {
+        "id": "REQ-004",
+        "description": "Xóa item đang chọn khỏi timeline.",
+        "source": "Yêu cầu người dùng mục 1"
+      },
+      {
+        "id": "REQ-005",
+        "description": "Kéo mép trái/phải của item để cắt đầu/cuối (trim).",
+        "source": "Yêu cầu người dùng mục 1"
+      },
+      {
+        "id": "REQ-006",
+        "description": "Thu phóng timeline (thay đổi số pixel trên giây), thước thời gian cập nhật theo mức zoom.",
+        "source": "Yêu cầu người dùng mục 1; nút Thu phóng đang disabled"
+      },
+      {
+        "id": "REQ-007",
+        "description": "Playhead hiển thị trên timeline, kéo được hoặc click thước để tua; preview hiển thị đúng khung hình tại playhead.",
+        "source": "Yêu cầu người dùng mục 1"
+      },
+      {
+        "id": "REQ-008",
+        "description": "Undo/Redo mọi thao tác chỉnh timeline qua nút và phím tắt.",
+        "source": "Yêu cầu người dùng mục 1; nút Undo/Redo đang disabled"
+      },
+      {
+        "id": "REQ-017",
+        "description": "Panel Thuộc tính chỉnh tốc độ phát của clip video.",
+        "source": "Yêu cầu người dùng mục 4"
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-001",
+        "description": "Track Video là track nối tiếp (magnetic): các clip xếp liền nhau không khoảng trống; kéo-thả trên track này chỉ đổi thứ tự. Các track khác đặt tự do theo thời gian.",
+        "source": "Giả định theo hành vi mặc định của CapCut (main track); xem openQuestions"
+      },
+      {
+        "id": "BR-003",
+        "description": "Trim/Cắt không vượt độ dài nguồn (0 ≤ inMs < outMs ≤ sourceDurationMs); item tối thiểu 100 ms.",
+        "source": "Giả định kỹ thuật, có thể chỉnh"
+      },
+      {
+        "id": "BR-004",
+        "description": "Tách chỉ thực hiện khi playhead nằm trong item được chọn và cách mỗi mép ≥ 100 ms; hai phần giữ nguyên thuộc tính, chuyển cảnh vào giữ ở phần đầu.",
+        "source": "Giả định kỹ thuật"
+      },
+      {
+        "id": "BR-005",
+        "description": "Lịch sử undo/redo chỉ trong phiên mở project, tối đa 100 bước; một lần kéo (pointerdown→pointerup) hoặc một lần chỉnh trường số = một bước; thao tác mới xóa nhánh redo.",
+        "source": "Giả định kỹ thuật"
+      },
+      {
+        "id": "BR-006",
+        "description": "Phím tắt: Cmd/Ctrl+Z undo; Cmd/Ctrl+Shift+Z và Ctrl+Y redo; Cmd/Ctrl+B tách; Delete/Backspace xóa; Space phát/dừng. Không kích hoạt khi focus ở input/textarea/select/contenteditable hoặc khi có dialog mở.",
+        "source": "Giả định theo quy ước CapCut/desktop"
+      },
+      {
+        "id": "BR-011",
+        "description": "Preview và xuất dùng chung một hàm tính thời gian (vị trí item, trim, tốc độ, chuyển cảnh) trong composition.ts; Rust là nguồn quyết định cuối về render.",
+        "source": "Yêu cầu người dùng mục 6 (xuất phải khớp)"
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-001",
+        "requirements": [
+          "REQ-001"
+        ],
+        "description": "Click một item → item có viền chọn, panel Thuộc tính hiện giá trị của item đó; click vùng trống → bỏ chọn, panel về trạng thái hướng dẫn.",
+        "source": "REQ-001"
+      },
+      {
+        "id": "AC-002",
+        "requirements": [
+          "REQ-002"
+        ],
+        "description": "Kéo clip 3 lên trước clip 1 trên track Video → thứ tự mới, không khoảng trống (BR-001); kéo text item sang 5 s → startMs = 5000 (snap 100 ms), không đổi thời lượng; preview và lưu phản ánh thay đổi.",
+        "source": "REQ-002, BR-001"
+      },
+      {
+        "id": "AC-003",
+        "requirements": [
+          "REQ-003"
+        ],
+        "description": "Chọn clip 0–8 s, playhead 3 s, bấm Tách hoặc Cmd/Ctrl+B → hai clip 0–3 s và 3–8 s với inMs/outMs nguồn liên tục; playhead ngoài item hoặc cách mép < 100 ms → nút Tách disabled.",
+        "source": "REQ-003, BR-004"
+      },
+      {
+        "id": "AC-004",
+        "requirements": [
+          "REQ-004"
+        ],
+        "description": "Chọn item, bấm Xóa hoặc Delete → item biến khỏi timeline, track Video tự dồn; scene/tệp gốc vẫn còn trong panel Media.",
+        "source": "REQ-004, BR-002"
+      },
+      {
+        "id": "AC-005",
+        "requirements": [
+          "REQ-005"
+        ],
+        "description": "Kéo mép trái clip vào 1 s → inMs tăng 1000 (đã nhân tốc độ), thời lượng giảm 1 s; không kéo được vượt 0/độ dài nguồn hoặc dưới 100 ms.",
+        "source": "REQ-005, BR-003"
+      },
+      {
+        "id": "AC-006",
+        "requirements": [
+          "REQ-006"
+        ],
+        "description": "Thu phóng (menu nút Thu phóng và Cmd/Ctrl + lăn chuột trên timeline) thay đổi px/giây trong khoảng 10–400; thước hiển thị nhãn thời gian hợp mức zoom; timeline cuộn ngang khi dài hơn khung.",
+        "source": "REQ-006"
+      },
+      {
+        "id": "AC-007",
+        "requirements": [
+          "REQ-007"
+        ],
+        "description": "Kéo playhead hoặc click thước → thời gian hiển thị và khung hình preview đổi đúng tại vị trí đó (sai số ≤ 1 khung ~ 33 ms); khi phát, playhead chạy theo.",
+        "source": "REQ-007"
+      },
+      {
+        "id": "AC-008",
+        "requirements": [
+          "REQ-008"
+        ],
+        "description": "Sau chuỗi thao tác (di chuyển, tách, xóa, trim, chỉnh thuộc tính), Undo khôi phục từng bước đúng trạng thái trước, Redo làm lại; phím tắt hoạt động trừ khi focus trong ô nhập (BR-006); nút disabled khi hết lịch sử.",
+        "source": "REQ-008, BR-005, BR-006"
+      },
+      {
+        "id": "AC-017",
+        "requirements": [
+          "REQ-017"
+        ],
+        "description": "Đặt tốc độ 2× cho clip 8 s → thời lượng trên timeline thành 4 s, preview phát nhanh gấp đôi, file xuất có đoạn 4 s với tiếng đã đổi tempo.",
+        "source": "REQ-017"
+      }
+    ],
+    "assumptions": [
+      "Track Video là track nối tiếp duy nhất (BR-001); không có track video chồng/PiP. 'Vị trí/kích thước' của clip là đặt khung clip trên canvas nền đen.",
+      "Lịch sử undo không lưu xuống đĩa; timeline lưu IndexedDB sau mỗi thao tác hoàn tất (debounce ~400 ms) qua updateProject hiện có; không cần tăng DB_VERSION vì trường mới là tùy chọn trong cùng object store."
+    ],
+    "openQuestions": [
+      "Track Video có cần đặt tự do (cho phép khoảng trống đen) thay vì nối tiếp không? Plan đang theo nối tiếp (BR-001)."
+    ],
+    "blockers": [
+      "Chỉ bắt đầu khi các plan phụ thuộc đã DONE: docs/plans/capcut-gd0-nen-tang-20261216.json."
+    ],
+    "technicalSolution": "Dùng lại model/reducer/composition.ts của GĐ0 (xem plan GĐ0).\n\n3. UI (src/features/editor/, tách khỏi src/App.tsx, giữ class CSS/layout hiện có):\n- Timeline.tsx: toolbar (Chọn, Văn bản, Âm thanh, Phụ đề, Sticker + Undo/Redo/Tách/Xóa/Thu phóng chuyển từ timelineActions của App), thước theo zoom, playhead kéo được (pointer capture), item tuyệt đối theo px = ms*pxPerSec/1000, kéo thân item (move/reorder), kéo mép (trim), Cmd/Ctrl+wheel zoom, snap 100 ms, nút chuyển cảnh giữa hai clip video.\n- Preview.tsx: một thẻ <video> cho clip hiện tại (thêm thẻ thứ hai khi trong vùng chuyển cảnh), seek theo sourceTimeAt, playbackRate = speed, CSS transform/opacity/filter; overlay DOM cho text/phụ đề/sticker trong khoảng thời gian; <audio> cho mỗi AudioItem đồng bộ với đồng hồ playhead (requestAnimationFrame, resync khi lệch > 150 ms); volume/mute/fade tính mỗi frame.\n- useEditorShortcuts.ts: phím tắt BR-006 gắn ở document, bỏ qua khi focus ô nhập hoặc có [aria-modal=true].",
+    "tasks": [
+      {
+        "id": "TASK-004",
+        "title": "Timeline tương tác: chọn, kéo-thả, trim mép, zoom, playhead kéo được",
+        "status": "PARTIAL",
+        "priority": "P0",
+        "priorityReason": "Giai đoạn 1 - thao tác cốt lõi người dùng yêu cầu.",
+        "requirements": [
+          "REQ-001",
+          "REQ-002",
+          "REQ-005",
+          "REQ-006",
+          "REQ-007",
+          "BR-001",
+          "BR-003"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-002",
+          "AC-005",
+          "AC-006",
+          "AC-007"
+        ],
+        "inScope": "Render 5 track (thêm hàng Sticker) với item theo px/giây; chọn/bỏ chọn; kéo thân (reorder track Video, đổi startMs track khác); kéo mép trim; playhead + click thước; zoom 10–400 px/s qua nút menu và Cmd/Ctrl+wheel; cuộn ngang; CSS tương ứng.",
+        "outOfScope": "Tách/Xóa/Undo UI (TASK-005), tạo item text/audio/subtitle/sticker (TASK-008..012).",
+        "dependencies": [
+          "TASK-003"
+        ],
+        "approach": "1. Pointer events + setPointerCapture; beginGesture khi pointerdown, endGesture khi pointerup (một bước undo). 2. Track Video: tính chỉ số chèn theo tâm item khi kéo, hiển thị vạch chèn. 3. Mép trim là vùng 6 px hai đầu item. 4. Thước: chọn bước nhãn (0.5/1/2/5/10/30/60 s) theo zoom. 5. Playhead: state playheadMs trong EditorWorkspace, truyền xuống Preview. 6. Thêm style .timeline-* mới trong styles.css, giữ class cũ.",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/Timeline.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Tương tác chọn/kéo/trim/zoom/playhead.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/EditorWorkspace.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "State playheadMs, pxPerSec.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/styles.css",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Style item chọn, mép trim, playhead, vạch chèn, cuộn ngang, hàng Sticker.",
+            "verification": "Đã grep các class timeline-*/preview-* (dòng ~290-308, 420-421)."
+          }
+        ],
+        "test": "Thủ công trên app với project 3 clip: TST-001 click chọn/bỏ chọn; TST-002 kéo clip 3 lên đầu (thứ tự đổi, không khoảng trống); TST-005 kéo mép trái 1 s, thử vượt biên bị chặn; TST-006 zoom min/max, nhãn thước hợp lý, cuộn ngang; TST-007 kéo playhead/click thước, thời gian hiển thị đổi đúng. Typecheck/build pass.",
+        "doneWhen": "AC-001, 002, 005, 006, 007 đạt với ghi chú/ảnh chụp kiểm thủ công; build pass.",
+        "evidence": "Code xong: Timeline.tsx (chọn, kéo reorder video + vạch chèn, kéo move track khác, trim mép 6px snap 100ms kẹp biên, zoom 10-400 nút/slider/Ctrl+Cmd+wheel, thước theo zoom, cuộn ngang, playhead kéo + click thước, hàng Sticker), EditorWorkspace.tsx (playheadMs/pxPerSec), styles.css. typecheck/build/node test pass. CHƯA smoke thủ công trên app (TST-001/002/005/006/007)."
+      },
+      {
+        "id": "TASK-005",
+        "title": "Tách, Xóa, Undo/Redo trên toolbar và phím tắt",
+        "status": "PARTIAL",
+        "priority": "P0",
+        "priorityReason": "Giai đoạn 1 - các nút đang disabled trong UI.",
+        "requirements": [
+          "REQ-003",
+          "REQ-004",
+          "REQ-008",
+          "BR-004",
+          "BR-005",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-003",
+          "AC-004",
+          "AC-008"
+        ],
+        "inScope": "Bật nút Undo/Redo/Tách, thêm nút Xóa (icon thùng rác); trạng thái disabled theo canUndo/canRedo/canSplit/selection; hook phím tắt BR-006; Space phát/dừng.",
+        "outOfScope": "Lưu lịch sử xuống đĩa.",
+        "dependencies": [
+          "TASK-004"
+        ],
+        "approach": "1. useEditorShortcuts(dispatch, ctx) bắt keydown ở document, bỏ qua khi target là input/textarea/select/contenteditable hoặc có [aria-modal=true]; preventDefault cho tổ hợp đã xử lý. 2. Thêm icon 'trash' vào Icon.tsx. 3. Nút Tách disabled theo BR-004.",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/useEditorShortcuts.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Hook phím tắt.",
+            "verification": "Tạo mới."
+          },
+          {
+            "path": "src/features/editor/Timeline.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Bật nút, thêm nút Xóa.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/components/Icon.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Thêm path icon trash (và các icon dùng ở task sau: text, music, subtitle, sticker, transition).",
+            "verification": "Đã đọc danh sách icon hiện có."
+          }
+        ],
+        "test": "TST-003/004/008 thủ công: chọn clip, playhead 3 s, Cmd/Ctrl+B → 2 clip; Delete → xóa, scene vẫn trong Media; Cmd/Ctrl+Z ×n và Cmd/Ctrl+Shift+Z/Ctrl+Y khôi phục đúng; gõ chữ 'z'/Backspace trong ô Thuộc tính không kích hoạt phím tắt; nút disabled đúng lúc. Kết hợp test reducer ở TASK-002.",
+        "doneWhen": "AC-003, 004, 008 đạt có ghi chú kiểm thủ công; build pass.",
+        "evidence": "Code xong: nút Undo/Redo/Tách/Xóa (icon trash), canSplit theo BR-004, useEditorShortcuts.ts (BR-006, bỏ qua input/textarea/select/contenteditable và [aria-modal=true], Space bỏ qua khi focus button/link). node test pass (reducer GĐ0 + timeline-ui.test.ts). CHƯA smoke thủ công (TST-003/004/008)."
+      },
+      {
+        "id": "TASK-006",
+        "title": "Preview phát theo composition và đồng bộ với playhead",
+        "status": "PARTIAL",
+        "priority": "P0",
+        "priorityReason": "Người dùng cần thấy kết quả chỉnh sửa; là nền cho text/âm thanh/hiệu ứng.",
+        "requirements": [
+          "REQ-007",
+          "REQ-017",
+          "BR-011"
+        ],
+        "acceptanceCriteria": [
+          "AC-007",
+          "AC-017"
+        ],
+        "inScope": "Preview dùng layoutVideoTrack/itemsAt/sourceTimeAt: seek theo playhead, phát nối tiếp qua item (kể cả clip đã tách/trim), playbackRate = speed, đồng hồ requestAnimationFrame cập nhật playhead; nút phát/tắt tiếng/toàn màn hình giữ như cũ; cập nhật metadata duration thật (sourceDurationMs) khi video load.",
+        "outOfScope": "Overlay text/sticker (TASK-008/012), âm thanh nền (TASK-010), chuyển cảnh/bộ lọc (TASK-011).",
+        "dependencies": [
+          "TASK-004"
+        ],
+        "approach": "1. Mỗi scene một object URL (memo theo Blob, revoke khi unmount). 2. Khi phát: vòng rAF đọc video.currentTime → playheadMs; khi vượt outMs chuyển item kế, seek inMs. 3. Khi tạm dừng và playhead đổi → seek (sai số ≤ 1 khung). 4. Nếu duration thật khác sourceDurationMs → dispatch replace (không ghi history) kẹp outMs.",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/Preview.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Phát theo composition, seek, playbackRate.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/EditorWorkspace.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Chia sẻ playing/playheadMs giữa Preview và Timeline.",
+            "verification": "Tạo ở TASK-003."
+          }
+        ],
+        "test": "TST-007: kéo playhead tới 5,2 s → khung hình preview tương ứng (so với phát nguồn tại cùng thời điểm); TST-017a: clip 8 s speed 2 → phát 4 s và chuyển clip kế đúng lúc; phát qua điểm tách không giật lặp. Build pass.",
+        "doneWhen": "AC-007 đạt và phần preview của AC-017 đạt, có ghi chú kiểm thủ công.",
+        "evidence": "Code xong: Preview.tsx dùng layoutVideoTrack/itemsAt/sourceTimeAt, 1 thẻ video, seek theo playhead, playbackRate=speed, vòng rAF cập nhật playhead + chuyển clip kế, đồng hồ wall-clock khi hết video; probe duration thật -> reconcileSourceDuration (replace, không ghi history). CHƯA smoke thủ công (TST-007, TST-017a, qua điểm tách). Chưa hỗ trợ: chuyển cảnh/overlay/âm thanh (ngoài phạm vi)."
+      }
+    ],
+    "executionOrder": [
+      "TASK-004",
+      "TASK-005",
+      "TASK-006"
+    ],
+    "codingGroups": [
+      {
+        "name": "GĐ1 Timeline",
+        "taskIds": [
+          "TASK-004",
+          "TASK-005",
+          "TASK-006"
+        ],
+        "dependsOnGroups": [
+          "GĐ0 Nền tảng"
+        ]
+      }
+    ],
+    "traceability": [
+      {
+        "requirementId": "REQ-001",
+        "acceptanceCriteria": [
+          "AC-001"
+        ],
+        "tasks": [
+          "TASK-004"
+        ],
+        "test": "TST-001 thủ công: click chọn/bỏ chọn item, panel Thuộc tính đổi theo.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-002",
+        "acceptanceCriteria": [
+          "AC-002"
+        ],
+        "tasks": [
+          "TASK-004"
+        ],
+        "test": "TST-002 node (reducer moveVideo/moveItem) + thủ công kéo-thả trên app.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-003",
+        "acceptanceCriteria": [
+          "AC-003"
+        ],
+        "tasks": [
+          "TASK-005"
+        ],
+        "test": "TST-003 node (split, biên BR-004) + thủ công Cmd/Ctrl+B.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-004",
+        "acceptanceCriteria": [
+          "AC-004"
+        ],
+        "tasks": [
+          "TASK-005"
+        ],
+        "test": "TST-004 node (remove giữ scenes) + thủ công Delete.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-005",
+        "acceptanceCriteria": [
+          "AC-005"
+        ],
+        "tasks": [
+          "TASK-004"
+        ],
+        "test": "TST-005 node (trim biên, speed) + thủ công kéo mép.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-006",
+        "acceptanceCriteria": [
+          "AC-006"
+        ],
+        "tasks": [
+          "TASK-004"
+        ],
+        "test": "TST-006 thủ công: zoom 10–400 px/s, nhãn thước, cuộn ngang.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-007",
+        "acceptanceCriteria": [
+          "AC-007"
+        ],
+        "tasks": [
+          "TASK-004",
+          "TASK-006"
+        ],
+        "test": "TST-007 thủ công: kéo playhead/click thước, khung hình preview đúng (≤ 33 ms).",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-008",
+        "acceptanceCriteria": [
+          "AC-008"
+        ],
+        "tasks": [
+          "TASK-005"
+        ],
+        "test": "TST-008 node (history, gesture, cap 100) + thủ công phím tắt và chặn khi focus ô nhập.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-017",
+        "acceptanceCriteria": [
+          "AC-017"
+        ],
+        "tasks": [
+          "TASK-006"
+        ],
+        "test": "TST-017/017a thủ công tốc độ 2× + cargo test setpts/atempo + ffprobe thời lượng.",
+        "result": "Not Run"
+      }
+    ],
+    "remainingRisks": [
+      {
+        "description": "Preview đa track trong webview khó đồng bộ chính xác (seek trễ, nhiều thẻ media, chuyển cảnh chỉ mô phỏng), có thể lệch so với file xuất.",
+        "mitigation": "Dùng chung composition.ts cho thời gian (BR-011), resync khi lệch > 150 ms; ghi rõ preview chuyển cảnh là gần đúng; file xuất là chuẩn."
+      },
+      {
+        "description": "scripts/ci.sh tham chiếu apps/desktop (đường dẫn cũ), nên test mới không tự chạy trong CI script.",
+        "mitigation": "Chạy trực tiếp: npm run typecheck, npm run build, node --test tests/editor/*.test.ts, cargo test trong src-tauri. Sửa ci.sh ngoài phạm vi plan này."
+      },
+      {
+        "description": "Các giả định chưa chốt (track Video nối tiếp, 'Cắt' là trim, danh sách font/bộ lọc/chuyển cảnh/tốc độ, độ phân giải 720p) có thể khác mong muốn.",
+        "mitigation": "Đã ghi trong openQuestions; đều là lựa chọn đảo ngược được trong timelineModel/effects/size_for."
+      }
+    ],
+    "verification": {
+      "typecheck": "npm run typecheck pass",
+      "unitTests": "node --test tests/editor/ : 19 pass, 0 fail",
+      "build": "npm run build pass",
+      "manualSmoke": "Not Run",
+      "extraFiles": [
+        "src/features/editor/useEditorShortcuts.ts",
+        "tests/editor/timeline-ui.test.ts",
+        "src/features/editor/PropertiesPanel.tsx (hiển thị read-only mục đang chọn)",
+        "src/features/editor/timelineModel.ts (thêm reconcileSourceDuration)"
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-messenger-forget"
+description = "Enables the messenger_forget command without any pre-configured scope."
+commands.allow = ["messenger_forget"]
+
+[[permission]]
+identifier = "deny-messenger-forget"
+description = "Denies the messenger_forget command without any pre-configured scope."
+commands.deny = ["messenger_forget"]

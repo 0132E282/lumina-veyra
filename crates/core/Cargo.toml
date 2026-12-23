@@ -1,0 +1,27 @@
+[package]
+name = "lumina-veyra-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+
+[dependencies]
+lumina-veyra-store = { path = "../store" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[[test]]
+name = "scheduler_recovery"
+path = "../../tests/scheduler/recovery.rs"
+
+[[test]]
+name = "automation_workflow"
+path = "../../tests/automations/workflow.rs"
+
+[workspace]

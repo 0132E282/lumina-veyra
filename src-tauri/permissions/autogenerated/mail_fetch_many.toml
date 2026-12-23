@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mail-fetch-many"
+description = "Enables the mail_fetch_many command without any pre-configured scope."
+commands.allow = ["mail_fetch_many"]
+
+[[permission]]
+identifier = "deny-mail-fetch-many"
+description = "Denies the mail_fetch_many command without any pre-configured scope."
+commands.deny = ["mail_fetch_many"]

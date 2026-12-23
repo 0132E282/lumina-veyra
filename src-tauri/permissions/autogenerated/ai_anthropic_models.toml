@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-anthropic-models"
+description = "Enables the ai_anthropic_models command without any pre-configured scope."
+commands.allow = ["ai_anthropic_models"]
+
+[[permission]]
+identifier = "deny-ai-anthropic-models"
+description = "Denies the ai_anthropic_models command without any pre-configured scope."
+commands.deny = ["ai_anthropic_models"]

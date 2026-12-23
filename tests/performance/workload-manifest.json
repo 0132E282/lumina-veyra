@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "note": "Workload definitions from system/architecture.md and acceptance fixtures. Thresholds are PROPOSED, not agreed; corpus/hardware must be fixed before evaluation. All results Not Run.",
+  "workloads": [
+    {
+      "id": "inbox-list",
+      "dataset": "100000 synthetic messages, 2 accounts, duplicate timestamps, Vietnamese/English",
+      "measure": "p95 query+DTO, page 50, warm DB",
+      "proposedThreshold": "< 300 ms",
+      "result": "Not Run"
+    },
+    {
+      "id": "search",
+      "dataset": "100000 plain-text messages, Vietnamese/English with/without diacritics",
+      "measure": "p95 local search",
+      "proposedThreshold": "< 700 ms",
+      "result": "Not Run"
+    },
+    {
+      "id": "sync-page-commit",
+      "dataset": "synthetic pages with cursor",
+      "measure": "page+cursor transaction latency",
+      "proposedThreshold": "not set",
+      "result": "Not Run"
+    },
+    {
+      "id": "timeline-10min",
+      "dataset": "10 minute project, 1080p, VFR and 29.97 rational fps",
+      "measure": "peak renderer RAM, A/V drift, export time",
+      "proposedThreshold": "not set",
+      "result": "Not Run"
+    },
+    {
+      "id": "media-import-large",
+      "dataset": "large permitted media file",
+      "measure": "streamed copy peak RSS, throughput",
+      "proposedThreshold": "not set",
+      "result": "Not Run"
+    }
+  ]
+}

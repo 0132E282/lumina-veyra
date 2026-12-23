@@ -1,0 +1,569 @@
+{
+  "title": "Lumina Veyra: roadmap triển khai theo nhóm tính năng",
+  "description": "Roadmap tổng chia plan gốc lumina-veyra-full-system-20261212 (37 task, G0-G10) thành 8 plan con theo nhóm tính năng: thứ tự, phụ thuộc, khả năng song song và độ phủ yêu cầu. Chi tiết REQ/AC/task nằm trong từng plan con; plan gốc giữ nguyên.",
+  "tags": [
+    "roadmap",
+    "desktop",
+    "email",
+    "connectors",
+    "editor",
+    "publishing",
+    "ai-video",
+    "voiceover",
+    "release",
+    "lumina-veyra"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "Thống nhất giao tiếp cá nhân và quy trình media→edit→render→publish trên Windows/macOS, local-first.",
+      "inScope": "REQ-001..REQ-030; thiết kế tổng thể và triển khai theo gate. UI AI Video/chat và voice-over scaffold đang triển khai; generation thật, EverAI request và OpenCut auto-assembly còn chờ provider/data/cost/adapter gates. Chia 37 task gốc vào 8 plan con, giữ nguyên TASK-ID, status, nội dung nghiệp vụ.",
+      "outOfScope": "Không thêm task/yêu cầu mới, không đổi trạng thái task, không sửa plan gốc. Không thay thế roadmap CapCut (docs/plans/capcut-editor-features-20261216.json); chỉ tham chiếu chéo.",
+      "currentState": "Đã tách thành 8 plan con ngày 2026-12-16; trạng thái task giữ theo plan gốc (DONE: TASK-003, TASK-005; BLOCKED và IN_PROGRESS/TODO xem từng plan con).",
+      "sourcePlan": "docs/plans/lumina-veyra-full-system-20261212.json",
+      "sourcePlanNote": "Plan gốc không bị sửa và vẫn là nguồn chuẩn cho nội dung task; khi cập nhật status/evidence cần cập nhật đồng bộ plan con tương ứng (hoặc chốt plan con là nguồn chuẩn từ nay).",
+      "relatedRoadmaps": [
+        "docs/plans/capcut-editor-features-20261216.json"
+      ],
+      "idNamespaceNote": "Mã TASK/REQ/BR/AC trong plan này là mã của plan gốc docs/plans/lumina-veyra-full-system-20261212.json; roadmap CapCut dùng bộ mã riêng trùng số (TASK-001.., REQ-001..), khi tham chiếu chéo phải ghi kèm tên plan (vd capcut-gd1:TASK-004)."
+    },
+    "plans": [
+      {
+        "phase": "Nền tảng desktop (G0+G1)",
+        "title": "Lumina Veyra: Nền tảng desktop, IPC, SQLite, vault, connector harness và spike OpenCut",
+        "path": "docs/plans/lumina-nen-tang-desktop-20261216.json",
+        "tasks": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003",
+          "TASK-004",
+          "TASK-005",
+          "TASK-015"
+        ],
+        "milestones": [
+          "G0",
+          "G1"
+        ],
+        "dependsOn": [],
+        "requiredTasksFromOtherPlans": []
+      },
+      {
+        "phase": "Email và giao tiếp (G2)",
+        "title": "Lumina Veyra: Gmail, inbox hợp nhất, compose/outbox, Outlook, danh bạ/tìm kiếm và tray/notification",
+        "path": "docs/plans/lumina-email-giao-tiep-20261216.json",
+        "tasks": [
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011"
+        ],
+        "milestones": [
+          "G2"
+        ],
+        "dependsOn": [
+          "docs/plans/lumina-nen-tang-desktop-20261216.json"
+        ],
+        "requiredTasksFromOtherPlans": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003",
+          "TASK-004",
+          "TASK-005"
+        ]
+      },
+      {
+        "phase": "Chat cá nhân (G5)",
+        "title": "Lumina Veyra: Connector Messenger/Zalo/WhatsApp cá nhân và OpenClaw bridge có gate",
+        "path": "docs/plans/lumina-chat-ca-nhan-20261216.json",
+        "tasks": [
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-030"
+        ],
+        "milestones": [
+          "G5"
+        ],
+        "dependsOn": [
+          "docs/plans/lumina-nen-tang-desktop-20261216.json"
+        ],
+        "requiredTasksFromOtherPlans": [
+          "TASK-004",
+          "TASK-005"
+        ]
+      },
+      {
+        "phase": "Media và editor (G3)",
+        "title": "Lumina Veyra: Media library, adapter OpenCut, timeline, overlay/SRT và render worker",
+        "path": "docs/plans/lumina-media-editor-20261216.json",
+        "tasks": [
+          "TASK-016",
+          "TASK-017",
+          "TASK-018",
+          "TASK-019",
+          "TASK-020"
+        ],
+        "milestones": [
+          "G3"
+        ],
+        "dependsOn": [
+          "docs/plans/lumina-nen-tang-desktop-20261216.json"
+        ],
+        "requiredTasksFromOtherPlans": [
+          "TASK-002",
+          "TASK-003",
+          "TASK-015"
+        ]
+      },
+      {
+        "phase": "Đăng bài và lịch (G4)",
+        "title": "Lumina Veyra: Composer, scheduler/calendar, publisher YouTube/Facebook/Instagram/TikTok và automation",
+        "path": "docs/plans/lumina-dang-bai-lich-20261216.json",
+        "tasks": [
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-027"
+        ],
+        "milestones": [
+          "G4"
+        ],
+        "dependsOn": [
+          "docs/plans/lumina-nen-tang-desktop-20261216.json",
+          "docs/plans/lumina-media-editor-20261216.json"
+        ],
+        "requiredTasksFromOtherPlans": [
+          "TASK-003",
+          "TASK-004",
+          "TASK-005",
+          "TASK-016",
+          "TASK-020"
+        ]
+      },
+      {
+        "phase": "AI Video (G7+G8+G9)",
+        "title": "Lumina Veyra: Chat AI Video theo project, storyboard, batch generation và OpenCut auto-assembly",
+        "path": "docs/plans/lumina-ai-video-20261216.json",
+        "tasks": [
+          "TASK-033",
+          "TASK-034",
+          "TASK-035",
+          "TASK-036"
+        ],
+        "milestones": [
+          "G7",
+          "G8",
+          "G9"
+        ],
+        "dependsOn": [
+          "docs/plans/lumina-nen-tang-desktop-20261216.json",
+          "docs/plans/lumina-media-editor-20261216.json",
+          "docs/plans/lumina-hardening-phat-hanh-20261216.json"
+        ],
+        "requiredTasksFromOtherPlans": [
+          "TASK-001",
+          "TASK-003",
+          "TASK-004",
+          "TASK-015",
+          "TASK-017",
+          "TASK-029"
+        ]
+      },
+      {
+        "phase": "Voice-over EverAI (G10)",
+        "title": "Lumina Veyra: Voice-over EverAI từ kịch bản với provider gate và kiểm soát chi phí",
+        "path": "docs/plans/lumina-voiceover-everai-20261216.json",
+        "tasks": [
+          "TASK-037"
+        ],
+        "milestones": [
+          "G10"
+        ],
+        "dependsOn": [
+          "docs/plans/lumina-nen-tang-desktop-20261216.json",
+          "docs/plans/lumina-ai-video-20261216.json",
+          "docs/plans/lumina-hardening-phat-hanh-20261216.json"
+        ],
+        "requiredTasksFromOtherPlans": [
+          "TASK-003",
+          "TASK-029",
+          "TASK-033"
+        ]
+      },
+      {
+        "phase": "Hardening và phát hành (G6)",
+        "title": "Lumina Veyra: Backup/restore, hardening boundary, CI/packaging/updater và nghiệm thu native",
+        "path": "docs/plans/lumina-hardening-phat-hanh-20261216.json",
+        "tasks": [
+          "TASK-028",
+          "TASK-029",
+          "TASK-031",
+          "TASK-032"
+        ],
+        "milestones": [
+          "G6"
+        ],
+        "dependsOn": [
+          "docs/plans/lumina-nen-tang-desktop-20261216.json",
+          "docs/plans/lumina-email-giao-tiep-20261216.json",
+          "docs/plans/lumina-chat-ca-nhan-20261216.json",
+          "docs/plans/lumina-media-editor-20261216.json",
+          "docs/plans/lumina-dang-bai-lich-20261216.json",
+          "docs/plans/lumina-ai-video-20261216.json",
+          "docs/plans/lumina-voiceover-everai-20261216.json"
+        ],
+        "requiredTasksFromOtherPlans": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003",
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011",
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-015",
+          "TASK-016",
+          "TASK-017",
+          "TASK-018",
+          "TASK-019",
+          "TASK-020",
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-027",
+          "TASK-030",
+          "TASK-033",
+          "TASK-034",
+          "TASK-035",
+          "TASK-036",
+          "TASK-037"
+        ]
+      }
+    ],
+    "executionOrder": [
+      "docs/plans/lumina-nen-tang-desktop-20261216.json",
+      "docs/plans/lumina-email-giao-tiep-20261216.json",
+      "docs/plans/lumina-chat-ca-nhan-20261216.json",
+      "docs/plans/lumina-media-editor-20261216.json",
+      "docs/plans/lumina-dang-bai-lich-20261216.json",
+      "docs/plans/lumina-hardening-phat-hanh-20261216.json",
+      "docs/plans/lumina-ai-video-20261216.json",
+      "docs/plans/lumina-voiceover-everai-20261216.json"
+    ],
+    "executionPhases": [
+      {
+        "step": 1,
+        "plans": [
+          "docs/plans/lumina-nen-tang-desktop-20261216.json"
+        ],
+        "tasks": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003",
+          "TASK-004",
+          "TASK-005",
+          "TASK-015"
+        ],
+        "note": "Nền tảng. TASK-015 (spike OpenCut) BLOCKED theo GATE-EDITOR."
+      },
+      {
+        "step": 2,
+        "plans": [
+          "docs/plans/lumina-email-giao-tiep-20261216.json",
+          "docs/plans/lumina-chat-ca-nhan-20261216.json",
+          "docs/plans/lumina-media-editor-20261216.json",
+          "docs/plans/lumina-ai-video-20261216.json"
+        ],
+        "tasks": [
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011",
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-030",
+          "TASK-016",
+          "TASK-017",
+          "TASK-018",
+          "TASK-019",
+          "TASK-020",
+          "TASK-033"
+        ],
+        "note": "Song song sau plan 1. AI Video chỉ TASK-033 (phụ thuộc TASK-001). Chat cá nhân giữ BLOCKED theo GATE-PERSONAL/GATE-LICENSE."
+      },
+      {
+        "step": 3,
+        "plans": [
+          "docs/plans/lumina-dang-bai-lich-20261216.json"
+        ],
+        "tasks": [
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-027"
+        ],
+        "note": "Cần TASK-016, TASK-020 (Media và editor) và TASK-003/004/005."
+      },
+      {
+        "step": 4,
+        "plans": [
+          "docs/plans/lumina-hardening-phat-hanh-20261216.json"
+        ],
+        "tasks": [
+          "TASK-028",
+          "TASK-029",
+          "TASK-031"
+        ],
+        "note": "Hardening: TASK-029 cần TASK-007 (Email), TASK-017 (Editor), TASK-021 (Đăng bài); TASK-031 cần TASK-011, TASK-020."
+      },
+      {
+        "step": 5,
+        "plans": [
+          "docs/plans/lumina-ai-video-20261216.json",
+          "docs/plans/lumina-voiceover-everai-20261216.json"
+        ],
+        "tasks": [
+          "TASK-034",
+          "TASK-035",
+          "TASK-036",
+          "TASK-037"
+        ],
+        "note": "Sau TASK-029 và provider gates (GATE-AI-PROVIDER, GATE-EVERAI-TTS); TASK-036 cần thêm TASK-015, TASK-017."
+      },
+      {
+        "step": 6,
+        "plans": [
+          "docs/plans/lumina-hardening-phat-hanh-20261216.json"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "note": "Nghiệm thu native/hiệu năng/release gate tổng, sau khi mọi task khác có evidence."
+      }
+    ],
+    "parallelizable": "Sau plan Nền tảng desktop: Email và giao tiếp, Chat cá nhân, Media và editor, và TASK-033 của AI Video chạy song song. Đăng bài và lịch cần Media và editor. AI Video (TASK-034..036) và Voice-over EverAI song song với nhau sau TASK-029. TASK-032 luôn cuối.",
+    "crossPlanNotes": [
+      "Vòng phụ thuộc cấp plan: AI Video và Voice-over cần TASK-029 (Hardening), còn TASK-032 (Hardening) cần mọi task. Thứ tự tính theo cấp task (executionPhases), không chờ trọn plan Hardening.",
+      "Trùng phạm vi với roadmap CapCut ở TASK-016/018/019/020: xem meta.capcutOverlap trong docs/plans/lumina-media-editor-20261216.json; không nhân đôi task, cần user chốt Q-CAPCUT-01..03.",
+      "filesToChange gốc của nhiều task dùng apps/desktop/ nhưng thư mục không còn trong repo (source ở src/, src-tauri/ gốc); giữ nguyên đường dẫn gốc, ghi PATH-DRIFT trong blockers từng plan con, cần chốt Q-PATH-01.",
+      "TASK-032 tham chiếu mọi REQ/BR/AC nên requirementCoverage luôn có Hardening và phát hành (G6) như điểm nghiệm thu tổng hợp."
+    ],
+    "requirementCoverage": {
+      "REQ-001": [
+        "Nền tảng desktop (G0+G1)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-002": [
+        "Nền tảng desktop (G0+G1)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-003": [
+        "Email và giao tiếp (G2)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-004": [
+        "Email và giao tiếp (G2)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-005": [
+        "Email và giao tiếp (G2)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-006": [
+        "Chat cá nhân (G5)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-007": [
+        "Chat cá nhân (G5)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-008": [
+        "Chat cá nhân (G5)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-009": [
+        "Email và giao tiếp (G2)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-010": [
+        "Nền tảng desktop (G0+G1)",
+        "Email và giao tiếp (G2)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-011": [
+        "Nền tảng desktop (G0+G1)",
+        "Email và giao tiếp (G2)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-012": [
+        "Email và giao tiếp (G2)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-013": [
+        "Media và editor (G3)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-014": [
+        "Nền tảng desktop (G0+G1)",
+        "Media và editor (G3)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-015": [
+        "Nền tảng desktop (G0+G1)",
+        "Media và editor (G3)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-016": [
+        "Media và editor (G3)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-017": [
+        "Nền tảng desktop (G0+G1)",
+        "Media và editor (G3)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-018": [
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-019": [
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-020": [
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-021": [
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-022": [
+        "Nền tảng desktop (G0+G1)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-023": [
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-024": [
+        "Nền tảng desktop (G0+G1)",
+        "Email và giao tiếp (G2)",
+        "Media và editor (G3)",
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-025": [
+        "Chat cá nhân (G5)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-026": [
+        "AI Video (G7+G8+G9)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-027": [
+        "AI Video (G7+G8+G9)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-028": [
+        "AI Video (G7+G8+G9)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-029": [
+        "AI Video (G7+G8+G9)",
+        "Hardening và phát hành (G6)"
+      ],
+      "REQ-030": [
+        "Voice-over EverAI (G10)",
+        "Hardening và phát hành (G6)"
+      ],
+      "BR-001": [
+        "Email và giao tiếp (G2)",
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ],
+      "BR-002": [
+        "Nền tảng desktop (G0+G1)",
+        "Email và giao tiếp (G2)",
+        "Chat cá nhân (G5)",
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ],
+      "BR-003": [
+        "Email và giao tiếp (G2)",
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ],
+      "BR-004": [
+        "Nền tảng desktop (G0+G1)",
+        "Email và giao tiếp (G2)",
+        "Chat cá nhân (G5)",
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ],
+      "BR-005": [
+        "Nền tảng desktop (G0+G1)",
+        "Email và giao tiếp (G2)",
+        "Hardening và phát hành (G6)"
+      ],
+      "BR-006": [
+        "Nền tảng desktop (G0+G1)",
+        "Email và giao tiếp (G2)",
+        "Media và editor (G3)",
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ],
+      "BR-007": [
+        "Nền tảng desktop (G0+G1)",
+        "Email và giao tiếp (G2)",
+        "Chat cá nhân (G5)",
+        "Media và editor (G3)",
+        "Voice-over EverAI (G10)",
+        "Hardening và phát hành (G6)"
+      ],
+      "BR-008": [
+        "Hardening và phát hành (G6)"
+      ],
+      "BR-009": [
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ],
+      "BR-010": [
+        "Đăng bài và lịch (G4)",
+        "Hardening và phát hành (G6)"
+      ]
+    },
+    "openQuestions": [
+      "Q-001: Chốt đích đăng ưu tiên sau baseline; đề xuất YouTube rồi Facebook Page, Instagram có gate.",
+      "Q-002: Có cần chạy đúng giờ lúc máy tắt? Mặc định local + native provider schedule khi đủ điều kiện.",
+      "Q-003: Chốt corpus/cấu hình tối thiểu và quy mô media sau spike, chưa cam kết deadline.",
+      "Q-004: Có cần mã hóa toàn nội dung ở đĩa? Mặc định OS/đĩa + vault, chưa quảng cáo DB encrypted.",
+      "Q-005: Chốt provider/model AI tạo ảnh/video/voice, credential flow, vùng xử lý dữ liệu, retention và điều kiện sử dụng đầu ra trước khi bật generation thật; EverAI voice ID `vi_female_thuytien_mn`, API contract/giá cần xác minh.",
+      "Q-006: Chốt ngân sách/giới hạn batch và xác nhận nội dung nào được gửi tới provider; voice-over chỉ gửi script sau consent dữ liệu và cost/credit.",
+      "Q-CAPCUT-01: Roadmap CapCut (docs/plans/capcut-editor-features-20261216.json) loại trừ OpenCut và SQLite, còn TASK-017/018/020 yêu cầu EditorAdapter OpenCut + revision SQLite. CapCut là đường triển khai thay thế/tạm thời cho editor hay chỉ là prototype UI? Kết quả quyết định TASK-017/018 còn cần làm gì và REQ-014 có giữ OpenCut bắt buộc không.",
+      "Q-CAPCUT-02: render_plan của TASK-020 (crates/media/src/render_plan.rs) và CompositionSpec + filter_complex của capcut-gd6 có hợp nhất thành một không? Plan này không tự chọn.",
+      "Q-CAPCUT-03: CapCut chỉ có 1 track video nối tiếp (capcut BR-001) trong khi AC-015 yêu cầu project có 2 video track; cần chốt AC-015 hay mở rộng CapCut.",
+      "Q-PATH-01: Chốt layout source chuẩn (apps/desktop/ trong plan gốc so với src/, src-tauri/ hiện có) trước khi coder tạo file theo filesToChange gốc.",
+      "Q-SOT-01: Sau khi chia, plan gốc hay plan con là nguồn chuẩn cho cập nhật status/evidence?"
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-verify-direct"
+description = "Enables the zalo_verify_direct command without any pre-configured scope."
+commands.allow = ["zalo_verify_direct"]
+
+[[permission]]
+identifier = "deny-zalo-verify-direct"
+description = "Denies the zalo_verify_direct command without any pre-configured scope."
+commands.deny = ["zalo_verify_direct"]

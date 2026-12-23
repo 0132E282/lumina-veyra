@@ -1,0 +1,551 @@
+{
+  "title": "CapCut GĐ6: Xuất video theo composition bằng ffmpeg filter_complex",
+  "description": "Plan con GĐ6 Xuất theo composition của roadmap CapCut editor: File MP4 xuất khớp mọi chỉnh sửa: thứ tự, trim, tốc độ, transform, bộ lọc, chuyển cảnh, text, phụ đề, sticker, âm thanh. Phụ thuộc: GĐ3 Văn bản & Phụ đề, GĐ4 Âm thanh, GĐ5 Hiệu ứng.",
+  "tags": [
+    "export",
+    "ffmpeg",
+    "rust",
+    "tauri",
+    "capcut-editor"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "File MP4 xuất khớp mọi chỉnh sửa: thứ tự, trim, tốc độ, transform, bộ lọc, chuyển cảnh, text, phụ đề, sticker, âm thanh.",
+      "inScope": "Task TASK-013, TASK-014, TASK-015 của roadmap docs/plans/capcut-editor-features-20261216.json; REQ REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-017, REQ-019, REQ-020, REQ-021, REQ-022.",
+      "outOfScope": "Bundle ffmpeg, GPU, định dạng ngoài MP4/H.264, đổi lệnh video_export_start cũ. Ngoài phạm vi chung: Không đổi layout workspace (DESIGN.md yêu cầu giữ Media, preview giữa, Thuộc tính, timeline dưới); không thêm nhiều track video chồng (PiP), keyframe, chroma key, AI auto-caption, text-to-speech, template, chuyển sang SQLite, tích hợp OpenCut, cài/bundle ffmpeg, thêm dependency npm/cargo; không sửa luồng tạo video AI/Chat AI.",
+      "currentState": "Đã đọc: src/App.tsx (509 dòng; TimelinePlaceholder, EditorPreview, EditorPropertiesPanel, EditorMediaPanel, SceneItem; nút Undo/Redo/Tách/Thu phóng và công cụ Văn bản/Âm thanh/Phụ đề đang disabled; preview phát nối tiếp scenes có video), src/project.ts (VideoProject, SceneClip{id,title,durationSeconds,description,video?:Blob}, IndexedDB DB_VERSION=1), src/features/media/ExportDialog.tsx (gửi base64 từng clip, poll tiến độ), src-tauri/src/video_export.rs (find_ffmpeg, run_ffmpeg timeout 300s/bước, normalize về 720p/30fps/H.264+AAC, concat demuxer, giới hạn 40 clip/80MB/500MB, size_for 9:16=720x1280), src-tauri/src/lib.rs (đăng ký 4 lệnh video_export), src/components/Icon.tsx (có undo/redo/scissors/zoom/volume/mute...), packages/editor-adapter/src/captions.ts (parseSrt/serializeSrt/parseTimestamp, thời gian ms) và overlays.ts (validateAudio 0..400%, fontStack hỗ trợ tiếng Việt), tests/editor/captions.test.ts (node --test chạy .ts trực tiếp; Node v26.15.0 trên máy). Không có ARCHITECTURE.md gốc; DESIGN.md + docs/design/ux-ui.md yêu cầu giữ nguyên layout editor. Repo không phải git nên không kiểm được thay đổi dở dang bằng git status. scripts/ci.sh tham chiếu apps/desktop (đường dẫn cũ, không còn tồn tại).",
+      "phase": "GĐ6 Xuất theo composition",
+      "roadmap": "docs/plans/capcut-editor-features-20261216.json",
+      "dependsOnPlans": [
+        {
+          "plan": "GĐ3 Văn bản & Phụ đề",
+          "path": "docs/plans/capcut-gd3-van-ban-phu-de-20261216.json",
+          "requiredTasks": [
+            "TASK-008",
+            "TASK-009"
+          ]
+        },
+        {
+          "plan": "GĐ4 Âm thanh",
+          "path": "docs/plans/capcut-gd4-am-thanh-20261216.json",
+          "requiredTasks": [
+            "TASK-010"
+          ]
+        },
+        {
+          "plan": "GĐ5 Hiệu ứng",
+          "path": "docs/plans/capcut-gd5-hieu-ung-20261216.json",
+          "requiredTasks": [
+            "TASK-011",
+            "TASK-012"
+          ]
+        }
+      ],
+      "unblocksPlans": [],
+      "externalTaskDependencies": [
+        "TASK-009",
+        "TASK-010",
+        "TASK-011",
+        "TASK-012"
+      ],
+      "filesToChange": [
+        "src-tauri/src/composition.rs",
+        "src-tauri/src/lib.rs",
+        "src-tauri/src/video_export.rs",
+        "src/App.tsx",
+        "src/features/editor/composition.ts",
+        "src/features/editor/overlayRaster.ts",
+        "src/features/media/ExportDialog.tsx",
+        "tests/editor/timeline.test.ts"
+      ]
+    },
+    "requirements": [
+      {
+        "id": "REQ-012",
+        "description": "Import tệp âm thanh từ máy làm nhạc nền trên track Âm thanh.",
+        "source": "Yêu cầu người dùng mục 3"
+      },
+      {
+        "id": "REQ-013",
+        "description": "Chỉnh âm lượng cho item âm thanh và cho âm thanh gốc của clip video.",
+        "source": "Yêu cầu người dùng mục 3"
+      },
+      {
+        "id": "REQ-014",
+        "description": "Tắt tiếng clip video (và item âm thanh).",
+        "source": "Yêu cầu người dùng mục 3"
+      },
+      {
+        "id": "REQ-015",
+        "description": "Fade in/fade out âm thanh cho item âm thanh và clip video.",
+        "source": "Yêu cầu người dùng mục 3"
+      },
+      {
+        "id": "REQ-016",
+        "description": "Panel Thuộc tính chỉnh vị trí (X/Y), kích thước (W/H %), xoay (độ), độ mờ (opacity %) của item được chọn có hình ảnh.",
+        "source": "Yêu cầu người dùng mục 4; các trường đang disabled trong EditorPropertiesPanel"
+      },
+      {
+        "id": "REQ-017",
+        "description": "Panel Thuộc tính chỉnh tốc độ phát của clip video.",
+        "source": "Yêu cầu người dùng mục 4"
+      },
+      {
+        "id": "REQ-019",
+        "description": "Chuyển cảnh giữa hai clip video liền kề (xfade) với kiểu và thời lượng chọn được.",
+        "source": "Yêu cầu người dùng mục 5"
+      },
+      {
+        "id": "REQ-020",
+        "description": "Áp bộ lọc màu có sẵn cho clip video.",
+        "source": "Yêu cầu người dùng mục 5"
+      },
+      {
+        "id": "REQ-021",
+        "description": "Thêm sticker là emoji hoặc ảnh PNG từ máy, có vị trí/kích thước/xoay/độ mờ và thời gian hiển thị.",
+        "source": "Yêu cầu người dùng mục 5"
+      },
+      {
+        "id": "REQ-022",
+        "description": "Xuất MP4 khớp với composition đã chỉnh (thứ tự, trim, tốc độ, transform, bộ lọc, chuyển cảnh, văn bản, phụ đề, sticker, âm thanh) qua ffmpeg filter_complex.",
+        "source": "Yêu cầu người dùng mục 6"
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-008",
+        "description": "Chuyển cảnh chỉ giữa hai clip liền kề trên track Video, thời lượng 200–2000 ms và ≤ một nửa độ dài clip ngắn hơn; tổng thời lượng giảm đúng bằng thời lượng chuyển cảnh.",
+        "source": "Ràng buộc của xfade/acrossfade; giá trị biên là giả định"
+      },
+      {
+        "id": "BR-009",
+        "description": "Bộ lọc màu, kiểu chuyển cảnh, tốc độ chỉ nhận giá trị trong danh sách cho phép; Rust tự ánh xạ sang filter ffmpeg, không bao giờ nhận chuỗi filter thô từ UI.",
+        "source": "Ràng buộc an toàn; nối tiếp nguyên tắc không dùng shell trong video_export.rs"
+      },
+      {
+        "id": "BR-011",
+        "description": "Preview và xuất dùng chung một hàm tính thời gian (vị trí item, trim, tốc độ, chuyển cảnh) trong composition.ts; Rust là nguồn quyết định cuối về render.",
+        "source": "Yêu cầu người dùng mục 6 (xuất phải khớp)"
+      },
+      {
+        "id": "BR-012",
+        "description": "Tệp import: âm thanh audio/* ≤ 80 MB, ảnh sticker image/png ≤ 10 MB; tổng dữ liệu gửi xuất ≤ 500 MB như giới hạn hiện có.",
+        "source": "Giới hạn hiện có trong video_export.rs (MAX_CLIP_BYTES, MAX_TOTAL_BYTES); giới hạn PNG là giả định"
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-012",
+        "requirements": [
+          "REQ-012"
+        ],
+        "description": "Bấm công cụ Âm thanh, chọn tệp mp3/m4a/wav ≤ 80 MB → item âm thanh xuất hiện tại playhead với độ dài thật của tệp, phát cùng preview; tệp sai loại/quá lớn bị từ chối có thông báo; tệp được lưu cùng project.",
+        "source": "REQ-012, BR-012"
+      },
+      {
+        "id": "AC-013",
+        "requirements": [
+          "REQ-013"
+        ],
+        "description": "Đặt âm lượng 50% cho nhạc nền và 150% cho clip → preview nghe theo (gain tối đa 100% trong preview nếu trình duyệt giới hạn, ghi chú) và giá trị được gửi vào spec xuất; ngoài 0–400% bị chặn.",
+        "source": "REQ-013, BR-007"
+      },
+      {
+        "id": "AC-014",
+        "requirements": [
+          "REQ-014"
+        ],
+        "description": "Bật Tắt tiếng clip → preview không phát tiếng clip đó, file xuất có đoạn đó im lặng (nhạc nền vẫn còn).",
+        "source": "REQ-014"
+      },
+      {
+        "id": "AC-015",
+        "requirements": [
+          "REQ-015"
+        ],
+        "description": "Đặt fade in 1 s / fade out 2 s → âm lượng tăng/giảm tuyến tính ở preview và file xuất; tổng fade > độ dài item bị chặn (BR-007).",
+        "source": "REQ-015, BR-007"
+      },
+      {
+        "id": "AC-016",
+        "requirements": [
+          "REQ-016"
+        ],
+        "description": "Chỉnh X/Y/W/H/Xoay/Độ mờ của clip, text, sticker → preview cập nhật ngay; giá trị lưu cùng project; file xuất có cùng vị trí/kích thước/góc/độ mờ (sai lệch ≤ 2 px ở độ phân giải xuất).",
+        "source": "REQ-016, BR-011"
+      },
+      {
+        "id": "AC-017",
+        "requirements": [
+          "REQ-017"
+        ],
+        "description": "Đặt tốc độ 2× cho clip 8 s → thời lượng trên timeline thành 4 s, preview phát nhanh gấp đôi, file xuất có đoạn 4 s với tiếng đã đổi tempo.",
+        "source": "REQ-017"
+      },
+      {
+        "id": "AC-019",
+        "requirements": [
+          "REQ-019"
+        ],
+        "description": "Chọn chuyển cảnh 'fade' 1 s giữa clip 1 và 2 → timeline hiển thị biểu tượng chuyển cảnh, tổng thời lượng giảm 1 s; preview xem gần đúng; file xuất có hiệu ứng xfade đúng kiểu tại đúng thời điểm.",
+        "source": "REQ-019, BR-008"
+      },
+      {
+        "id": "AC-020",
+        "requirements": [
+          "REQ-020"
+        ],
+        "description": "Chọn bộ lọc (ví dụ Đen trắng) cho clip → preview đổi màu ngay qua CSS filter; file xuất có cùng hiệu ứng (so sánh trực quan khung hình).",
+        "source": "REQ-020, BR-009"
+      },
+      {
+        "id": "AC-021",
+        "requirements": [
+          "REQ-021"
+        ],
+        "description": "Thêm sticker emoji và sticker PNG (nền trong suốt) → hiện trên track Sticker và preview, chỉnh được vị trí/kích thước/xoay/độ mờ/thời gian; file xuất giữ trong suốt và đúng thời gian.",
+        "source": "REQ-021"
+      },
+      {
+        "id": "AC-022",
+        "requirements": [
+          "REQ-022"
+        ],
+        "description": "Project mẫu có ≥ 3 clip (đã đổi thứ tự, trim, tốc độ, 1 chuyển cảnh, 1 bộ lọc), 1 text, 2 phụ đề, 1 sticker, 1 nhạc nền có fade → xuất thành công MP4; thời lượng file bằng thời lượng timeline (±100 ms); kiểm tra khung hình tại 5 mốc khớp preview; ffmpeg thiếu tính năng cần thiết → báo lỗi rõ ràng trước khi chạy.",
+        "source": "REQ-022, BR-011"
+      }
+    ],
+    "assumptions": [
+      "Độ phân giải xuất giữ như size_for hiện tại (720x1280, 1280x720, 720x720) và 30 fps; tọa độ X/Y lưu theo px tại độ phân giải này, gốc ở tâm canvas; W/H theo % kích thước vừa khung.",
+      "Văn bản, phụ đề và sticker emoji được raster hóa thành PNG trong webview (Canvas 2D, cùng font/màu với preview) rồi overlay bằng filter overlay; không dùng drawtext để tránh phụ thuộc libfreetype/fontfile và giữ dấu tiếng Việt, emoji màu.",
+      "Giữ lệnh video_export_start cũ để rollback; ExportDialog chuyển sang lệnh composition mới."
+    ],
+    "openQuestions": [
+      "Có cần xuất 1080p (PRESET_SIZES trong overlays.ts là 1080x1920) thay vì 720p hiện tại không?"
+    ],
+    "blockers": [
+      "Chỉ bắt đầu khi các plan phụ thuộc đã DONE: docs/plans/capcut-gd3-van-ban-phu-de-20261216.json, docs/plans/capcut-gd4-am-thanh-20261216.json, docs/plans/capcut-gd5-hieu-ung-20261216.json."
+    ],
+    "technicalSolution": "3. UI (src/features/editor/, tách khỏi src/App.tsx, giữ class CSS/layout hiện có):\n- overlayRaster.ts: vẽ text/phụ đề/emoji ra PNG Blob bằng OffscreenCanvas/canvas với fontStack(), kích thước theo độ phân giải xuất; dùng cho xuất (preview vẫn dùng DOM để nhẹ).\n\n4. XUẤT (Rust): src-tauri/src/composition.rs (thuần, unit test được) + lệnh mới trong video_export.rs.\n- API mới: video_export_capabilities() -> { ffmpeg: bool, xfade: bool, libx264: bool } (chạy `ffmpeg -hide_banner -filters` và `-encoders` một lần, cache OnceLock); video_export_composition_start(request_id, title, spec: CompositionSpec) dùng chung jobs()/video_export_poll()/reveal_export hiện có (không đổi ExportPoll).\n- CompositionSpec (serde camelCase, deny_unknown_fields): aspectRatio, assets[{id, kind:'video'|'audio'|'image', data base64}], videoClips[{assetId, inMs, outMs, speed, transform, filter, volumePct, muted, fadeInMs, fadeOutMs, transitionIn?}], overlays[{assetId(PNG), startMs, endMs, x, y, widthPx, heightPx, rotationDeg, opacityPct}], audios[{assetId, startMs, inMs, outMs, volumePct, muted, fadeInMs, fadeOutMs}]. Validate: id hợp lệ, số hữu hạn trong biên, enum whitelist (BR-009), giới hạn MAX_TOTAL_BYTES/MAX_CLIP_BYTES hiện có, ≤ 200 clip/overlay/audio, tổng ≤ 30 phút.\n- Pha 1 (mỗi clip, tiến độ done/total): trim=start:end, setpts=(PTS-STARTPTS)/speed, filter màu, scale theo W/H, rotate (fillcolor=none), format=yuva420p + colorchannelmixer=aa=opacity, overlay lên color=black:WxH tại (W/2+x-w/2, H/2+y-h/2), fps=30; audio atrim, asetpts, atempo (chuỗi trong 0.5–2), volume, afade in/out; clip không có tiếng → anullsrc (giống normalize hiện có). Output H.264/AAC trung gian.\n- Pha 2: ghép bằng xfade=transition:duration:offset + acrossfade khi có chuyển cảnh, ngược lại concat filter; offset lấy từ layout như composition.ts.\n- Pha 3: overlay PNG theo thứ tự track (text, sticker, subtitle) với enable='between(t,a,b)', nhạc nền: atrim/adelay/volume/afade rồi amix (duration=first, dropout_transition=0) với tiếng video, bù âm lượng do amix chia trọng số bằng weights; -movflags +faststart.\n- Timeout mỗi bước = max(300 s, 4× thời lượng đầu ra). Tham số ffmpeg chỉ dựng từ số đã validate và enum; tệp tạm trong thư mục riêng, xóa sau khi xong (giữ cơ chế hiện có).\n- Frontend: ExportDialog gọi capabilities trước, báo thiếu xfade/libx264; gom blob (scene.video, mediaAssets, PNG raster) dạng base64 qua blobToBase64 hiện có, gọi lệnh mới, poll như cũ.\n\n5. RỦI RO & ROLLBACK: mọi thay đổi frontend nằm trong src/features/editor + chỉnh nhỏ App.tsx/project.ts; project cũ vẫn mở được vì timeline tùy chọn. Rollback xuất: ExportDialog quay về video_export_start (giữ nguyên). Không migration DB.",
+    "tasks": [
+      {
+        "id": "TASK-013",
+        "title": "Dựng spec composition xuất và raster hóa text/phụ đề/emoji ở frontend",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Giai đoạn 6; điều kiện để file xuất khớp preview.",
+        "requirements": [
+          "REQ-022",
+          "BR-011"
+        ],
+        "acceptanceCriteria": [
+          "AC-022"
+        ],
+        "inScope": "buildExportSpec(project, rasters) trong composition.ts (thuần, test được); overlayRaster.ts vẽ TextItem/SubtitleItem/emoji StickerItem thành PNG ở độ phân giải xuất (một PNG mỗi item, phụ đề mỗi cue); quy đổi transform sang px xuất.",
+        "outOfScope": "Lệnh Rust (TASK-014), UI dialog (TASK-015).",
+        "dependencies": [
+          "TASK-009",
+          "TASK-010",
+          "TASK-011",
+          "TASK-012"
+        ],
+        "approach": "1. Spec theo technicalSolution mục 4; asset id cho scene video dùng sceneId, cho raster dùng id item. 2. Raster: canvas kích thước bao chữ (đo measureText, padding nền), font = fontStack(), xuất Blob PNG; tọa độ đặt theo tâm như preview. 3. Loại bỏ item hết hạn ngoài timeline và track trống.",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/composition.ts",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "buildExportSpec, kiểu CompositionSpec TS.",
+            "verification": "Tạo ở TASK-002."
+          },
+          {
+            "path": "src/features/editor/overlayRaster.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Raster text/phụ đề/emoji ra PNG.",
+            "verification": "Tạo mới."
+          },
+          {
+            "path": "tests/editor/timeline.test.ts",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Test buildExportSpec với raster giả (TST-022a).",
+            "verification": "Tạo ở TASK-001."
+          }
+        ],
+        "test": "TST-022a (node): project mẫu AC-022 → spec có thứ tự clip, inMs/outMs/speed, transitionIn, overlays start/end đúng ms, audios đúng; tổng thời lượng = totalDurationMs. Raster kiểm thủ công: PNG chữ tiếng Việt có dấu và emoji đúng màu.",
+        "doneWhen": "Test node pass với output thật; raster mẫu được kiểm trực quan."
+      },
+      {
+        "id": "TASK-014",
+        "title": "Rust: validate CompositionSpec, dựng filter_complex và lệnh xuất composition",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Giai đoạn 6; render thực tế và ranh giới an toàn với dữ liệu từ UI.",
+        "requirements": [
+          "REQ-022",
+          "REQ-013",
+          "REQ-014",
+          "REQ-015",
+          "REQ-016",
+          "REQ-017",
+          "REQ-019",
+          "REQ-020",
+          "REQ-021",
+          "BR-008",
+          "BR-009",
+          "BR-012"
+        ],
+        "acceptanceCriteria": [
+          "AC-022",
+          "AC-013",
+          "AC-014",
+          "AC-015",
+          "AC-016",
+          "AC-017",
+          "AC-019",
+          "AC-020",
+          "AC-021"
+        ],
+        "inScope": "Module composition.rs: struct serde (deny_unknown_fields), validate(), các hàm thuần build_clip_args/build_join_args/build_final_args trả Vec<String>; bảng ánh xạ FilterId/TransitionId → filter ffmpeg; video_export_capabilities và video_export_composition_start trong video_export.rs dùng lại jobs/poll/run_ffmpeg/find_ffmpeg/size_for/safe_name/output_dir; timeout theo thời lượng; đăng ký lệnh trong lib.rs.",
+        "outOfScope": "Bundle ffmpeg, tăng tốc GPU, xuất ngoài MP4/H.264, đổi lệnh video_export_start cũ.",
+        "dependencies": [
+          "TASK-013"
+        ],
+        "approach": "1. Pha 1/2/3 theo technicalSolution mục 4; progress total = số clip + 2. 2. Ánh xạ bộ lọc: bw→hue=s=0, sepia→colorchannelmixer sepia, warm/cool→colorbalance, vivid→eq=saturation=1.4, fade→eq=saturation=0.7:contrast=0.9 (chỉnh để khớp CSS ở effects.ts). 3. atempo chia chuỗi khi speed ngoài 0.5–2 (không xảy ra với preset nhưng an toàn). 4. capabilities: parse stdout `-filters` tìm xfade/acrossfade, `-encoders` tìm libx264; cache. 5. run_ffmpeg nhận timeout tham số (giữ STEP_TIMEOUT làm mặc định cho lệnh cũ). 6. Unit test các hàm build_* bằng so sánh chuỗi tham số, không cần ffmpeg.",
+        "filesToChange": [
+          {
+            "path": "src-tauri/src/composition.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Spec, validate, dựng tham số ffmpeg, unit test.",
+            "verification": "Thư mục src-tauri/src tồn tại."
+          },
+          {
+            "path": "src-tauri/src/video_export.rs",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Lệnh capabilities + composition_start, run_ffmpeg nhận timeout; giữ lệnh cũ.",
+            "verification": "Đã đọc toàn bộ file (240 dòng)."
+          },
+          {
+            "path": "src-tauri/src/lib.rs",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "pub mod composition; đăng ký 2 lệnh mới trong generate_handler (cạnh dòng 180-183).",
+            "verification": "Đã grep vị trí đăng ký lệnh video_export."
+          }
+        ],
+        "test": "cd src-tauri && cargo test: TST-022b validate từ chối filter lạ/số âm/NaN/id có '../'/vượt kích thước; args clip có trim/setpts/atempo/volume/afade đúng; join có xfade offset đúng với layout (cùng số liệu với TST-019a); final có overlay enable=between và amix. cargo clippy nếu có sẵn.",
+        "doneWhen": "cargo test pass với output thật; không có chuỗi từ UI đi thẳng vào filter (review)."
+      },
+      {
+        "id": "TASK-015",
+        "title": "ExportDialog dùng composition, kiểm tra năng lực ffmpeg và nghiệm thu xuất end-to-end",
+        "status": "TODO",
+        "priority": "P0",
+        "priorityReason": "Hoàn tất yêu cầu 6 và xác nhận toàn bộ chuỗi khớp preview.",
+        "requirements": [
+          "REQ-022",
+          "REQ-012",
+          "REQ-014",
+          "REQ-019",
+          "REQ-020",
+          "REQ-021",
+          "BR-011"
+        ],
+        "acceptanceCriteria": [
+          "AC-022",
+          "AC-012",
+          "AC-014",
+          "AC-019",
+          "AC-020",
+          "AC-021",
+          "AC-016",
+          "AC-017"
+        ],
+        "inScope": "ExportDialog: gọi video_export_capabilities, báo lỗi rõ khi thiếu ffmpeg/xfade/libx264; raster overlay, buildExportSpec, base64 (blobToBase64 hiện có), gọi video_export_composition_start, poll như cũ; mô tả trong dialog theo composition; nút Xuất video ở App bật khi track Video có ≥ 1 item.",
+        "outOfScope": "Hàng đợi nhiều lần xuất, xuất chỉ âm thanh, chọn độ phân giải.",
+        "dependencies": [
+          "TASK-014"
+        ],
+        "approach": "1. Thay payload clips bằng spec; tiến độ hiển thị 'Bước x/y'. 2. Cập nhật điều kiện disabled nút Xuất trong App.tsx theo timeline. 3. Nghiệm thu bằng project mẫu AC-022 trên macOS với ffmpeg Homebrew; dùng ffprobe đo thời lượng; trích khung tại 5 mốc (ffmpeg -ss) so với preview.",
+        "filesToChange": [
+          {
+            "path": "src/features/media/ExportDialog.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Luồng xuất composition + capabilities.",
+            "verification": "Đã đọc toàn bộ file (72 dòng)."
+          },
+          {
+            "path": "src/App.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Điều kiện bật nút Xuất video theo timeline (dòng 218).",
+            "verification": "Đã đọc."
+          }
+        ],
+        "test": "TST-022: npm run desktop, project mẫu AC-022 → xuất thành công; ffprobe thời lượng = totalDurationMs ±100 ms; 5 khung hình so với preview (thứ tự, trim, tốc độ, chuyển cảnh, bộ lọc, text tiếng Việt, phụ đề, sticker PNG trong suốt); nghe: nhạc nền fade, clip mute im lặng. Đổi PATH không có ffmpeg → thông báo lỗi trước khi chạy. npm run build và cargo test pass.",
+        "doneWhen": "AC-022 đạt với file MP4 thật, số liệu ffprobe và ảnh khung lưu làm evidence; các phần 'file xuất' của AC-012..021 được đánh dấu theo evidence."
+      }
+    ],
+    "executionOrder": [
+      "TASK-013",
+      "TASK-014",
+      "TASK-015"
+    ],
+    "codingGroups": [
+      {
+        "name": "GĐ6 Xuất theo composition",
+        "taskIds": [
+          "TASK-013",
+          "TASK-014",
+          "TASK-015"
+        ],
+        "dependsOnGroups": [
+          "GĐ3 Văn bản & Phụ đề",
+          "GĐ4 Âm thanh",
+          "GĐ5 Hiệu ứng"
+        ]
+      }
+    ],
+    "traceability": [
+      {
+        "requirementId": "REQ-012",
+        "acceptanceCriteria": [
+          "AC-012"
+        ],
+        "tasks": [
+          "TASK-015"
+        ],
+        "test": "TST-012 thủ công import âm thanh hợp lệ/sai loại/quá lớn; xuất trong TST-022.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-013",
+        "acceptanceCriteria": [
+          "AC-013"
+        ],
+        "tasks": [
+          "TASK-014"
+        ],
+        "test": "TST-013 thủ công âm lượng + node gainAt + cargo test args volume (TST-022b).",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-014",
+        "acceptanceCriteria": [
+          "AC-014"
+        ],
+        "tasks": [
+          "TASK-014",
+          "TASK-015"
+        ],
+        "test": "TST-014 thủ công mute preview + nghe file xuất (TST-022).",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-015",
+        "acceptanceCriteria": [
+          "AC-015"
+        ],
+        "tasks": [
+          "TASK-014"
+        ],
+        "test": "TST-015 node gainAt/validateAudio + cargo test afade (TST-022b) + nghe file xuất.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-016",
+        "acceptanceCriteria": [
+          "AC-016"
+        ],
+        "tasks": [
+          "TASK-014"
+        ],
+        "test": "TST-016a thủ công preview transform + khung hình file xuất (TST-022, ≤ 2 px).",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-017",
+        "acceptanceCriteria": [
+          "AC-017"
+        ],
+        "tasks": [
+          "TASK-014"
+        ],
+        "test": "TST-017/017a thủ công tốc độ 2× + cargo test setpts/atempo + ffprobe thời lượng.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-019",
+        "acceptanceCriteria": [
+          "AC-019"
+        ],
+        "tasks": [
+          "TASK-014",
+          "TASK-015"
+        ],
+        "test": "TST-019a node layout + TST-019 thủ công preview + cargo test xfade offset + khung file xuất.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-020",
+        "acceptanceCriteria": [
+          "AC-020"
+        ],
+        "tasks": [
+          "TASK-014",
+          "TASK-015"
+        ],
+        "test": "TST-020 thủ công preview + cargo test ánh xạ filter + so khung file xuất.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-021",
+        "acceptanceCriteria": [
+          "AC-021"
+        ],
+        "tasks": [
+          "TASK-014",
+          "TASK-015"
+        ],
+        "test": "TST-021 thủ công sticker emoji/PNG + khung file xuất giữ trong suốt.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-022",
+        "acceptanceCriteria": [
+          "AC-022"
+        ],
+        "tasks": [
+          "TASK-013",
+          "TASK-014",
+          "TASK-015"
+        ],
+        "test": "TST-022a node buildExportSpec + TST-022b cargo test + TST-022 xuất end-to-end (ffprobe, 5 khung).",
+        "result": "Not Run"
+      }
+    ],
+    "remainingRisks": [
+      {
+        "description": "ffmpeg trên máy người dùng có thể thiếu xfade/acrossfade (< 4.3) hoặc libx264; amix chia trọng số làm lệch âm lượng giữa các bản ffmpeg.",
+        "mitigation": "video_export_capabilities kiểm trước và báo lỗi rõ; dùng weights + bù volume; ghi phiên bản ffmpeg tối thiểu khi nghiệm thu. Chưa xác minh trên Windows."
+      },
+      {
+        "description": "Preview đa track trong webview khó đồng bộ chính xác (seek trễ, nhiều thẻ media, chuyển cảnh chỉ mô phỏng), có thể lệch so với file xuất.",
+        "mitigation": "Dùng chung composition.ts cho thời gian (BR-011), resync khi lệch > 150 ms; ghi rõ preview chuyển cảnh là gần đúng; file xuất là chuẩn."
+      },
+      {
+        "description": "Raster text bằng Canvas có thể khác nhẹ so với DOM preview (đo chữ, xuống dòng, font thiếu trên máy).",
+        "mitigation": "Dùng cùng fontStack và cùng thuật toán xuống dòng cho preview và raster; kiểm trực quan ở TST-022."
+      },
+      {
+        "description": "Gửi base64 qua IPC tăng ~33% dung lượng và bộ nhớ; project lớn (gần 500 MB) có thể chậm hoặc vượt bộ nhớ.",
+        "mitigation": "Giữ giới hạn hiện có; nếu vượt thì chặn trước khi gửi. Chuyển sang ghi tệp tạm/stream là thay đổi riêng ngoài phạm vi."
+      }
+    ]
+  }
+}

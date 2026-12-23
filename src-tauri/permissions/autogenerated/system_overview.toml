@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-system-overview"
+description = "Enables the system_overview command without any pre-configured scope."
+commands.allow = ["system_overview"]
+
+[[permission]]
+identifier = "deny-system-overview"
+description = "Denies the system_overview command without any pre-configured scope."
+commands.deny = ["system_overview"]

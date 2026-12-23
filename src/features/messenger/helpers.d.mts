@@ -1,0 +1,12 @@
+export const REPLY_WINDOW_MS: number;
+export type MessengerAttachment = { kind: 'image' | 'file' | 'other'; name: string | null };
+export type MessengerMessage = { id: string; fromId: string; fromName: string; self: boolean; text: string; createdTime: number; attachments: MessengerAttachment[] };
+export function sortConversations<T extends { updatedTime: number }>(list: T[]): T[];
+export function mergeMessages(previous: MessengerMessage[], incoming: MessengerMessage[]): MessengerMessage[];
+export function replyWindow(messages: MessengerMessage[], now: number): { known: boolean; open: boolean; lastCustomerAt: number };
+export function isInvalidTokenError(text: unknown): boolean;
+export function attachmentLabel(attachment: MessengerAttachment): string;
+export function previewText(snippet: string | null | undefined, unreadCount: number | null): string;
+export function threadKey(accountId: string, conversationId: string): string;
+export function messageBody(message: Pick<MessengerMessage, 'text' | 'attachments'>): string;
+export function messageKind(message: Pick<MessengerMessage, 'text' | 'attachments'>): 'image' | 'file' | undefined;

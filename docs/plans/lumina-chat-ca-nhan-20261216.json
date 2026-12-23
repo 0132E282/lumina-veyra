@@ -1,0 +1,673 @@
+{
+  "title": "Lumina Veyra: Connector Messenger/Zalo/WhatsApp cá nhân và OpenClaw bridge có gate",
+  "description": "Plan con Chat cá nhân (G5) của roadmap Lumina Veyra: TASK-012, TASK-013, TASK-014, TASK-030 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1).",
+  "tags": [
+    "messenger",
+    "zalo",
+    "whatsapp",
+    "openclaw",
+    "connectors",
+    "gated",
+    "lumina-veyra"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "G5 Chat cá nhân và bridge có gate riêng: Mỗi connector có native/account evidence hoặc còn BLOCKED/pending; không nghiệm thu bằng Page/OA/Business thay thế.",
+      "inScope": "Task TASK-012, TASK-013, TASK-014, TASK-030 của plan gốc docs/plans/lumina-veyra-full-system-20261212.json (milestone G5); yêu cầu REQ-006, REQ-007, REQ-008, REQ-025, BR-002, BR-004, BR-007.",
+      "outOfScope": "Task thuộc plan con khác: Nền tảng desktop (G0+G1) (TASK-001, TASK-002, TASK-003, TASK-004, TASK-005, TASK-015), Email và giao tiếp (G2) (TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011), Media và editor (G3) (TASK-016, TASK-017, TASK-018, TASK-019, TASK-020), Đăng bài và lịch (G4) (TASK-021, TASK-022, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027), AI Video (G7+G8+G9) (TASK-033, TASK-034, TASK-035, TASK-036), Voice-over EverAI (G10) (TASK-037), Hardening và phát hành (G6) (TASK-028, TASK-029, TASK-031, TASK-032). Không commit/push/deploy, không ghi real database, không gửi dữ liệu ra ngoài/không gọi provider có tính phí ngoài test account/kịch bản được phép (planningNotes plan gốc).",
+      "currentState": "Trạng thái task theo plan gốc (giữ nguyên, không cập nhật ở bước chia plan): BLOCKED=3, TODO=1. Chi tiết: TASK-012 BLOCKED; TASK-013 BLOCKED; TASK-014 BLOCKED; TASK-030 TODO. Evidence từng task giữ nguyên trong trường evidence.",
+      "phase": "Chat cá nhân (G5)",
+      "roadmap": "docs/plans/lumina-veyra-roadmap-20261216.json",
+      "sourcePlan": "docs/plans/lumina-veyra-full-system-20261212.json",
+      "milestones": [
+        "G5"
+      ],
+      "dependsOnPlans": [
+        {
+          "plan": "Nền tảng desktop (G0+G1)",
+          "path": "docs/plans/lumina-nen-tang-desktop-20261216.json",
+          "requiredTasks": [
+            "TASK-004",
+            "TASK-005"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "Hardening và phát hành (G6)"
+      ],
+      "externalTaskDependencies": [
+        "TASK-004",
+        "TASK-005"
+      ],
+      "filesToChange": [
+        "crates/connectors/src/openclaw_bridge.rs",
+        "docs/reference-assessment.md",
+        "tests/connectors/openclaw_bridge.rs",
+        "tests/native/messenger-acceptance.md",
+        "tests/native/whatsapp-acceptance.md",
+        "tests/native/zalo-acceptance.md",
+        "workers/personal/messenger/README.md",
+        "workers/personal/messenger/src/lib.rs",
+        "workers/personal/whatsapp/README.md",
+        "workers/personal/whatsapp/src/adapter.ts",
+        "workers/personal/zalo/README.md",
+        "workers/personal/zalo/src/adapter.ts"
+      ],
+      "confirmedDecisions": [
+        "Personal connectors theo khả năng thực tế",
+        "Người dùng xác nhận có thể bắt đầu triển khai theo plan ngay sau khi plan được chốt; từng bước vẫn tuân theo dependency và provider/cost/data gates đã nêu."
+      ],
+      "taskAcceptancePolicy": "AC cấp yêu cầu được nghiệm thu tổng hợp sau các task đóng góp. Mỗi task nghiệm thu đúng phạm vi inScope và test/doneWhen riêng; không coi bootstrap phải hoàn tất mọi màn hình, và không đánh toàn REQ DONE chỉ vì một task thành phần xong.",
+      "idNamespaceNote": "Mã TASK/REQ/BR/AC trong plan này là mã của plan gốc docs/plans/lumina-veyra-full-system-20261212.json; roadmap CapCut dùng bộ mã riêng trùng số (TASK-001.., REQ-001..), khi tham chiếu chéo phải ghi kèm tên plan (vd capcut-gd1:TASK-004)."
+    },
+    "requirements": [
+      {
+        "id": "REQ-006",
+        "title": "Messenger cá nhân: connector in-app được kiểm chứng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-006"
+        ]
+      },
+      {
+        "id": "REQ-007",
+        "title": "Zalo cá nhân: connector in-app được kiểm chứng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-007"
+        ]
+      },
+      {
+        "id": "REQ-008",
+        "title": "WhatsApp cá nhân: connector in-app được kiểm chứng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-008"
+        ]
+      },
+      {
+        "id": "REQ-025",
+        "title": "Kế thừa OpenClaw Personal có chọn lọc, bridge tùy chọn",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-025"
+        ]
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-002",
+        "title": "Không retry side effect chưa rõ kết quả một cách mù quáng",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-027"
+        ]
+      },
+      {
+        "id": "BR-004",
+        "title": "Không trình bày capability hoặc lịch sử giả",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-029"
+        ]
+      },
+      {
+        "id": "BR-007",
+        "title": "Quyền native và secret chỉ qua boundary allowlist",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-032"
+        ]
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-006",
+        "requirements": [
+          "REQ-006"
+        ],
+        "criterion": "Messenger personal đọc/gửi trong account test được phép, mô tả coverage/E2EE/session expiry và pass account isolation; fallback launcher không tính là tích hợp sâu đạt.",
+        "testIds": [
+          "TST-006"
+        ]
+      },
+      {
+        "id": "AC-007",
+        "requirements": [
+          "REQ-007"
+        ],
+        "criterion": "Zalo personal đọc/gửi trong account test được phép; coverage history, reconnect và multi-account có evidence; không dùng OA thay personal.",
+        "testIds": [
+          "TST-007"
+        ]
+      },
+      {
+        "id": "AC-008",
+        "requirements": [
+          "REQ-008"
+        ],
+        "criterion": "WhatsApp personal auth/read/send/logout được kiểm chứng với account test được phép; không dùng Business Platform thay personal; dependency/license được chốt.",
+        "testIds": [
+          "TST-008"
+        ]
+      },
+      {
+        "id": "AC-025",
+        "requirements": [
+          "REQ-025"
+        ],
+        "criterion": "Core email/editor/publishing chạy khi không cài OpenClaw; bridge optional có version/auth/scope; source reuse chỉ sau license gate và không duplicate business logic TS/Rust.",
+        "testIds": [
+          "TST-025"
+        ]
+      },
+      {
+        "id": "AC-027",
+        "requirements": [
+          "BR-002"
+        ],
+        "criterion": "Timeout/crash sau dispatch giữ unknown; reconcile trước retry; thiếu remote evidence chuyển needs_review.",
+        "testIds": [
+          "TST-027"
+        ]
+      },
+      {
+        "id": "AC-029",
+        "requirements": [
+          "BR-004"
+        ],
+        "criterion": "Unknown unread không là 0, partial history có coverage, provider Page/OA không thay personal.",
+        "testIds": [
+          "TST-029"
+        ]
+      },
+      {
+        "id": "AC-032",
+        "requirements": [
+          "BR-007"
+        ],
+        "criterion": "Custom command/resource/account/path đều kiểm ở Rust; worker media không có provider token.",
+        "testIds": [
+          "TST-032"
+        ]
+      }
+    ],
+    "assumptions": [],
+    "openQuestions": [],
+    "blockers": [
+      "GATE-LICENSE: chưa rõ quyền copy OpenClaw Personal (manifest UNLICENSED); chặn nhập source, không chặn triển khai độc lập từ đặc tả.",
+      "GATE-PERSONAL: từng Messenger/Zalo/WhatsApp connector chưa qua account thực tế."
+    ],
+    "technicalSolution": "Trích từ technicalSolution của plan gốc docs/plans/lumina-veyra-full-system-20261212.json, chỉ phần liên quan Chat cá nhân (G5):\nĐọc thiết kế canonical ở system/architecture.md, system/data-and-contracts.md, system/integrations.md, system/video-pipeline.md và design/ux-ui.md.\nLuồng: React UI → Tauri typed IPC → Rust services → repositories/vault/connectors. SQLite local điều phối một writer và durable jobs. Không HTTP loopback mặc định hoặc SQL trực tiếp từ UI.\nEmail/chat từ xa là nguồn chuẩn; nháp/project/post/schedule local là nguồn chuẩn; cursor transaction với sync page. Media lớn ở managed filesystem, metadata và immutable references ở DB.\nTriển khai ngoài máy và external writes không được thực hiện bởi plan này. Các native/provider acceptance cần kịch bản và tài khoản test được phép; không tự gửi/đăng trong lúc chỉ làm tài liệu.\n\nPhụ thuộc chéo plan con (từ dependencies gốc):\n- TASK-004 (Nền tảng desktop (G0+G1)) cần cho: TASK-012, TASK-013, TASK-014\n- TASK-005 (Nền tảng desktop (G0+G1)) cần cho: TASK-012, TASK-013, TASK-014, TASK-030",
+    "tasks": [
+      {
+        "id": "TASK-012",
+        "title": "Spike và connector Messenger cá nhân có gate",
+        "status": "BLOCKED",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-006",
+          "BR-002",
+          "BR-004",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-006",
+          "AC-027",
+          "AC-029",
+          "AC-032"
+        ],
+        "inScope": "Thực hiện Messenger personal feasibility spike và connector chỉ nếu session/capability/license được xác minh; profile riêng, coverage/E2EE/session-expiry, account routing và send/read behavior. Nếu không đạt, ghi unsupported/pending thay vì giả connector.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-004",
+          "TASK-005"
+        ],
+        "approach": "Đánh giá source browser reference sau license gate hoặc implementation độc lập; profile riêng, coverage/E2EE/session.",
+        "test": "Account test được phép: auth/read/send/reconnect/expired/E2EE partial; không đạt thì giữ requirement pending và fallback trung thực.",
+        "testIds": [
+          "TST-006",
+          "TST-027",
+          "TST-029",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Account test được phép: auth/read/send/reconnect/expired/E2EE partial; không đạt thì giữ requirement pending và fallback trung thực. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "workers/personal/messenger/README.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Feasibility findings, gate decision, supported/unsupported capabilities and setup/evidence notes.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "workers/personal/messenger/src/lib.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in workers/personal/messenger/src: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/messenger-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G5",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Needs permitted test account and license/dependency review; only pending-state README, never-fabricating stub and Not Run acceptance sheet created."
+        ]
+      },
+      {
+        "id": "TASK-013",
+        "title": "Spike và connector Zalo cá nhân có coverage",
+        "status": "BLOCKED",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-007",
+          "REQ-025",
+          "BR-002",
+          "BR-004",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-007",
+          "AC-025",
+          "AC-027",
+          "AC-029",
+          "AC-032"
+        ],
+        "inScope": "Thực hiện Zalo personal spike: xác minh auth/session/history coverage, account routing và quyền; chọn bridge OpenClaw hay adapter độc lập sau license/dependency review; không dùng OA thay personal.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-004",
+          "TASK-005"
+        ],
+        "approach": "Kiểm OpenClaw bridge/zalouser contract, history limits và account routing; đánh giá standalone dependency trước chọn.",
+        "test": "Hai account, inbound event dedup, read/send được phép, reconnect và missing history; OA không thay personal.",
+        "testIds": [
+          "TST-007",
+          "TST-025",
+          "TST-027",
+          "TST-029",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Hai account, inbound event dedup, read/send được phép, reconnect và missing history; OA không thay personal. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "workers/personal/zalo/README.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Feasibility findings, gate decision, supported/unsupported capabilities and setup/evidence notes.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "workers/personal/zalo/src/adapter.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the adapter.ts module in workers/personal/zalo/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/zalo-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G5",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Needs permitted test account and license/dependency review; only pending-state README, never-fabricating stub and Not Run acceptance sheet created."
+        ]
+      },
+      {
+        "id": "TASK-014",
+        "title": "Spike và connector WhatsApp cá nhân",
+        "status": "BLOCKED",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-008",
+          "BR-002",
+          "BR-004",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-008",
+          "AC-027",
+          "AC-029",
+          "AC-032"
+        ],
+        "inScope": "Thực hiện WhatsApp personal spike: xác minh linked-device auth, session isolation, history coverage, logout và dependency/license; chỉ mở connector personal khi test account cho phép và capability thật đạt.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-004",
+          "TASK-005"
+        ],
+        "approach": "Chọn dependency chỉ sau khảo sát license/support/auth; linked-device isolation, coverage và logout.",
+        "test": "Account test được phép hoàn thành pairing/read/send/reconnect/logout; chưa đạt không đánh DONE bằng Business API.",
+        "testIds": [
+          "TST-008",
+          "TST-027",
+          "TST-029",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Account test được phép hoàn thành pairing/read/send/reconnect/logout; chưa đạt không đánh DONE bằng Business API. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "workers/personal/whatsapp/README.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Feasibility findings, gate decision, supported/unsupported capabilities and setup/evidence notes.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "workers/personal/whatsapp/src/adapter.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the adapter.ts module in workers/personal/whatsapp/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/whatsapp-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G5",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Needs permitted test account and license/dependency review; only pending-state README, never-fabricating stub and Not Run acceptance sheet created."
+        ]
+      },
+      {
+        "id": "TASK-030",
+        "title": "OpenClaw bridge optional và reuse license gate",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-025",
+          "BR-004",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-025",
+          "AC-029",
+          "AC-032"
+        ],
+        "inScope": "Đánh giá quyền/license OpenClaw trước reuse; nếu được phép, thêm optional authenticated/versioned/scoped bridge với timeout/error mapping; core app phải chạy khi bridge vắng mặt và không nhân đôi domain logic.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-005",
+          "TASK-013"
+        ],
+        "approach": "Chốt quyền reuse OpenClaw Personal trước copy; bridge authenticated/scoped/versioned, độc lập với core và không fallback logic nhân đôi.",
+        "test": "Không cài/mất bridge vẫn dùng app; unsupported version/timeouts có reason, no secrets in DTO; nhập code UNLICENSED bị chặn đến khi rõ quyền.",
+        "testIds": [
+          "TST-025",
+          "TST-029",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Không cài/mất bridge vẫn dùng app; unsupported version/timeouts có reason, no secrets in DTO; nhập code UNLICENSED bị chặn đến khi rõ quyền. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/openclaw_bridge.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the openclaw_bridge.rs module in crates/connectors/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/connectors/openclaw_bridge.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "docs/reference-assessment.md",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Record OpenClaw source/license reuse decision and evidence; do not copy unlicensed source.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G5",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      }
+    ],
+    "executionOrder": [
+      "TASK-012",
+      "TASK-013",
+      "TASK-014",
+      "TASK-030"
+    ],
+    "milestones": [
+      {
+        "id": "G5",
+        "title": "Chat cá nhân và bridge có gate riêng",
+        "tasks": [
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-030"
+        ],
+        "exitCriteria": "Mỗi connector có native/account evidence hoặc còn BLOCKED/pending; không nghiệm thu bằng Page/OA/Business thay thế.",
+        "size": "XL, bất định cao"
+      }
+    ],
+    "codingGroups": [
+      {
+        "id": "CG-05",
+        "title": "Personal connectors và OpenClaw gate",
+        "tasks": [
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-030"
+        ],
+        "dependsOnGroups": [
+          "CG-03"
+        ],
+        "note": null
+      }
+    ],
+    "traceability": [
+      {
+        "requirement": "REQ-006",
+        "acceptanceCriteria": [
+          "AC-006"
+        ],
+        "tasks": [
+          "TASK-012"
+        ],
+        "tests": [
+          "TST-006"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-007",
+        "acceptanceCriteria": [
+          "AC-007"
+        ],
+        "tasks": [
+          "TASK-013"
+        ],
+        "tests": [
+          "TST-007"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-008",
+        "acceptanceCriteria": [
+          "AC-008"
+        ],
+        "tasks": [
+          "TASK-014"
+        ],
+        "tests": [
+          "TST-008"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-025",
+        "acceptanceCriteria": [
+          "AC-025"
+        ],
+        "tasks": [
+          "TASK-013",
+          "TASK-030"
+        ],
+        "tests": [
+          "TST-025"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-002",
+        "acceptanceCriteria": [
+          "AC-027"
+        ],
+        "tasks": [
+          "TASK-012",
+          "TASK-013",
+          "TASK-014"
+        ],
+        "tests": [
+          "TST-027"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-022 (Đăng bài và lịch (G4))",
+          "TASK-023 (Đăng bài và lịch (G4))",
+          "TASK-024 (Đăng bài và lịch (G4))",
+          "TASK-025 (Đăng bài và lịch (G4))",
+          "TASK-027 (Đăng bài và lịch (G4))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-004",
+        "acceptanceCriteria": [
+          "AC-029"
+        ],
+        "tasks": [
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-030"
+        ],
+        "tests": [
+          "TST-029"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-007 (Email và giao tiếp (G2))",
+          "TASK-010 (Email và giao tiếp (G2))",
+          "TASK-026 (Đăng bài và lịch (G4))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-007",
+        "acceptanceCriteria": [
+          "AC-032"
+        ],
+        "tasks": [
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-030"
+        ],
+        "tests": [
+          "TST-032"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-002 (Nền tảng desktop (G0+G1))",
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-006 (Email và giao tiếp (G2))",
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-010 (Email và giao tiếp (G2))",
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-016 (Media và editor (G3))",
+          "TASK-017 (Media và editor (G3))",
+          "TASK-020 (Media và editor (G3))",
+          "TASK-029 (Hardening và phát hành (G6))",
+          "TASK-031 (Hardening và phát hành (G6))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      }
+    ],
+    "remainingRisks": [
+      "R-002 OpenClaw Personal manifest UNLICENSED; không copy source trước khi rõ quyền. Thiết kế độc lập vẫn tiếp tục.",
+      "R-003 Personal connector auth/E2EE/DOM/protocol có thể thay đổi hoặc không đủ history; gate riêng và fallback không tính là full integration đạt."
+    ]
+  }
+}

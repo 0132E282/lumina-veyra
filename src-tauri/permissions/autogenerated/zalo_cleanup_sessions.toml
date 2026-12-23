@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-cleanup-sessions"
+description = "Enables the zalo_cleanup_sessions command without any pre-configured scope."
+commands.allow = ["zalo_cleanup_sessions"]
+
+[[permission]]
+identifier = "deny-zalo-cleanup-sessions"
+description = "Denies the zalo_cleanup_sessions command without any pre-configured scope."
+commands.deny = ["zalo_cleanup_sessions"]

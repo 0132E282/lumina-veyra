@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-accounts"
+description = "Enables the zalo_accounts command without any pre-configured scope."
+commands.allow = ["zalo_accounts"]
+
+[[permission]]
+identifier = "deny-zalo-accounts"
+description = "Denies the zalo_accounts command without any pre-configured scope."
+commands.deny = ["zalo_accounts"]

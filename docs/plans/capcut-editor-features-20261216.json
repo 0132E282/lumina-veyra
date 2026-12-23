@@ -1,0 +1,265 @@
+{
+  "title": "Tính năng chỉnh sửa video kiểu CapCut cho editor (roadmap)",
+  "description": "Roadmap tổng chia 7 plan con theo giai đoạn (GĐ0-GĐ6) cho editor kiểu CapCut: thứ tự, phụ thuộc và đường dẫn plan con. Chi tiết REQ/AC/task nằm trong từng plan con.",
+  "tags": [
+    "editor",
+    "timeline",
+    "react",
+    "rust",
+    "ffmpeg",
+    "subtitles",
+    "audio",
+    "export",
+    "roadmap",
+    "capcut-editor"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "Biến workspace chỉnh sửa hiện có (Media | Xem trước | Thuộc tính | Timeline) thành editor dùng được kiểu CapCut: thao tác timeline, văn bản/phụ đề, âm thanh, chỉnh clip, hiệu ứng, và xuất MP4 phản ánh đúng mọi chỉnh sửa.",
+      "inScope": "6 nhóm tính năng người dùng đã xác nhận (Timeline cơ bản; Văn bản & Phụ đề; Âm thanh; Thuộc tính clip; Hiệu ứng; Xuất theo composition). Thêm model timeline vào VideoProject (IndexedDB), tách Timeline/Preview/Properties khỏi src/App.tsx sang src/features/editor/, reducer thuần có lịch sử undo/redo, spec composition gửi sang Rust để dựng ffmpeg filter_complex.",
+      "outOfScope": "Không đổi layout workspace (DESIGN.md yêu cầu giữ Media, preview giữa, Thuộc tính, timeline dưới); không thêm nhiều track video chồng (PiP), keyframe, chroma key, AI auto-caption, text-to-speech, template, chuyển sang SQLite, tích hợp OpenCut, cài/bundle ffmpeg, thêm dependency npm/cargo; không sửa luồng tạo video AI/Chat AI.",
+      "currentState": "Đã tách thành 7 plan con; chưa triển khai task nào."
+    },
+    "plans": [
+      {
+        "phase": "GĐ0 Nền tảng",
+        "title": "CapCut GĐ0: Nền tảng model, reducer undo/redo và tách component editor",
+        "path": "docs/plans/capcut-gd0-nen-tang-20261216.json",
+        "tasks": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003"
+        ],
+        "dependsOn": []
+      },
+      {
+        "phase": "GĐ1 Timeline",
+        "title": "CapCut GĐ1: Timeline tương tác, Tách/Xóa/Undo và preview theo playhead",
+        "path": "docs/plans/capcut-gd1-timeline-20261216.json",
+        "tasks": [
+          "TASK-004",
+          "TASK-005",
+          "TASK-006"
+        ],
+        "dependsOn": [
+          "docs/plans/capcut-gd0-nen-tang-20261216.json"
+        ]
+      },
+      {
+        "phase": "GĐ2 Thuộc tính",
+        "title": "CapCut GĐ2: Panel Thuộc tính clip (vị trí, kích thước, xoay, độ mờ, tốc độ, cắt)",
+        "path": "docs/plans/capcut-gd2-thuoc-tinh-20261216.json",
+        "tasks": [
+          "TASK-007"
+        ],
+        "dependsOn": [
+          "docs/plans/capcut-gd1-timeline-20261216.json"
+        ]
+      },
+      {
+        "phase": "GĐ3 Văn bản & Phụ đề",
+        "title": "CapCut GĐ3: Text item và phụ đề (nhập tay, import .srt)",
+        "path": "docs/plans/capcut-gd3-van-ban-phu-de-20261216.json",
+        "tasks": [
+          "TASK-008",
+          "TASK-009"
+        ],
+        "dependsOn": [
+          "docs/plans/capcut-gd2-thuoc-tinh-20261216.json"
+        ]
+      },
+      {
+        "phase": "GĐ4 Âm thanh",
+        "title": "CapCut GĐ4: Nhạc nền, âm lượng, tắt tiếng, fade in/out",
+        "path": "docs/plans/capcut-gd4-am-thanh-20261216.json",
+        "tasks": [
+          "TASK-010"
+        ],
+        "dependsOn": [
+          "docs/plans/capcut-gd2-thuoc-tinh-20261216.json"
+        ]
+      },
+      {
+        "phase": "GĐ5 Hiệu ứng",
+        "title": "CapCut GĐ5: Bộ lọc màu, chuyển cảnh và sticker",
+        "path": "docs/plans/capcut-gd5-hieu-ung-20261216.json",
+        "tasks": [
+          "TASK-011",
+          "TASK-012"
+        ],
+        "dependsOn": [
+          "docs/plans/capcut-gd2-thuoc-tinh-20261216.json"
+        ]
+      },
+      {
+        "phase": "GĐ6 Xuất theo composition",
+        "title": "CapCut GĐ6: Xuất video theo composition bằng ffmpeg filter_complex",
+        "path": "docs/plans/capcut-gd6-xuat-composition-20261216.json",
+        "tasks": [
+          "TASK-013",
+          "TASK-014",
+          "TASK-015"
+        ],
+        "dependsOn": [
+          "docs/plans/capcut-gd3-van-ban-phu-de-20261216.json",
+          "docs/plans/capcut-gd4-am-thanh-20261216.json",
+          "docs/plans/capcut-gd5-hieu-ung-20261216.json"
+        ]
+      }
+    ],
+    "executionOrder": [
+      "docs/plans/capcut-gd0-nen-tang-20261216.json",
+      "docs/plans/capcut-gd1-timeline-20261216.json",
+      "docs/plans/capcut-gd2-thuoc-tinh-20261216.json",
+      "docs/plans/capcut-gd3-van-ban-phu-de-20261216.json",
+      "docs/plans/capcut-gd4-am-thanh-20261216.json",
+      "docs/plans/capcut-gd5-hieu-ung-20261216.json",
+      "docs/plans/capcut-gd6-xuat-composition-20261216.json"
+    ],
+    "parallelizable": "Sau GĐ2, GĐ3/GĐ4/GĐ5 làm song song được; GĐ6 cần cả ba.",
+    "requirementCoverage": {
+      "BR-001": [
+        "GĐ0 Nền tảng",
+        "GĐ1 Timeline"
+      ],
+      "BR-002": [
+        "GĐ0 Nền tảng"
+      ],
+      "BR-003": [
+        "GĐ0 Nền tảng",
+        "GĐ1 Timeline",
+        "GĐ2 Thuộc tính"
+      ],
+      "BR-004": [
+        "GĐ0 Nền tảng",
+        "GĐ1 Timeline"
+      ],
+      "BR-005": [
+        "GĐ0 Nền tảng",
+        "GĐ1 Timeline"
+      ],
+      "BR-006": [
+        "GĐ1 Timeline"
+      ],
+      "BR-007": [
+        "GĐ0 Nền tảng",
+        "GĐ4 Âm thanh"
+      ],
+      "BR-008": [
+        "GĐ0 Nền tảng",
+        "GĐ5 Hiệu ứng",
+        "GĐ6 Xuất theo composition"
+      ],
+      "BR-009": [
+        "GĐ5 Hiệu ứng",
+        "GĐ6 Xuất theo composition"
+      ],
+      "BR-010": [
+        "GĐ3 Văn bản & Phụ đề"
+      ],
+      "BR-011": [
+        "GĐ1 Timeline",
+        "GĐ6 Xuất theo composition"
+      ],
+      "BR-012": [
+        "GĐ4 Âm thanh",
+        "GĐ5 Hiệu ứng",
+        "GĐ6 Xuất theo composition"
+      ],
+      "REQ-001": [
+        "GĐ1 Timeline"
+      ],
+      "REQ-002": [
+        "GĐ0 Nền tảng",
+        "GĐ1 Timeline"
+      ],
+      "REQ-003": [
+        "GĐ0 Nền tảng",
+        "GĐ1 Timeline"
+      ],
+      "REQ-004": [
+        "GĐ0 Nền tảng",
+        "GĐ1 Timeline"
+      ],
+      "REQ-005": [
+        "GĐ0 Nền tảng",
+        "GĐ1 Timeline"
+      ],
+      "REQ-006": [
+        "GĐ1 Timeline"
+      ],
+      "REQ-007": [
+        "GĐ1 Timeline"
+      ],
+      "REQ-008": [
+        "GĐ0 Nền tảng",
+        "GĐ1 Timeline"
+      ],
+      "REQ-009": [
+        "GĐ3 Văn bản & Phụ đề"
+      ],
+      "REQ-010": [
+        "GĐ3 Văn bản & Phụ đề"
+      ],
+      "REQ-011": [
+        "GĐ3 Văn bản & Phụ đề"
+      ],
+      "REQ-012": [
+        "GĐ4 Âm thanh",
+        "GĐ6 Xuất theo composition"
+      ],
+      "REQ-013": [
+        "GĐ4 Âm thanh",
+        "GĐ6 Xuất theo composition"
+      ],
+      "REQ-014": [
+        "GĐ4 Âm thanh",
+        "GĐ6 Xuất theo composition"
+      ],
+      "REQ-015": [
+        "GĐ4 Âm thanh",
+        "GĐ6 Xuất theo composition"
+      ],
+      "REQ-016": [
+        "GĐ2 Thuộc tính",
+        "GĐ3 Văn bản & Phụ đề",
+        "GĐ5 Hiệu ứng",
+        "GĐ6 Xuất theo composition"
+      ],
+      "REQ-017": [
+        "GĐ1 Timeline",
+        "GĐ2 Thuộc tính",
+        "GĐ6 Xuất theo composition"
+      ],
+      "REQ-018": [
+        "GĐ0 Nền tảng",
+        "GĐ2 Thuộc tính"
+      ],
+      "REQ-019": [
+        "GĐ5 Hiệu ứng",
+        "GĐ6 Xuất theo composition"
+      ],
+      "REQ-020": [
+        "GĐ5 Hiệu ứng",
+        "GĐ6 Xuất theo composition"
+      ],
+      "REQ-021": [
+        "GĐ5 Hiệu ứng",
+        "GĐ6 Xuất theo composition"
+      ],
+      "REQ-022": [
+        "GĐ6 Xuất theo composition"
+      ],
+      "REQ-023": [
+        "GĐ0 Nền tảng"
+      ]
+    },
+    "openQuestions": [
+      "Track Video có cần đặt tự do (cho phép khoảng trống đen) thay vì nối tiếp không? Plan đang theo nối tiếp (BR-001).",
+      "'Cắt' có cần thêm crop khung hình (cắt viền ảnh) ngoài trim thời gian không? Plan chỉ làm trim.",
+      "Danh sách font, bộ lọc, chuyển cảnh, tốc độ và bộ emoji ở assumptions có đúng mong muốn không?",
+      "Có cần xuất 1080p (PRESET_SIZES trong overlays.ts là 1080x1920) thay vì 720p hiện tại không?"
+    ]
+  }
+}

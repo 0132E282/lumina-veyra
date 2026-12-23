@@ -1,0 +1,1140 @@
+{
+  "title": "Lumina Veyra: Composer, scheduler/calendar, publisher YouTube/Facebook/Instagram/TikTok và automation",
+  "description": "Plan con Đăng bài và lịch (G4) của roadmap Lumina Veyra: TASK-021, TASK-022, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), Media và editor (G3).",
+  "tags": [
+    "publishing",
+    "scheduler",
+    "youtube",
+    "facebook",
+    "instagram",
+    "tiktok",
+    "automation",
+    "lumina-veyra"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "G4 Composer, lịch và publishers: Từng target có trạng thái, grant/scheduler phục hồi an toàn, publisher thật theo capability; TikTok kết luận gate rõ.",
+      "inScope": "Task TASK-021, TASK-022, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027 của plan gốc docs/plans/lumina-veyra-full-system-20261212.json (milestone G4); yêu cầu REQ-018, REQ-019, REQ-020, REQ-021, REQ-024, BR-001, BR-002, BR-003, BR-004, BR-006, BR-009, BR-010.",
+      "outOfScope": "Task thuộc plan con khác: Nền tảng desktop (G0+G1) (TASK-001, TASK-002, TASK-003, TASK-004, TASK-005, TASK-015), Email và giao tiếp (G2) (TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011), Chat cá nhân (G5) (TASK-012, TASK-013, TASK-014, TASK-030), Media và editor (G3) (TASK-016, TASK-017, TASK-018, TASK-019, TASK-020), AI Video (G7+G8+G9) (TASK-033, TASK-034, TASK-035, TASK-036), Voice-over EverAI (G10) (TASK-037), Hardening và phát hành (G6) (TASK-028, TASK-029, TASK-031, TASK-032). Không commit/push/deploy, không ghi real database, không gửi dữ liệu ra ngoài/không gọi provider có tính phí ngoài test account/kịch bản được phép (planningNotes plan gốc).",
+      "currentState": "Trạng thái task theo plan gốc (giữ nguyên, không cập nhật ở bước chia plan): IN_PROGRESS=7. Chi tiết: TASK-021 IN_PROGRESS; TASK-022 IN_PROGRESS; TASK-023 IN_PROGRESS; TASK-024 IN_PROGRESS; TASK-025 IN_PROGRESS; TASK-026 IN_PROGRESS; TASK-027 IN_PROGRESS. Evidence từng task giữ nguyên trong trường evidence. Lệch đường dẫn khi lập plan con 2026-12-16: thư mục apps/desktop/ không còn trong repo (source desktop nằm ở src/ và src-tauri/ gốc); filesToChange gốc giữ nguyên, coder phải ánh xạ trước khi sửa.",
+      "phase": "Đăng bài và lịch (G4)",
+      "roadmap": "docs/plans/lumina-veyra-roadmap-20261216.json",
+      "sourcePlan": "docs/plans/lumina-veyra-full-system-20261212.json",
+      "milestones": [
+        "G4"
+      ],
+      "dependsOnPlans": [
+        {
+          "plan": "Nền tảng desktop (G0+G1)",
+          "path": "docs/plans/lumina-nen-tang-desktop-20261216.json",
+          "requiredTasks": [
+            "TASK-003",
+            "TASK-004",
+            "TASK-005"
+          ]
+        },
+        {
+          "plan": "Media và editor (G3)",
+          "path": "docs/plans/lumina-media-editor-20261216.json",
+          "requiredTasks": [
+            "TASK-016",
+            "TASK-020"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "Hardening và phát hành (G6)"
+      ],
+      "externalTaskDependencies": [
+        "TASK-003",
+        "TASK-004",
+        "TASK-005",
+        "TASK-016",
+        "TASK-020"
+      ],
+      "filesToChange": [
+        "apps/desktop/src/features/automations/AutomationsPage.tsx",
+        "apps/desktop/src/features/publishing/CalendarPage.tsx",
+        "apps/desktop/src/features/publishing/ComposerPage.tsx",
+        "apps/desktop/src/features/publishing/ManualHandoff.tsx",
+        "crates/connectors/src/facebook_page/mod.rs",
+        "crates/connectors/src/instagram/mod.rs",
+        "crates/connectors/src/tiktok/eligibility.rs",
+        "crates/connectors/src/youtube/mod.rs",
+        "crates/connectors/src/youtube/upload.rs",
+        "crates/core/src/action_grants.rs",
+        "crates/core/src/automation.rs",
+        "crates/core/src/post_validation.rs",
+        "crates/core/src/posts.rs",
+        "crates/core/src/scheduler.rs",
+        "crates/media/src/transfer.rs",
+        "tests/automations/workflow.rs",
+        "tests/native/facebook-page-acceptance.md",
+        "tests/native/instagram-acceptance.md",
+        "tests/native/tiktok-eligibility.md",
+        "tests/native/youtube-acceptance.md",
+        "tests/scheduler/recovery.rs"
+      ],
+      "confirmedDecisions": [
+        "Video quản lý/biên tập/hẹn giờ đa nền tảng",
+        "Người dùng xác nhận có thể bắt đầu triển khai theo plan ngay sau khi plan được chốt; từng bước vẫn tuân theo dependency và provider/cost/data gates đã nêu."
+      ],
+      "taskAcceptancePolicy": "AC cấp yêu cầu được nghiệm thu tổng hợp sau các task đóng góp. Mỗi task nghiệm thu đúng phạm vi inScope và test/doneWhen riêng; không coi bootstrap phải hoàn tất mọi màn hình, và không đánh toàn REQ DONE chỉ vì một task thành phần xong.",
+      "idNamespaceNote": "Mã TASK/REQ/BR/AC trong plan này là mã của plan gốc docs/plans/lumina-veyra-full-system-20261212.json; roadmap CapCut dùng bộ mã riêng trùng số (TASK-001.., REQ-001..), khi tham chiếu chéo phải ghi kèm tên plan (vd capcut-gd1:TASK-004)."
+    },
+    "requirements": [
+      {
+        "id": "REQ-018",
+        "title": "Nháp bài đăng và variant metadata/privacy theo từng target",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-018"
+        ]
+      },
+      {
+        "id": "REQ-019",
+        "title": "Hẹn giờ bền vững, timezone, misfire, approval và reconcile",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-019"
+        ]
+      },
+      {
+        "id": "REQ-020",
+        "title": "Publisher đa nền tảng theo khả năng/quyền thực tế",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-020"
+        ]
+      },
+      {
+        "id": "REQ-021",
+        "title": "Workflow render đến đăng với rule version, dry-run và audit",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-021"
+        ]
+      },
+      {
+        "id": "REQ-024",
+        "title": "UI tiếng Việt, bàn phím, accessibility và editor workspace",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-024"
+        ]
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-001",
+        "title": "Không gửi/đăng ngoài payload và phạm vi người dùng đã duyệt",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-026"
+        ]
+      },
+      {
+        "id": "BR-002",
+        "title": "Không retry side effect chưa rõ kết quả một cách mù quáng",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-027"
+        ]
+      },
+      {
+        "id": "BR-003",
+        "title": "Chỉ một bên có quyền thực thi một lịch",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-028"
+        ]
+      },
+      {
+        "id": "BR-004",
+        "title": "Không trình bày capability hoặc lịch sử giả",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-029"
+        ]
+      },
+      {
+        "id": "BR-006",
+        "title": "Project/render/post dùng revision bất biến và optimistic concurrency",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-031"
+        ]
+      },
+      {
+        "id": "BR-009",
+        "title": "Misfire có chính sách rõ ràng",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-034"
+        ]
+      },
+      {
+        "id": "BR-010",
+        "title": "Bài đăng đa đích có trạng thái từng đích",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-035"
+        ]
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-018",
+        "requirements": [
+          "REQ-018"
+        ],
+        "criterion": "Mỗi target giữ account/destination/caption/privacy/media riêng; preview đúng variant; sửa variant tăng revision và invalidates approval cũ.",
+        "testIds": [
+          "TST-018"
+        ]
+      },
+      {
+        "id": "AC-019",
+        "requirements": [
+          "REQ-019"
+        ],
+        "criterion": "Lịch giữ UTC + timezone, grant đúng snapshot; restart/clock jump/misfire/429/401/unknown và cancel race xử lý theo state machine; không tự blind retry publish.",
+        "testIds": [
+          "TST-019"
+        ]
+      },
+      {
+        "id": "AC-020",
+        "requirements": [
+          "REQ-020"
+        ],
+        "criterion": "YouTube và Facebook Page có real-account acceptance khi được cho phép; Instagram bật sau media-transfer gate; TikTok chỉ bật nếu eligibility hợp lệ; personal profile chưa hỗ trợ hiển thị rõ, không báo tất cả nền tảng đã làm được.",
+        "testIds": [
+          "TST-020"
+        ]
+      },
+      {
+        "id": "AC-021",
+        "requirements": [
+          "REQ-021"
+        ],
+        "criterion": "Rule render→prepare→schedule chạy trên action allowlist; dry-run không network write; event dedup, loop guard và lịch sử rule version rõ.",
+        "testIds": [
+          "TST-021"
+        ]
+      },
+      {
+        "id": "AC-024",
+        "requirements": [
+          "REQ-024"
+        ],
+        "criterion": "17 màn hình đặc tả có loading/empty/error/offline/permission/unknown phù hợp; tiếng Việt, keyboard, focus/200% scale và contrast được kiểm có evidence.",
+        "testIds": [
+          "TST-024"
+        ]
+      },
+      {
+        "id": "AC-026",
+        "requirements": [
+          "BR-001"
+        ],
+        "criterion": "Sửa content/media/target/time làm grant cũ vô hiệu; scheduler chỉ chạy grant còn hợp lệ.",
+        "testIds": [
+          "TST-026"
+        ]
+      },
+      {
+        "id": "AC-027",
+        "requirements": [
+          "BR-002"
+        ],
+        "criterion": "Timeout/crash sau dispatch giữ unknown; reconcile trước retry; thiếu remote evidence chuyển needs_review.",
+        "testIds": [
+          "TST-027"
+        ]
+      },
+      {
+        "id": "AC-028",
+        "requirements": [
+          "BR-003"
+        ],
+        "criterion": "Local và provider_scheduled không cùng publish; chỉ báo remote-scheduled sau remote ID xác nhận.",
+        "testIds": [
+          "TST-028"
+        ]
+      },
+      {
+        "id": "AC-029",
+        "requirements": [
+          "BR-004"
+        ],
+        "criterion": "Unknown unread không là 0, partial history có coverage, provider Page/OA không thay personal.",
+        "testIds": [
+          "TST-029"
+        ]
+      },
+      {
+        "id": "AC-031",
+        "requirements": [
+          "BR-006"
+        ],
+        "criterion": "Stale save bị conflict; sửa project không đổi artifact lịch cũ; grant gắn revision/hash.",
+        "testIds": [
+          "TST-031"
+        ]
+      },
+      {
+        "id": "AC-034",
+        "requirements": [
+          "BR-009"
+        ],
+        "criterion": "Mặc định needs_review; catch-up/skip do người dùng chọn với max lateness; timezone DST ambiguous không đoán.",
+        "testIds": [
+          "TST-034"
+        ]
+      },
+      {
+        "id": "AC-035",
+        "requirements": [
+          "BR-010"
+        ],
+        "criterion": "Partial publication không là success toàn bài; retry target lỗi không đăng lại target đã published.",
+        "testIds": [
+          "TST-035"
+        ]
+      }
+    ],
+    "assumptions": [
+      "Gmail trước Outlook; YouTube trước publisher khác là thứ tự đề xuất."
+    ],
+    "openQuestions": [
+      "Q-001: Chốt đích đăng ưu tiên sau baseline; đề xuất YouTube rồi Facebook Page, Instagram có gate.",
+      "Q-002: Có cần chạy đúng giờ lúc máy tắt? Mặc định local + native provider schedule khi đủ điều kiện.",
+      "Q-PATH-01: filesToChange gốc dùng apps/desktop/ nhưng thư mục không còn; ánh xạ sang src/, src-tauri/ theo quyết định ở plan Nền tảng desktop."
+    ],
+    "blockers": [
+      "GATE-TIKTOK: intended-use personal uploader cần được xác minh trước Direct Post; fallback export thủ công.",
+      "PATH-DRIFT (ghi nhận khi chia plan): TASK-021: apps/desktop/src/features/publishing/ComposerPage.tsx | TASK-022: apps/desktop/src/features/publishing/CalendarPage.tsx | TASK-026: apps/desktop/src/features/publishing/ManualHandoff.tsx | TASK-027: apps/desktop/src/features/automations/AutomationsPage.tsx"
+    ],
+    "technicalSolution": "Trích từ technicalSolution của plan gốc docs/plans/lumina-veyra-full-system-20261212.json, chỉ phần liên quan Đăng bài và lịch (G4):\nĐọc thiết kế canonical ở system/architecture.md, system/data-and-contracts.md, system/integrations.md, system/video-pipeline.md và design/ux-ui.md.\nLuồng: React UI → Tauri typed IPC → Rust services → repositories/vault/connectors. SQLite local điều phối một writer và durable jobs. Không HTTP loopback mặc định hoặc SQL trực tiếp từ UI.\nPublishing: immutable artifact + target revision + approval grant + schedule; claim lease/dispatch/reconcile. Unknown remote result không blind retry; partial publish theo target; local/native scheduling chỉ một authority.\nTriển khai ngoài máy và external writes không được thực hiện bởi plan này. Các native/provider acceptance cần kịch bản và tài khoản test được phép; không tự gửi/đăng trong lúc chỉ làm tài liệu.\n\nPhụ thuộc chéo plan con (từ dependencies gốc):\n- TASK-003 (Nền tảng desktop (G0+G1)) cần cho: TASK-022\n- TASK-004 (Nền tảng desktop (G0+G1)) cần cho: TASK-021, TASK-022\n- TASK-005 (Nền tảng desktop (G0+G1)) cần cho: TASK-023, TASK-024, TASK-025\n- TASK-016 (Media và editor (G3)) cần cho: TASK-021\n- TASK-020 (Media và editor (G3)) cần cho: TASK-021, TASK-027",
+    "tasks": [
+      {
+        "id": "TASK-021",
+        "title": "Content composer và target variants",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-018",
+          "REQ-024",
+          "BR-001",
+          "BR-006",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-018",
+          "AC-024",
+          "AC-026",
+          "AC-031",
+          "AC-035"
+        ],
+        "inScope": "Tạo composer bài đăng theo post revision và target cụ thể (account/destination); mỗi target giữ caption/privacy/metadata/artifact riêng, validation/preview theo capability, approval hash invalidated khi đổi payload.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-004",
+          "TASK-016",
+          "TASK-020"
+        ],
+        "approach": "Target account/destination, per-target metadata/privacy, immutable artifact/revision, preview và validation.",
+        "test": "Sửa một target không đổi target khác; account/visibility thiếu bị chặn; render mới không thay snapshot lịch cũ.",
+        "testIds": [
+          "TST-018",
+          "TST-024",
+          "TST-026",
+          "TST-031",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Sửa một target không đổi target khác; account/visibility thiếu bị chặn; render mới không thay snapshot lịch cũ. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/features/publishing/ComposerPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/posts.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the posts.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/post_validation.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the post_validation.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "core/posts.rs + post_validation.rs: 1 test passed (editing one target leaves others' payload hash unchanged, immutable revisions), validation covered via scheduler tests. Missing: ComposerPage UI; dependency TASK-020 not done."
+        ]
+      },
+      {
+        "id": "TASK-022",
+        "title": "Scheduler durable và calendar",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-019",
+          "BR-001",
+          "BR-002",
+          "BR-003",
+          "BR-006",
+          "BR-009",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-019",
+          "AC-026",
+          "AC-027",
+          "AC-028",
+          "AC-031",
+          "AC-034",
+          "AC-035"
+        ],
+        "inScope": "Tạo scheduler bền vững dùng UTC + IANA timezone/wall time, grants theo revision hash, lease/heartbeat, single execution mode, misfire policy, cancel/reschedule reconcile, backoff và recovery sau restart/clock jump.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-004",
+          "TASK-021"
+        ],
+        "approach": "Due jobs, leases/heartbeat, revision grants, misfire policies, local/native mode, cancel/reschedule và reconcile.",
+        "test": "Restart tại dispatch, double instance, 401/429/offline, DST/clock jump và cancel race; một target không bị local+remote đăng kép.",
+        "testIds": [
+          "TST-019",
+          "TST-026",
+          "TST-027",
+          "TST-028",
+          "TST-031",
+          "TST-034",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Restart tại dispatch, double instance, 401/429/offline, DST/clock jump và cancel race; một target không bị local+remote đăng kép. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/core/src/scheduler.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the scheduler.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/action_grants.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the action_grants.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/publishing/CalendarPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/scheduler/recovery.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "core/scheduler.rs + action_grants.rs: tests/scheduler/recovery.rs 8 passed against MOCK publisher (atomic approval, double instance, dispatch crash->unknown, 401/429/offline backoff, cancel race, grant invalidation, misfire, pause, clock regression, DST gap/overlap). Missing: CalendarPage UI, native remote-schedule mode, real provider."
+        ]
+      },
+      {
+        "id": "TASK-023",
+        "title": "YouTube publisher và native scheduling gate",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-020",
+          "BR-001",
+          "BR-002",
+          "BR-003",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-020",
+          "AC-026",
+          "AC-027",
+          "AC-028",
+          "AC-035"
+        ],
+        "inScope": "Tạo YouTube publisher connector: OAuth scopes, resumable upload, privacy/metadata validation, processing state, publishAt capability nếu xác minh; remote accepted/timeout chuyển unknown và reconcile trước retry.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-005",
+          "TASK-021",
+          "TASK-022"
+        ],
+        "approach": "OAuth scopes theo docs, resumable upload, metadata/privacy, processing status và publishAt khi đủ điều kiện.",
+        "test": "Test được phép: upload private, resume, remote accepted nhưng timeout, schedule/read-back/cancel; không suy uploaded là public.",
+        "testIds": [
+          "TST-020",
+          "TST-026",
+          "TST-027",
+          "TST-028",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Test được phép: upload private, resume, remote accepted nhưng timeout, schedule/read-back/cancel; không suy uploaded là public. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/youtube/mod.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in crates/connectors/src/youtube: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/youtube/upload.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the upload.rs module in crates/connectors/src/youtube, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/youtube-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "connectors youtube/upload.rs 3 tests passed (explicit privacy, publishAt gate, resume offset, accepted-then-timeout=unknown, uploaded!=public). No OAuth/HTTP/real channel; tests/native/youtube-acceptance.md all Not Run."
+        ]
+      },
+      {
+        "id": "TASK-024",
+        "title": "Facebook Page publisher",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-020",
+          "BR-001",
+          "BR-002",
+          "BR-003",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-020",
+          "AC-026",
+          "AC-027",
+          "AC-028",
+          "AC-035"
+        ],
+        "inScope": "Tạo Facebook Page publisher theo Page account kind/role/scope; media upload, feed/video/reel capability mapping, processing/schedule status và lỗi quyền; không dùng personal profile làm Page.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-005",
+          "TASK-021",
+          "TASK-022",
+          "TASK-023"
+        ],
+        "approach": "Page-specific account kind và quyền; phân biệt feed/video/reels, schedule capability và status.",
+        "test": "Page test được phép, thiếu role/scope, upload processing, schedule bound và partial multi-target; không dùng profile cá nhân giả Page.",
+        "testIds": [
+          "TST-020",
+          "TST-026",
+          "TST-027",
+          "TST-028",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Page test được phép, thiếu role/scope, upload processing, schedule bound và partial multi-target; không dùng profile cá nhân giả Page. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/facebook_page/mod.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in crates/connectors/src/facebook_page: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/facebook-page-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "connectors facebook_page 2 tests passed (personal profile never Page, role/scope check, partial multi-target retry only failed). No real Page; acceptance sheet Not Run; scopes/roles unverified."
+        ]
+      },
+      {
+        "id": "TASK-025",
+        "title": "Instagram professional publisher và media transfer",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-020",
+          "BR-001",
+          "BR-002",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-020",
+          "AC-026",
+          "AC-027",
+          "AC-035"
+        ],
+        "inScope": "Tạo Instagram professional publisher chỉ sau account/login/media transfer gate; kiểm container/upload status/expiry, yêu cầu URL khả dụng nếu API bắt buộc và cleanup TTL; không dựng cloud hosting ngầm.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-005",
+          "TASK-021",
+          "TASK-022",
+          "TASK-024"
+        ],
+        "approach": "Chốt login flow, upload path hoặc hosting người dùng cấu hình, container/status và cleanup TTL.",
+        "test": "Media localhost bị từ chối khi provider cần public URL; expired upload/container và account không professional; không dựng cloud ngầm.",
+        "testIds": [
+          "TST-020",
+          "TST-026",
+          "TST-027",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Media localhost bị từ chối khi provider cần public URL; expired upload/container và account không professional; không dựng cloud ngầm. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/instagram/mod.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in crates/connectors/src/instagram: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/media/src/transfer.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the transfer.rs module in crates/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/instagram-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "media transfer.rs 2 tests + instagram precheck 1 passed (localhost/private URL rejected, non-professional, expired container, TTL cleanup). No real account; acceptance sheet Not Run."
+        ]
+      },
+      {
+        "id": "TASK-026",
+        "title": "TikTok eligibility và handoff thủ công",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-020",
+          "BR-001",
+          "BR-004"
+        ],
+        "acceptanceCriteria": [
+          "AC-020",
+          "AC-026",
+          "AC-029"
+        ],
+        "inScope": "Tạo TikTok eligibility probe và manual handoff/export metadata; Direct Post chỉ bật sau intended-use/account eligibility/privacy/consent capability được xác minh; ineligible/private-only được báo rõ.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-021",
+          "TASK-022"
+        ],
+        "approach": "Ghi kết luận intended-use; export metadata/media và mở dịch vụ; Direct Post chỉ là extension nếu eligibility được chứng minh.",
+        "test": "Ineligible/private-only hiện đúng; không hứa public auto-post. Nếu đủ điều kiện mới test creator_info/privacy/consent/status theo docs.",
+        "testIds": [
+          "TST-020",
+          "TST-026",
+          "TST-029"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Ineligible/private-only hiện đúng; không hứa public auto-post. Nếu đủ điều kiện mới test creator_info/privacy/consent/status theo docs. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/features/publishing/ManualHandoff.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/tiktok/eligibility.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the eligibility.rs module in crates/connectors/src/tiktok, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/tiktok-eligibility.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "tiktok/eligibility.rs 2 tests passed (manual handoff default, each gate blocks Direct Post, private-only). ManualHandoff.tsx props-only. No probe against real API; tiktok-eligibility.md Not Run."
+        ]
+      },
+      {
+        "id": "TASK-027",
+        "title": "Automation workflow và dry-run",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-021",
+          "BR-001",
+          "BR-002",
+          "BR-006",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-021",
+          "AC-026",
+          "AC-027",
+          "AC-031",
+          "AC-035"
+        ],
+        "inScope": "Tạo automation rule versioning với allowlisted render/prepare/schedule actions, dependency DAG/depth limit, event dedup/loop guard, dry-run không network write và audit/history; không tự gửi chat/email.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-020",
+          "TASK-022",
+          "TASK-023"
+        ],
+        "approach": "Action allowlist render/prepare/schedule, revisioned rule, event dedup, max chain depth và audit; không agent tự gửi chat.",
+        "test": "Replay event, rule loop, failed render và revoked grant; dry-run không external write, target success không publish lại.",
+        "testIds": [
+          "TST-021",
+          "TST-026",
+          "TST-027",
+          "TST-031",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Replay event, rule loop, failed render và revoked grant; dry-run không external write, target success không publish lại. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/core/src/automation.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the automation.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/automations/AutomationsPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/automations/workflow.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "core/automation.rs + tests/automations/workflow.rs 4 passed (DAG/depth, dry-run no write, replay dedup, loop guard, failed render, revoked grant, already published). AutomationsPage UI missing; mock executor."
+        ]
+      }
+    ],
+    "executionOrder": [
+      "TASK-021",
+      "TASK-022",
+      "TASK-023",
+      "TASK-026",
+      "TASK-024",
+      "TASK-027",
+      "TASK-025"
+    ],
+    "milestones": [
+      {
+        "id": "G4",
+        "title": "Composer, lịch và publishers",
+        "tasks": [
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-027"
+        ],
+        "exitCriteria": "Từng target có trạng thái, grant/scheduler phục hồi an toàn, publisher thật theo capability; TikTok kết luận gate rõ.",
+        "size": "XL"
+      }
+    ],
+    "codingGroups": [
+      {
+        "id": "CG-07",
+        "title": "Composer, scheduler, publishers và automation",
+        "tasks": [
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-027"
+        ],
+        "dependsOnGroups": [
+          "CG-02",
+          "CG-03",
+          "CG-06"
+        ],
+        "note": null
+      }
+    ],
+    "traceability": [
+      {
+        "requirement": "REQ-018",
+        "acceptanceCriteria": [
+          "AC-018"
+        ],
+        "tasks": [
+          "TASK-021"
+        ],
+        "tests": [
+          "TST-018"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-019",
+        "acceptanceCriteria": [
+          "AC-019"
+        ],
+        "tasks": [
+          "TASK-022"
+        ],
+        "tests": [
+          "TST-019"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-020",
+        "acceptanceCriteria": [
+          "AC-020"
+        ],
+        "tasks": [
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026"
+        ],
+        "tests": [
+          "TST-020"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-021",
+        "acceptanceCriteria": [
+          "AC-021"
+        ],
+        "tasks": [
+          "TASK-027"
+        ],
+        "tests": [
+          "TST-021"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-024",
+        "acceptanceCriteria": [
+          "AC-024"
+        ],
+        "tasks": [
+          "TASK-021"
+        ],
+        "tests": [
+          "TST-024"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-001 (Nền tảng desktop (G0+G1))",
+          "TASK-007 (Email và giao tiếp (G2))",
+          "TASK-011 (Email và giao tiếp (G2))",
+          "TASK-018 (Media và editor (G3))",
+          "TASK-029 (Hardening và phát hành (G6))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-001",
+        "acceptanceCriteria": [
+          "AC-026"
+        ],
+        "tasks": [
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-027"
+        ],
+        "tests": [
+          "TST-026"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-002",
+        "acceptanceCriteria": [
+          "AC-027"
+        ],
+        "tasks": [
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-027"
+        ],
+        "tests": [
+          "TST-027"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-012 (Chat cá nhân (G5))",
+          "TASK-013 (Chat cá nhân (G5))",
+          "TASK-014 (Chat cá nhân (G5))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-003",
+        "acceptanceCriteria": [
+          "AC-028"
+        ],
+        "tasks": [
+          "TASK-022",
+          "TASK-023",
+          "TASK-024"
+        ],
+        "tests": [
+          "TST-028"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-011 (Email và giao tiếp (G2))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-004",
+        "acceptanceCriteria": [
+          "AC-029"
+        ],
+        "tasks": [
+          "TASK-026"
+        ],
+        "tests": [
+          "TST-029"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-007 (Email và giao tiếp (G2))",
+          "TASK-010 (Email và giao tiếp (G2))",
+          "TASK-012 (Chat cá nhân (G5))",
+          "TASK-013 (Chat cá nhân (G5))",
+          "TASK-014 (Chat cá nhân (G5))",
+          "TASK-030 (Chat cá nhân (G5))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-006",
+        "acceptanceCriteria": [
+          "AC-031"
+        ],
+        "tasks": [
+          "TASK-021",
+          "TASK-022",
+          "TASK-027"
+        ],
+        "tests": [
+          "TST-031"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-003 (Nền tảng desktop (G0+G1))",
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-017 (Media và editor (G3))",
+          "TASK-018 (Media và editor (G3))",
+          "TASK-019 (Media và editor (G3))",
+          "TASK-020 (Media và editor (G3))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-009",
+        "acceptanceCriteria": [
+          "AC-034"
+        ],
+        "tasks": [
+          "TASK-022"
+        ],
+        "tests": [
+          "TST-034"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-010",
+        "acceptanceCriteria": [
+          "AC-035"
+        ],
+        "tasks": [
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-027"
+        ],
+        "tests": [
+          "TST-035"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      }
+    ],
+    "remainingRisks": [
+      "R-004 Desktop không chạy khi máy tắt; dùng native provider schedules khi verified, không hứa 24/7; remote worker ngoài MVP.",
+      "R-005 Provider thiếu idempotency/query reconciliation có thể gây duplicate; unknown cần review và không hứa exactly-once.",
+      "R-006 TikTok private/internal uploader có thể không đủ intended-use; ưu tiên manual handoff, không cam kết Direct Post public.",
+      "R-009 OAuth review/quota/provider consent/hosting có thời gian và chi phí chưa xác định; không đưa vào deadline cam kết.",
+      "R-010 Migration/restore/remote scheduled state có thể replay side effect hoặc orphan media; staging, hash manifest, pins và pause/reconcile."
+    ]
+  }
+}

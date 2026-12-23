@@ -1,0 +1,281 @@
+{
+  "title": "CapCut GĐ4: Nhạc nền, âm lượng, tắt tiếng, fade in/out",
+  "description": "Plan con GĐ4 Âm thanh của roadmap CapCut editor: Import tệp âm thanh làm nhạc nền và chỉnh âm lượng/mute/fade cho item âm thanh và clip video, nghe đúng ở preview. Phụ thuộc: GĐ2 Thuộc tính.",
+  "tags": [
+    "editor",
+    "audio",
+    "react",
+    "capcut-editor"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "Import tệp âm thanh làm nhạc nền và chỉnh âm lượng/mute/fade cho item âm thanh và clip video, nghe đúng ở preview.",
+      "inScope": "Task TASK-010 của roadmap docs/plans/capcut-editor-features-20261216.json; REQ REQ-012, REQ-013, REQ-014, REQ-015.",
+      "outOfScope": "Trộn âm thanh khi xuất (GĐ6), ghi âm, waveform chi tiết. Ngoài phạm vi chung: Không đổi layout workspace (DESIGN.md yêu cầu giữ Media, preview giữa, Thuộc tính, timeline dưới); không thêm nhiều track video chồng (PiP), keyframe, chroma key, AI auto-caption, text-to-speech, template, chuyển sang SQLite, tích hợp OpenCut, cài/bundle ffmpeg, thêm dependency npm/cargo; không sửa luồng tạo video AI/Chat AI.",
+      "currentState": "Đã đọc: src/App.tsx (509 dòng; TimelinePlaceholder, EditorPreview, EditorPropertiesPanel, EditorMediaPanel, SceneItem; nút Undo/Redo/Tách/Thu phóng và công cụ Văn bản/Âm thanh/Phụ đề đang disabled; preview phát nối tiếp scenes có video), src/project.ts (VideoProject, SceneClip{id,title,durationSeconds,description,video?:Blob}, IndexedDB DB_VERSION=1), src/features/media/ExportDialog.tsx (gửi base64 từng clip, poll tiến độ), src-tauri/src/video_export.rs (find_ffmpeg, run_ffmpeg timeout 300s/bước, normalize về 720p/30fps/H.264+AAC, concat demuxer, giới hạn 40 clip/80MB/500MB, size_for 9:16=720x1280), src-tauri/src/lib.rs (đăng ký 4 lệnh video_export), src/components/Icon.tsx (có undo/redo/scissors/zoom/volume/mute...), packages/editor-adapter/src/captions.ts (parseSrt/serializeSrt/parseTimestamp, thời gian ms) và overlays.ts (validateAudio 0..400%, fontStack hỗ trợ tiếng Việt), tests/editor/captions.test.ts (node --test chạy .ts trực tiếp; Node v26.15.0 trên máy). Không có ARCHITECTURE.md gốc; DESIGN.md + docs/design/ux-ui.md yêu cầu giữ nguyên layout editor. Repo không phải git nên không kiểm được thay đổi dở dang bằng git status. scripts/ci.sh tham chiếu apps/desktop (đường dẫn cũ, không còn tồn tại).",
+      "phase": "GĐ4 Âm thanh",
+      "roadmap": "docs/plans/capcut-editor-features-20261216.json",
+      "dependsOnPlans": [
+        {
+          "plan": "GĐ2 Thuộc tính",
+          "path": "docs/plans/capcut-gd2-thuoc-tinh-20261216.json",
+          "requiredTasks": [
+            "TASK-007"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "GĐ6 Xuất theo composition"
+      ],
+      "externalTaskDependencies": [
+        "TASK-007"
+      ],
+      "filesToChange": [
+        "src/App.tsx",
+        "src/features/editor/Preview.tsx",
+        "src/features/editor/PropertiesPanel.tsx",
+        "src/features/editor/Timeline.tsx",
+        "src/features/editor/composition.ts",
+        "src/features/editor/importers.ts",
+        "tests/editor/timeline.test.ts"
+      ]
+    },
+    "requirements": [
+      {
+        "id": "REQ-012",
+        "description": "Import tệp âm thanh từ máy làm nhạc nền trên track Âm thanh.",
+        "source": "Yêu cầu người dùng mục 3"
+      },
+      {
+        "id": "REQ-013",
+        "description": "Chỉnh âm lượng cho item âm thanh và cho âm thanh gốc của clip video.",
+        "source": "Yêu cầu người dùng mục 3"
+      },
+      {
+        "id": "REQ-014",
+        "description": "Tắt tiếng clip video (và item âm thanh).",
+        "source": "Yêu cầu người dùng mục 3"
+      },
+      {
+        "id": "REQ-015",
+        "description": "Fade in/fade out âm thanh cho item âm thanh và clip video.",
+        "source": "Yêu cầu người dùng mục 3"
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-007",
+        "description": "Âm lượng 0–400%, fadeIn + fadeOut ≤ độ dài item (dùng lại validateAudio).",
+        "source": "packages/editor-adapter/src/overlays.ts"
+      },
+      {
+        "id": "BR-012",
+        "description": "Tệp import: âm thanh audio/* ≤ 80 MB, ảnh sticker image/png ≤ 10 MB; tổng dữ liệu gửi xuất ≤ 500 MB như giới hạn hiện có.",
+        "source": "Giới hạn hiện có trong video_export.rs (MAX_CLIP_BYTES, MAX_TOTAL_BYTES); giới hạn PNG là giả định"
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-012",
+        "requirements": [
+          "REQ-012"
+        ],
+        "description": "Bấm công cụ Âm thanh, chọn tệp mp3/m4a/wav ≤ 80 MB → item âm thanh xuất hiện tại playhead với độ dài thật của tệp, phát cùng preview; tệp sai loại/quá lớn bị từ chối có thông báo; tệp được lưu cùng project.",
+        "source": "REQ-012, BR-012"
+      },
+      {
+        "id": "AC-013",
+        "requirements": [
+          "REQ-013"
+        ],
+        "description": "Đặt âm lượng 50% cho nhạc nền và 150% cho clip → preview nghe theo (gain tối đa 100% trong preview nếu trình duyệt giới hạn, ghi chú) và giá trị được gửi vào spec xuất; ngoài 0–400% bị chặn.",
+        "source": "REQ-013, BR-007"
+      },
+      {
+        "id": "AC-014",
+        "requirements": [
+          "REQ-014"
+        ],
+        "description": "Bật Tắt tiếng clip → preview không phát tiếng clip đó, file xuất có đoạn đó im lặng (nhạc nền vẫn còn).",
+        "source": "REQ-014"
+      },
+      {
+        "id": "AC-015",
+        "requirements": [
+          "REQ-015"
+        ],
+        "description": "Đặt fade in 1 s / fade out 2 s → âm lượng tăng/giảm tuyến tính ở preview và file xuất; tổng fade > độ dài item bị chặn (BR-007).",
+        "source": "REQ-015, BR-007"
+      }
+    ],
+    "assumptions": [
+      "Preview chuyển cảnh là mô phỏng gần đúng (crossfade CSS hai thẻ video); file xuất là chuẩn cuối cùng. Âm lượng > 100% trong preview dùng Web Audio GainNode nếu khả dụng, không thì giới hạn 100% chỉ ở preview."
+    ],
+    "openQuestions": [],
+    "blockers": [
+      "Chỉ bắt đầu khi các plan phụ thuộc đã DONE: docs/plans/capcut-gd2-thuoc-tinh-20261216.json."
+    ],
+    "technicalSolution": "Model AudioItem/MediaAsset ở GĐ0; validateAudio (packages/editor-adapter/src/overlays.ts) cho BR-007.\n\n3. UI (src/features/editor/, tách khỏi src/App.tsx, giữ class CSS/layout hiện có):\n- Preview.tsx: một thẻ <video> cho clip hiện tại (thêm thẻ thứ hai khi trong vùng chuyển cảnh), seek theo sourceTimeAt, playbackRate = speed, CSS transform/opacity/filter; overlay DOM cho text/phụ đề/sticker trong khoảng thời gian; <audio> cho mỗi AudioItem đồng bộ với đồng hồ playhead (requestAnimationFrame, resync khi lệch > 150 ms); volume/mute/fade tính mỗi frame.\n- importers.ts: đọc tệp âm thanh (kiểm loại/kích thước, lấy duration qua HTMLAudioElement metadata), PNG sticker (kiểm image/png, kích thước), SRT (File.text() → parseSrt từ packages/editor-adapter/src/captions.ts).\n\ngainAt(item, t) trong composition.ts: fade tuyến tính giống afade của ffmpeg để GĐ6 dùng cùng công thức.",
+    "tasks": [
+      {
+        "id": "TASK-010",
+        "title": "Âm thanh: import nhạc nền, âm lượng, tắt tiếng, fade in/out",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Giai đoạn 4.",
+        "requirements": [
+          "REQ-012",
+          "REQ-013",
+          "REQ-014",
+          "REQ-015",
+          "BR-007",
+          "BR-012"
+        ],
+        "acceptanceCriteria": [
+          "AC-012",
+          "AC-013",
+          "AC-014",
+          "AC-015"
+        ],
+        "inScope": "Nút Âm thanh mở chọn tệp audio/*; lưu MediaAsset vào project.mediaAssets; AudioItem tại playhead với duration thật; panel Media liệt kê tệp âm thanh; Properties âm thanh (âm lượng 0–400, mute, fade in/out, cắt) cho AudioItem và VideoItem; preview phát <audio> đồng bộ đồng hồ, áp volume/mute/fade (GainNode Web Audio cho > 100% nếu khả dụng).",
+        "outOfScope": "Ghi âm, tách nhạc, beat detection, waveform chi tiết (chỉ hiển thị khối màu).",
+        "dependencies": [
+          "TASK-007"
+        ],
+        "approach": "1. importers.readAudio: kiểm MIME audio/*, ≤ 80 MB, lấy duration qua HTMLAudioElement loadedmetadata. 2. onUpdate({ mediaAssets }) ngay khi import (asset không thuộc undo; item thì có). 3. gainAt(item, t) trong composition.ts dùng cho preview và để thống nhất công thức fade với ffmpeg afade (tuyến tính). 4. validateAudio từ overlays.ts trong reducer. 5. Hiển thị asset âm thanh trong EditorMediaPanel (App.tsx) dạng danh sách đơn giản.",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/importers.ts",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "readAudio.",
+            "verification": "Tạo ở TASK-009."
+          },
+          {
+            "path": "src/features/editor/composition.ts",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "gainAt (volume/mute/fade).",
+            "verification": "Tạo ở TASK-002."
+          },
+          {
+            "path": "src/features/editor/Preview.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Phát audio item, áp gain cho video.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/PropertiesPanel.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Nhóm trường Âm thanh.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/Timeline.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Bật nút Âm thanh, input file ẩn.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/App.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "EditorMediaPanel liệt kê mediaAssets âm thanh/ảnh.",
+            "verification": "Đã đọc (EditorMediaPanel dòng 385-392)."
+          },
+          {
+            "path": "tests/editor/timeline.test.ts",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Test gainAt và chặn fade vượt độ dài.",
+            "verification": "Tạo ở TASK-001."
+          }
+        ],
+        "test": "TST-012: import mp3 30 s → item 30 s tại playhead, phát cùng preview; tệp .txt hoặc > 80 MB bị từ chối; TST-013: âm lượng 50% nghe nhỏ hơn, 500% bị chặn; TST-014: mute clip → im; TST-015: fade 1 s/2 s, gainAt(t) đúng tại 0, 0.5 s, cuối (node test); fade tổng > độ dài bị chặn.",
+        "doneWhen": "Phần preview/UI của AC-012..015 đạt; test Node pass."
+      }
+    ],
+    "executionOrder": [
+      "TASK-010"
+    ],
+    "codingGroups": [
+      {
+        "name": "GĐ4 Âm thanh",
+        "taskIds": [
+          "TASK-010"
+        ],
+        "dependsOnGroups": [
+          "GĐ2 Thuộc tính"
+        ]
+      }
+    ],
+    "traceability": [
+      {
+        "requirementId": "REQ-012",
+        "acceptanceCriteria": [
+          "AC-012"
+        ],
+        "tasks": [
+          "TASK-010"
+        ],
+        "test": "TST-012 thủ công import âm thanh hợp lệ/sai loại/quá lớn; xuất trong TST-022.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-013",
+        "acceptanceCriteria": [
+          "AC-013"
+        ],
+        "tasks": [
+          "TASK-010"
+        ],
+        "test": "TST-013 thủ công âm lượng + node gainAt + cargo test args volume (TST-022b).",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-014",
+        "acceptanceCriteria": [
+          "AC-014"
+        ],
+        "tasks": [
+          "TASK-010"
+        ],
+        "test": "TST-014 thủ công mute preview + nghe file xuất (TST-022).",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-015",
+        "acceptanceCriteria": [
+          "AC-015"
+        ],
+        "tasks": [
+          "TASK-010"
+        ],
+        "test": "TST-015 node gainAt/validateAudio + cargo test afade (TST-022b) + nghe file xuất.",
+        "result": "Not Run"
+      }
+    ],
+    "remainingRisks": [
+      {
+        "description": "Preview đa track trong webview khó đồng bộ chính xác (seek trễ, nhiều thẻ media, chuyển cảnh chỉ mô phỏng), có thể lệch so với file xuất.",
+        "mitigation": "Dùng chung composition.ts cho thời gian (BR-011), resync khi lệch > 150 ms; ghi rõ preview chuyển cảnh là gần đúng; file xuất là chuẩn."
+      },
+      {
+        "description": "Gửi base64 qua IPC tăng ~33% dung lượng và bộ nhớ; project lớn (gần 500 MB) có thể chậm hoặc vượt bộ nhớ.",
+        "mitigation": "Giữ giới hạn hiện có; nếu vượt thì chặn trước khi gửi. Chuyển sang ghi tệp tạm/stream là thay đổi riêng ngoài phạm vi."
+      },
+      {
+        "description": "Lưu toàn bộ project (kèm Blob) vào IndexedDB mỗi lần chỉnh có thể chậm khi project lớn.",
+        "mitigation": "Debounce 400 ms, không lưu khi đang kéo; đo thời gian lưu trong smoke test, tách store asset là thay đổi riêng nếu cần."
+      },
+      {
+        "description": "Các giả định chưa chốt (track Video nối tiếp, 'Cắt' là trim, danh sách font/bộ lọc/chuyển cảnh/tốc độ, độ phân giải 720p) có thể khác mong muốn.",
+        "mitigation": "Đã ghi trong openQuestions; đều là lựa chọn đảo ngược được trong timelineModel/effects/size_for."
+      }
+    ]
+  }
+}

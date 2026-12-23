@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-messenger-api-status"
+description = "Enables the messenger_api_status command without any pre-configured scope."
+commands.allow = ["messenger_api_status"]
+
+[[permission]]
+identifier = "deny-messenger-api-status"
+description = "Denies the messenger_api_status command without any pre-configured scope."
+commands.deny = ["messenger_api_status"]

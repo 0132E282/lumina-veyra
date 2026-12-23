@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-messenger-connect"
+description = "Enables the messenger_connect command without any pre-configured scope."
+commands.allow = ["messenger_connect"]
+
+[[permission]]
+identifier = "deny-messenger-connect"
+description = "Denies the messenger_connect command without any pre-configured scope."
+commands.deny = ["messenger_connect"]

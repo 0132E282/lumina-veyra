@@ -1,0 +1,863 @@
+{
+  "title": "Lumina Veyra: Media library, adapter OpenCut, timeline, overlay/SRT và render worker",
+  "description": "Plan con Media và editor (G3) của roadmap Lumina Veyra: TASK-016, TASK-017, TASK-018, TASK-019, TASK-020 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1).",
+  "tags": [
+    "media",
+    "editor",
+    "opencut",
+    "timeline",
+    "render",
+    "ffmpeg",
+    "lumina-veyra"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "G3 Media và editor OpenCut: Import/edit/save/reopen/export hai OS; artifact verified, cancel/crash và RAM đạt budget đã chốt.",
+      "inScope": "Task TASK-016, TASK-017, TASK-018, TASK-019, TASK-020 của plan gốc docs/plans/lumina-veyra-full-system-20261212.json (milestone G3); yêu cầu REQ-013, REQ-014, REQ-015, REQ-016, REQ-017, REQ-024, BR-006, BR-007.",
+      "outOfScope": "Task thuộc plan con khác: Nền tảng desktop (G0+G1) (TASK-001, TASK-002, TASK-003, TASK-004, TASK-005, TASK-015), Email và giao tiếp (G2) (TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011), Chat cá nhân (G5) (TASK-012, TASK-013, TASK-014, TASK-030), Đăng bài và lịch (G4) (TASK-021, TASK-022, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027), AI Video (G7+G8+G9) (TASK-033, TASK-034, TASK-035, TASK-036), Voice-over EverAI (G10) (TASK-037), Hardening và phát hành (G6) (TASK-028, TASK-029, TASK-031, TASK-032). Không commit/push/deploy, không ghi real database, không gửi dữ liệu ra ngoài/không gọi provider có tính phí ngoài test account/kịch bản được phép (planningNotes plan gốc).",
+      "currentState": "Trạng thái task theo plan gốc (giữ nguyên, không cập nhật ở bước chia plan): BLOCKED=4, IN_PROGRESS=1. Chi tiết: TASK-016 IN_PROGRESS; TASK-017 BLOCKED; TASK-018 BLOCKED; TASK-019 BLOCKED; TASK-020 BLOCKED. Evidence từng task giữ nguyên trong trường evidence. Lệch đường dẫn khi lập plan con 2026-12-16: thư mục apps/desktop/ không còn trong repo (source desktop nằm ở src/ và src-tauri/ gốc); filesToChange gốc giữ nguyên, coder phải ánh xạ trước khi sửa.",
+      "phase": "Media và editor (G3)",
+      "roadmap": "docs/plans/lumina-veyra-roadmap-20261216.json",
+      "sourcePlan": "docs/plans/lumina-veyra-full-system-20261212.json",
+      "milestones": [
+        "G3"
+      ],
+      "dependsOnPlans": [
+        {
+          "plan": "Nền tảng desktop (G0+G1)",
+          "path": "docs/plans/lumina-nen-tang-desktop-20261216.json",
+          "requiredTasks": [
+            "TASK-002",
+            "TASK-003",
+            "TASK-015"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "Đăng bài và lịch (G4)",
+        "AI Video (G7+G8+G9)",
+        "Hardening và phát hành (G6)"
+      ],
+      "externalTaskDependencies": [
+        "TASK-002",
+        "TASK-003",
+        "TASK-015"
+      ],
+      "filesToChange": [
+        "apps/desktop/src/features/editor/EditorPage.tsx",
+        "apps/desktop/src/features/editor/ExportDialog.tsx",
+        "apps/desktop/src/features/editor/Inspector.tsx",
+        "apps/desktop/src/features/media/MediaPage.tsx",
+        "crates/core/src/projects.rs",
+        "crates/media/src/assets.rs",
+        "crates/media/src/proxy.rs",
+        "crates/media/src/render_jobs.rs",
+        "crates/media/src/render_plan.rs",
+        "packages/editor-adapter/src/captions.ts",
+        "packages/editor-adapter/src/commands.ts",
+        "packages/editor-adapter/src/index.ts",
+        "packages/editor-adapter/src/overlays.ts",
+        "tests/editor/timeline.test.ts",
+        "third_party/opencut/NOTICE",
+        "third_party/opencut/UPSTREAM.json",
+        "workers/media/src/main.rs"
+      ],
+      "confirmedDecisions": [
+        "Video quản lý/biên tập/hẹn giờ đa nền tảng",
+        "Source editor OpenCut-app/OpenCut",
+        "Giữ nguyên workspace chỉnh sửa chính: Media, preview ở giữa, inspector/thuộc tính và timeline; mọi bước chuẩn bị tạo video nằm trong Chat AI bên phải.",
+        "Người dùng xác nhận có thể bắt đầu triển khai theo plan ngay sau khi plan được chốt; từng bước vẫn tuân theo dependency và provider/cost/data gates đã nêu."
+      ],
+      "taskAcceptancePolicy": "AC cấp yêu cầu được nghiệm thu tổng hợp sau các task đóng góp. Mỗi task nghiệm thu đúng phạm vi inScope và test/doneWhen riêng; không coi bootstrap phải hoàn tất mọi màn hình, và không đánh toàn REQ DONE chỉ vì một task thành phần xong.",
+      "idNamespaceNote": "Mã TASK/REQ/BR/AC trong plan này là mã của plan gốc docs/plans/lumina-veyra-full-system-20261212.json; roadmap CapCut dùng bộ mã riêng trùng số (TASK-001.., REQ-001..), khi tham chiếu chéo phải ghi kèm tên plan (vd capcut-gd1:TASK-004).",
+      "capcutOverlap": [
+        {
+          "luminaTask": "TASK-016",
+          "capcutPlans": [
+            "docs/plans/capcut-gd0-nen-tang-20261216.json",
+            "docs/plans/capcut-gd4-am-thanh-20261216.json"
+          ],
+          "capcutTasks": [
+            "capcut-gd0:TASK-001 (MediaAsset trong VideoProject)",
+            "capcut-gd4:TASK-010 (import nhạc nền)"
+          ],
+          "overlap": "Một phần: CapCut lưu mediaAssets (audio/ảnh) dạng Blob trong IndexedDB cho editor; TASK-016 là media library managed filesystem + metadata/proxy/relink.",
+          "proposedBoundary": "Đề xuất, chờ user chốt Q-CAPCUT-01..03: Không nhân đôi: CapCut chỉ thêm asset phục vụ timeline IndexedDB; import/proxy/relink/managed lifecycle vẫn thuộc TASK-016."
+        },
+        {
+          "luminaTask": "TASK-018",
+          "capcutPlans": [
+            "docs/plans/capcut-gd0-nen-tang-20261216.json",
+            "docs/plans/capcut-gd1-timeline-20261216.json",
+            "docs/plans/capcut-gd2-thuoc-tinh-20261216.json"
+          ],
+          "capcutTasks": [
+            "capcut-gd0:TASK-001..003",
+            "capcut-gd1:TASK-004..006",
+            "capcut-gd2:TASK-007"
+          ],
+          "overlap": "Trùng chức năng: split/trim/move/delete, undo/redo, preview theo playhead, panel thuộc tính. Khác kiến trúc: CapCut là reducer React + IndexedDB, chỉ 1 track video nối tiếp; TASK-018 đi qua EditorAdapter OpenCut, revision/optimistic concurrency (BR-006) và AC-015 yêu cầu 2 video track.",
+          "proposedBoundary": "Đề xuất, chờ user chốt Q-CAPCUT-01..03: UI/thao tác timeline lấy từ CapCut; TASK-018 không làm lại UI đó mà giữ phạm vi adapter commands, revision save/reopen và yêu cầu AC-015 chưa phủ (2 video track, autosave lỗi không mất dirty state)."
+        },
+        {
+          "luminaTask": "TASK-019",
+          "capcutPlans": [
+            "docs/plans/capcut-gd3-van-ban-phu-de-20261216.json",
+            "docs/plans/capcut-gd4-am-thanh-20261216.json",
+            "docs/plans/capcut-gd5-hieu-ung-20261216.json"
+          ],
+          "capcutTasks": [
+            "capcut-gd3:TASK-008, TASK-009",
+            "capcut-gd4:TASK-010",
+            "capcut-gd5:TASK-011, TASK-012"
+          ],
+          "overlap": "Trùng: text tiếng Việt, phụ đề SRT, volume/mute/fade, sticker/ảnh phủ. Đã có engine-agnostic packages/editor-adapter/src/captions.ts và overlays.ts (evidence TASK-019) mà CapCut tái sử dụng (validateAudio).",
+          "proposedBoundary": "Đề xuất, chờ user chốt Q-CAPCUT-01..03: Không nhân đôi: captions.ts/overlays.ts là nguồn chung; UI text/SRT/audio theo CapCut. TASK-019 còn lại: Inspector theo EditorAdapter, preset 9:16/16:9/1:1 không stretch và preview/export cùng semantics trên engine được chọn."
+        },
+        {
+          "luminaTask": "TASK-020",
+          "capcutPlans": [
+            "docs/plans/capcut-gd6-xuat-composition-20261216.json"
+          ],
+          "capcutTasks": [
+            "capcut-gd6:TASK-013..015"
+          ],
+          "overlap": "Trùng: xuất MP4 phản ánh chỉnh sửa. CapCut dùng lệnh Tauri video_export + ffmpeg filter_complex; TASK-020 yêu cầu durable render job/worker, progress/cancel, probe/checksum/atomic finalize, RAM/disk guard (AC-017, BR-006).",
+          "proposedBoundary": "Đề xuất, chờ user chốt Q-CAPCUT-01..03: Không nhân đôi: CapCut xây CompositionSpec + filter_complex; TASK-020 bọc thành render job bền vững, cancel/crash, artifact bất biến. Cần user chốt có dùng CompositionSpec của CapCut làm render plan hay không (openQuestions)."
+        }
+      ],
+      "relatedPlans": [
+        "docs/plans/capcut-editor-features-20261216.json"
+      ]
+    },
+    "requirements": [
+      {
+        "id": "REQ-013",
+        "title": "Media library có import, metadata, proxy và relink",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-013"
+        ]
+      },
+      {
+        "id": "REQ-014",
+        "title": "Tích hợp editor dựa source OpenCut qua adapter có version",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-014"
+        ]
+      },
+      {
+        "id": "REQ-015",
+        "title": "Timeline nhiều track, split/trim/move, undo/redo, save/reopen",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-015"
+        ]
+      },
+      {
+        "id": "REQ-016",
+        "title": "Text Việt, ảnh phủ, audio/fade, phụ đề SRT và preset tỉ lệ",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-016"
+        ]
+      },
+      {
+        "id": "REQ-017",
+        "title": "Export video nền, progress/cancel và artifact bất biến",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-017"
+        ]
+      },
+      {
+        "id": "REQ-024",
+        "title": "UI tiếng Việt, bàn phím, accessibility và editor workspace",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-024"
+        ]
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-006",
+        "title": "Project/render/post dùng revision bất biến và optimistic concurrency",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-031"
+        ]
+      },
+      {
+        "id": "BR-007",
+        "title": "Quyền native và secret chỉ qua boundary allowlist",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-032"
+        ]
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-013",
+        "requirements": [
+          "REQ-013"
+        ],
+        "criterion": "Import video/ảnh/audio hợp lệ thành asset quản lý, proxy metadata có state; media thiếu có relink kiểm identity; delete không xóa file nguồn ngoài app.",
+        "testIds": [
+          "TST-013"
+        ]
+      },
+      {
+        "id": "AC-014",
+        "requirements": [
+          "REQ-014"
+        ],
+        "criterion": "Pin source OpenCut, notices và patch manifest; adapter có capability và document version; import/edit/save/reopen/export spike pass native hai OS trước nghiệm thu.",
+        "testIds": [
+          "TST-014"
+        ]
+      },
+      {
+        "id": "AC-015",
+        "requirements": [
+          "REQ-015"
+        ],
+        "criterion": "Project có 2 video track, audio và text thực hiện split/trim/move/delete, undo/redo; mở lại khớp revision và autosave lỗi không mất dirty state.",
+        "testIds": [
+          "TST-015"
+        ]
+      },
+      {
+        "id": "AC-016",
+        "requirements": [
+          "REQ-016"
+        ],
+        "criterion": "Text Việt, overlay, volume/mute/fade và nhập/sửa SRT hiển thị/ra file đúng trên fixture; preset 9:16,16:9,1:1 không stretch sai.",
+        "testIds": [
+          "TST-016"
+        ]
+      },
+      {
+        "id": "AC-017",
+        "requirements": [
+          "REQ-017"
+        ],
+        "criterion": "Export đúng project revision, output được probe/hash trước ready; cancel/crash không sinh artifact ready giả; UI inbox dùng được trong khi export.",
+        "testIds": [
+          "TST-017"
+        ]
+      },
+      {
+        "id": "AC-024",
+        "requirements": [
+          "REQ-024"
+        ],
+        "criterion": "17 màn hình đặc tả có loading/empty/error/offline/permission/unknown phù hợp; tiếng Việt, keyboard, focus/200% scale và contrast được kiểm có evidence.",
+        "testIds": [
+          "TST-024"
+        ]
+      },
+      {
+        "id": "AC-031",
+        "requirements": [
+          "BR-006"
+        ],
+        "criterion": "Stale save bị conflict; sửa project không đổi artifact lịch cũ; grant gắn revision/hash.",
+        "testIds": [
+          "TST-031"
+        ]
+      },
+      {
+        "id": "AC-032",
+        "requirements": [
+          "BR-007"
+        ],
+        "criterion": "Custom command/resource/account/path đều kiểm ở Rust; worker media không có provider token.",
+        "testIds": [
+          "TST-032"
+        ]
+      }
+    ],
+    "assumptions": [
+      "Tauri host đề xuất, chốt sau native/OpenCut spike.",
+      "OpenCut classic là ứng viên tách editor do upstream dẫn chiếu; rewrite GPUI không thay stack React.",
+      "Mục tiêu hiệu năng là ngân sách cần đo, không phải benchmark."
+    ],
+    "openQuestions": [
+      "Q-003: Chốt corpus/cấu hình tối thiểu và quy mô media sau spike, chưa cam kết deadline.",
+      "Q-CAPCUT-01: Roadmap CapCut (docs/plans/capcut-editor-features-20261216.json) loại trừ OpenCut và SQLite, còn TASK-017/018/020 yêu cầu EditorAdapter OpenCut + revision SQLite. CapCut là đường triển khai thay thế/tạm thời cho editor hay chỉ là prototype UI? Kết quả quyết định TASK-017/018 còn cần làm gì và REQ-014 có giữ OpenCut bắt buộc không.",
+      "Q-CAPCUT-02: render_plan của TASK-020 (crates/media/src/render_plan.rs) và CompositionSpec + filter_complex của capcut-gd6 có hợp nhất thành một không? Plan này không tự chọn.",
+      "Q-CAPCUT-03: CapCut chỉ có 1 track video nối tiếp (capcut BR-001) trong khi AC-015 yêu cầu project có 2 video track; cần chốt AC-015 hay mở rộng CapCut.",
+      "Q-PATH-01: Xem plan Nền tảng desktop — filesToChange gốc dùng apps/desktop/ nhưng thư mục không còn; cần chốt ánh xạ sang src/, src-tauri/."
+    ],
+    "blockers": [
+      "GATE-EDITOR: chưa chạy OpenCut native spike trên hai OS; chặn kết luận tích hợp/export editor đã đạt.",
+      "PATH-DRIFT (ghi nhận khi chia plan): TASK-016: apps/desktop/src/features/media/MediaPage.tsx | TASK-018: apps/desktop/src/features/editor/EditorPage.tsx | TASK-019: apps/desktop/src/features/editor/Inspector.tsx | TASK-020: apps/desktop/src/features/editor/ExportDialog.tsx"
+    ],
+    "technicalSolution": "Trích từ technicalSolution của plan gốc docs/plans/lumina-veyra-full-system-20261212.json, chỉ phần liên quan Media và editor (G3):\nĐọc thiết kế canonical ở system/architecture.md, system/data-and-contracts.md, system/integrations.md, system/video-pipeline.md và design/ux-ui.md.\nLuồng: React UI → Tauri typed IPC → Rust services → repositories/vault/connectors. SQLite local điều phối một writer và durable jobs. Không HTTP loopback mặc định hoặc SQL trực tiếp từ UI.\nEmail/chat từ xa là nguồn chuẩn; nháp/project/post/schedule local là nguồn chuẩn; cursor transaction với sync page. Media lớn ở managed filesystem, metadata và immutable references ở DB.\nOpenCut: spike source pin classic/rewrite, không ép GPUI vào React. Adapter bọc OpenCut document/version, asset resolver, commands và render plan; native export/codec/peak memory gate trước vendoring/integration release.\nTriển khai ngoài máy và external writes không được thực hiện bởi plan này. Các native/provider acceptance cần kịch bản và tài khoản test được phép; không tự gửi/đăng trong lúc chỉ làm tài liệu.\n\nPhụ thuộc chéo plan con (từ dependencies gốc):\n- TASK-002 (Nền tảng desktop (G0+G1)) cần cho: TASK-016\n- TASK-003 (Nền tảng desktop (G0+G1)) cần cho: TASK-016, TASK-017\n- TASK-015 (Nền tảng desktop (G0+G1)) cần cho: TASK-017, TASK-020\n\nRanh giới với roadmap CapCut: xem meta.capcutOverlap. Plan này không tạo task mới cho timeline/text/audio/export; các task CapCut được tham chiếu, không sao chép.",
+    "tasks": [
+      {
+        "id": "TASK-016",
+        "title": "Media library và managed file lifecycle",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-013",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-013",
+          "AC-032"
+        ],
+        "inScope": "Import media qua native picker vào managed storage bằng streamed temp copy + hash/atomic rename; probe metadata, tạo thumbnail/proxy/waveform job, relink theo identity và chỉ GC khi không còn project/render/job pin. Không xóa source ngoài app.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-002",
+          "TASK-003"
+        ],
+        "approach": "Native picker, streamed managed copy/hash/probe, proxy queue, asset refs/relink và GC pins.",
+        "test": "Đường dẫn Unicode/traversal/symlink, file lớn/format lỗi, disk full, relink khác hash và xóa asset còn được dùng.",
+        "testIds": [
+          "TST-013",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Đường dẫn Unicode/traversal/symlink, file lớn/format lỗi, disk full, relink khác hash và xóa asset còn được dùng. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/media/src/assets.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the assets.rs module in crates/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/media/MediaPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/media/src/proxy.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the proxy.rs module in crates/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/video-pipeline.md"
+        ],
+        "milestone": "G3",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "cargo test (crates/media): 8 passed (Unicode, traversal/symlink, 24MB stream, bad format, simulated disk full, relink mismatch, pinned delete, GC). Not done: native picker, ffprobe/proxy executor, MediaPage wiring."
+        ]
+      },
+      {
+        "id": "TASK-017",
+        "title": "Nhập subset OpenCut và adapter project version",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-014",
+          "REQ-015",
+          "BR-006",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-014",
+          "AC-015",
+          "AC-031",
+          "AC-032"
+        ],
+        "inScope": "Sau gate TASK-015, nhập subset OpenCut được phép kèm upstream pin/notice/patch manifest; implement versioned project adapter, asset resolver, save/load serialization và expectedRevision conflict; chặn schema mới hơn.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-015",
+          "TASK-016"
+        ],
+        "approach": "Vendor subset đã qua gate và giữ notice/patches; implement asset resolver, document serialization và optimistic save.",
+        "test": "Project round-trip qua restart, unknown schema rejected, stale autosave conflict; engine/version/asset identity không đổi.",
+        "testIds": [
+          "TST-014",
+          "TST-015",
+          "TST-031",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Project round-trip qua restart, unknown schema rejected, stale autosave conflict; engine/version/asset identity không đổi. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "third_party/opencut/UPSTREAM.json",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Typed fixture/configuration for the task behavior; no secrets or unverified provider claims.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "third_party/opencut/NOTICE",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the NOTICE module in third_party/opencut, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "packages/editor-adapter/src/index.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in packages/editor-adapter/src: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/projects.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the projects.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/video-pipeline.md"
+        ],
+        "milestone": "G3",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Gate TASK-015 not passed, so no OpenCut vendored (no UPSTREAM.json/NOTICE). Engine-agnostic crates/core/src/projects.rs tested (3 passed: restart round-trip, unknown schema rejected, stale save CONFLICT, engine/asset identity). packages/editor-adapter/src/index.ts is types only."
+        ]
+      },
+      {
+        "id": "TASK-018",
+        "title": "Timeline edit và undo/redo trong workspace",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-015",
+          "REQ-024",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-015",
+          "AC-024",
+          "AC-031"
+        ],
+        "inScope": "Xây workspace editor dùng OpenCut adapter với video/image/audio/text tracks và split/trim/move/delete/zoom/snap, undo/redo, keyboard alternative, autosave revision; interactive playhead không tạo IPC write mỗi frame.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-017"
+        ],
+        "approach": "OpenCut-based multi-track UI, split/trim/move/delete/zoom/snap; command boundaries và local interactive state.",
+        "test": "2 video tracks + text/audio; trim frame boundary, undo/redo/reopen, keyboard selection; không IPC mỗi frame.",
+        "testIds": [
+          "TST-015",
+          "TST-024",
+          "TST-031"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: 2 video tracks + text/audio; trim frame boundary, undo/redo/reopen, keyboard selection; không IPC mỗi frame. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/features/editor/EditorPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "packages/editor-adapter/src/commands.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the commands.ts module in packages/editor-adapter/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/editor/timeline.test.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/video-pipeline.md"
+        ],
+        "milestone": "G3",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Depends on TASK-017 (blocked by TASK-015 OpenCut native gate); nothing implemented."
+        ]
+      },
+      {
+        "id": "TASK-019",
+        "title": "Text, overlay, audio và phụ đề SRT",
+        "status": "BLOCKED",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-016",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-016",
+          "AC-031"
+        ],
+        "inScope": "Thêm text/overlay tiếng Việt với font/license handling, ảnh phủ, audio volume/mute/fade, SRT parse/edit và 9:16/16:9/1:1 presets; chỉ bật operation được EditorAdapter preview/export xác nhận hỗ trợ.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-018"
+        ],
+        "approach": "Map feature thực sự hỗ trợ; Unicode/font license, volume/mute/fade, SRT parse/edit và aspect presets.",
+        "test": "Text Việt/font fallback, SRT invalid/overlap, 9:16/16:9/1:1, audio start/end; preview/export cùng semantics.",
+        "testIds": [
+          "TST-016",
+          "TST-031"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Text Việt/font fallback, SRT invalid/overlap, 9:16/16:9/1:1, audio start/end; preview/export cùng semantics. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "packages/editor-adapter/src/overlays.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the overlays.ts module in packages/editor-adapter/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "packages/editor-adapter/src/captions.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the captions.ts module in packages/editor-adapter/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/editor/Inspector.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/video-pipeline.md"
+        ],
+        "milestone": "G3",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Depends on TASK-018 (OpenCut gate). Engine-agnostic captions.ts/overlays.ts done: node --test 4 passed (SRT invalid/overlap, audio params, presets, VN font fallback). Inspector.tsx and preview/export semantics not done."
+        ]
+      },
+      {
+        "id": "TASK-020",
+        "title": "Render worker, cancel và artifact verification",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-017",
+          "BR-006",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-017",
+          "AC-031",
+          "AC-032"
+        ],
+        "inScope": "Tạo durable render job/worker dựa trên backend được TASK-015 chọn; compile allowlisted render plan, temp output, progress/cancel, probe/checksum/atomic finalize, asset pins và RAM/disk guard; unsupported operation chặn export.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-015",
+          "TASK-016",
+          "TASK-018",
+          "TASK-019"
+        ],
+        "approach": "Chọn backend bằng spike, native compiler allowlist nếu cần; output temp/probe/hash/atomic finalize, resource budget.",
+        "test": "Fixture 10 phút/VFR/rational FPS, A/V drift, RAM, disk full, cancel/crash; partial output không được ready hoặc gửi publisher.",
+        "testIds": [
+          "TST-017",
+          "TST-031",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Fixture 10 phút/VFR/rational FPS, A/V drift, RAM, disk full, cancel/crash; partial output không được ready hoặc gửi publisher. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "workers/media/src/main.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the main.rs module in workers/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/media/src/render_plan.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the render_plan.rs module in crates/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/media/src/render_jobs.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the render_jobs.rs module in crates/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/editor/ExportDialog.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/video-pipeline.md"
+        ],
+        "milestone": "G3",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Depends on TASK-015/018/019. Only media/render_plan.rs (4 tests: allowlist, unsupported-op block, finalize/verify, disk/RAM guard). No worker, no renderer, no cancel/crash fixtures."
+        ]
+      }
+    ],
+    "executionOrder": [
+      "TASK-016",
+      "TASK-017",
+      "TASK-018",
+      "TASK-019",
+      "TASK-020"
+    ],
+    "milestones": [
+      {
+        "id": "G3",
+        "title": "Media và editor OpenCut",
+        "tasks": [
+          "TASK-016",
+          "TASK-017",
+          "TASK-018",
+          "TASK-019",
+          "TASK-020"
+        ],
+        "exitCriteria": "Import/edit/save/reopen/export hai OS; artifact verified, cancel/crash và RAM đạt budget đã chốt.",
+        "size": "XL"
+      }
+    ],
+    "codingGroups": [
+      {
+        "id": "CG-06",
+        "title": "OpenCut spike, media và editor",
+        "tasks": [
+          "TASK-016",
+          "TASK-017",
+          "TASK-018",
+          "TASK-019",
+          "TASK-020"
+        ],
+        "dependsOnGroups": [
+          "CG-01",
+          "CG-02"
+        ],
+        "note": "Nhóm gốc gồm TASK-015, TASK-016, TASK-017, TASK-018, TASK-019, TASK-020; task còn lại thuộc plan con khác."
+      }
+    ],
+    "traceability": [
+      {
+        "requirement": "REQ-013",
+        "acceptanceCriteria": [
+          "AC-013"
+        ],
+        "tasks": [
+          "TASK-016"
+        ],
+        "tests": [
+          "TST-013"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-014",
+        "acceptanceCriteria": [
+          "AC-014"
+        ],
+        "tasks": [
+          "TASK-017"
+        ],
+        "tests": [
+          "TST-014"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-015",
+        "acceptanceCriteria": [
+          "AC-015"
+        ],
+        "tasks": [
+          "TASK-017",
+          "TASK-018"
+        ],
+        "tests": [
+          "TST-015"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-016",
+        "acceptanceCriteria": [
+          "AC-016"
+        ],
+        "tasks": [
+          "TASK-019"
+        ],
+        "tests": [
+          "TST-016"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-017",
+        "acceptanceCriteria": [
+          "AC-017"
+        ],
+        "tasks": [
+          "TASK-020"
+        ],
+        "tests": [
+          "TST-017"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "REQ-024",
+        "acceptanceCriteria": [
+          "AC-024"
+        ],
+        "tasks": [
+          "TASK-018"
+        ],
+        "tests": [
+          "TST-024"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-001 (Nền tảng desktop (G0+G1))",
+          "TASK-007 (Email và giao tiếp (G2))",
+          "TASK-011 (Email và giao tiếp (G2))",
+          "TASK-021 (Đăng bài và lịch (G4))",
+          "TASK-029 (Hardening và phát hành (G6))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-006",
+        "acceptanceCriteria": [
+          "AC-031"
+        ],
+        "tasks": [
+          "TASK-017",
+          "TASK-018",
+          "TASK-019",
+          "TASK-020"
+        ],
+        "tests": [
+          "TST-031"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-003 (Nền tảng desktop (G0+G1))",
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-021 (Đăng bài và lịch (G4))",
+          "TASK-022 (Đăng bài và lịch (G4))",
+          "TASK-027 (Đăng bài và lịch (G4))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      },
+      {
+        "requirement": "BR-007",
+        "acceptanceCriteria": [
+          "AC-032"
+        ],
+        "tasks": [
+          "TASK-016",
+          "TASK-017",
+          "TASK-020"
+        ],
+        "tests": [
+          "TST-032"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-002 (Nền tảng desktop (G0+G1))",
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-006 (Email và giao tiếp (G2))",
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-010 (Email và giao tiếp (G2))",
+          "TASK-012 (Chat cá nhân (G5))",
+          "TASK-013 (Chat cá nhân (G5))",
+          "TASK-014 (Chat cá nhân (G5))",
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-029 (Hardening và phát hành (G6))",
+          "TASK-030 (Chat cá nhân (G5))",
+          "TASK-031 (Hardening và phát hành (G6))",
+          "TASK-032 (Hardening và phát hành (G6))"
+        ]
+      }
+    ],
+    "remainingRisks": [
+      "R-001 OpenCut rewrite chưa có engine/API ổn định cho nhu cầu; classic extraction có Next/WASM/codec dependencies. Giảm bằng pin + native spike và adapter.",
+      "R-007 Native webview codec/font/memory khác OS; classic BufferTarget có nguy cơ RAM cao; test corpus và worker/export gate.",
+      "R-013 OpenCut rewrite chưa công bố API/headless; batch auto-assembly/export còn phụ thuộc native spike/classic adapter.",
+      "Trùng phạm vi với roadmap CapCut (timeline/text/audio/export) có thể dẫn tới hai implementation song song; giảm bằng bảng capcutOverlap và chốt Q-CAPCUT-01..03 trước khi coder nhận TASK-018/019/020."
+    ]
+  }
+}

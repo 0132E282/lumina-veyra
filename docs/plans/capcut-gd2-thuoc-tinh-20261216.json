@@ -1,0 +1,228 @@
+{
+  "title": "CapCut GĐ2: Panel Thuộc tính clip (vị trí, kích thước, xoay, độ mờ, tốc độ, cắt)",
+  "description": "Plan con GĐ2 Thuộc tính của roadmap CapCut editor: Panel Thuộc tính chỉnh được clip đang chọn và preview phản ánh ngay. Phụ thuộc: GĐ1 Timeline.",
+  "tags": [
+    "editor",
+    "properties",
+    "react",
+    "capcut-editor"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "Panel Thuộc tính chỉnh được clip đang chọn và preview phản ánh ngay.",
+      "inScope": "Task TASK-007 của roadmap docs/plans/capcut-editor-features-20261216.json; REQ REQ-016, REQ-017, REQ-018.",
+      "outOfScope": "Trường âm thanh (GĐ4), bộ lọc/chuyển cảnh (GĐ5), trường text (GĐ3), xuất (GĐ6). Ngoài phạm vi chung: Không đổi layout workspace (DESIGN.md yêu cầu giữ Media, preview giữa, Thuộc tính, timeline dưới); không thêm nhiều track video chồng (PiP), keyframe, chroma key, AI auto-caption, text-to-speech, template, chuyển sang SQLite, tích hợp OpenCut, cài/bundle ffmpeg, thêm dependency npm/cargo; không sửa luồng tạo video AI/Chat AI.",
+      "currentState": "Đã đọc: src/App.tsx (509 dòng; TimelinePlaceholder, EditorPreview, EditorPropertiesPanel, EditorMediaPanel, SceneItem; nút Undo/Redo/Tách/Thu phóng và công cụ Văn bản/Âm thanh/Phụ đề đang disabled; preview phát nối tiếp scenes có video), src/project.ts (VideoProject, SceneClip{id,title,durationSeconds,description,video?:Blob}, IndexedDB DB_VERSION=1), src/features/media/ExportDialog.tsx (gửi base64 từng clip, poll tiến độ), src-tauri/src/video_export.rs (find_ffmpeg, run_ffmpeg timeout 300s/bước, normalize về 720p/30fps/H.264+AAC, concat demuxer, giới hạn 40 clip/80MB/500MB, size_for 9:16=720x1280), src-tauri/src/lib.rs (đăng ký 4 lệnh video_export), src/components/Icon.tsx (có undo/redo/scissors/zoom/volume/mute...), packages/editor-adapter/src/captions.ts (parseSrt/serializeSrt/parseTimestamp, thời gian ms) và overlays.ts (validateAudio 0..400%, fontStack hỗ trợ tiếng Việt), tests/editor/captions.test.ts (node --test chạy .ts trực tiếp; Node v26.15.0 trên máy). Không có ARCHITECTURE.md gốc; DESIGN.md + docs/design/ux-ui.md yêu cầu giữ nguyên layout editor. Repo không phải git nên không kiểm được thay đổi dở dang bằng git status. scripts/ci.sh tham chiếu apps/desktop (đường dẫn cũ, không còn tồn tại).",
+      "phase": "GĐ2 Thuộc tính",
+      "roadmap": "docs/plans/capcut-editor-features-20261216.json",
+      "dependsOnPlans": [
+        {
+          "plan": "GĐ1 Timeline",
+          "path": "docs/plans/capcut-gd1-timeline-20261216.json",
+          "requiredTasks": [
+            "TASK-004",
+            "TASK-005",
+            "TASK-006"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "GĐ3 Văn bản & Phụ đề",
+        "GĐ4 Âm thanh",
+        "GĐ5 Hiệu ứng"
+      ],
+      "externalTaskDependencies": [
+        "TASK-005",
+        "TASK-006"
+      ],
+      "filesToChange": [
+        "src/features/editor/Preview.tsx",
+        "src/features/editor/PropertiesPanel.tsx",
+        "src/features/editor/composition.ts",
+        "src/styles.css"
+      ]
+    },
+    "requirements": [
+      {
+        "id": "REQ-016",
+        "description": "Panel Thuộc tính chỉnh vị trí (X/Y), kích thước (W/H %), xoay (độ), độ mờ (opacity %) của item được chọn có hình ảnh.",
+        "source": "Yêu cầu người dùng mục 4; các trường đang disabled trong EditorPropertiesPanel"
+      },
+      {
+        "id": "REQ-017",
+        "description": "Panel Thuộc tính chỉnh tốc độ phát của clip video.",
+        "source": "Yêu cầu người dùng mục 4"
+      },
+      {
+        "id": "REQ-018",
+        "description": "Panel Thuộc tính chỉnh 'Cắt' bằng số: thời điểm bắt đầu/kết thúc trong nguồn (trim in/out).",
+        "source": "Yêu cầu người dùng mục 4; trường 'Cắt' hiện có hai ô timecode 00:00:00 trong EditorPropertiesPanel"
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-003",
+        "description": "Trim/Cắt không vượt độ dài nguồn (0 ≤ inMs < outMs ≤ sourceDurationMs); item tối thiểu 100 ms.",
+        "source": "Giả định kỹ thuật, có thể chỉnh"
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-016",
+        "requirements": [
+          "REQ-016"
+        ],
+        "description": "Chỉnh X/Y/W/H/Xoay/Độ mờ của clip, text, sticker → preview cập nhật ngay; giá trị lưu cùng project; file xuất có cùng vị trí/kích thước/góc/độ mờ (sai lệch ≤ 2 px ở độ phân giải xuất).",
+        "source": "REQ-016, BR-011"
+      },
+      {
+        "id": "AC-017",
+        "requirements": [
+          "REQ-017"
+        ],
+        "description": "Đặt tốc độ 2× cho clip 8 s → thời lượng trên timeline thành 4 s, preview phát nhanh gấp đôi, file xuất có đoạn 4 s với tiếng đã đổi tempo.",
+        "source": "REQ-017"
+      },
+      {
+        "id": "AC-018",
+        "requirements": [
+          "REQ-018"
+        ],
+        "description": "Nhập Cắt bắt đầu 00:00:02 kết thúc 00:00:06 → item dùng đoạn nguồn 2–6 s, đồng bộ với kết quả kéo mép; giá trị không hợp lệ bị chặn theo BR-003.",
+        "source": "REQ-018, BR-003"
+      }
+    ],
+    "assumptions": [
+      "'Cắt' trong panel Thuộc tính là trim in/out theo thời gian (khớp hai ô timecode hiện có), không phải crop khung hình.",
+      "Độ phân giải xuất giữ như size_for hiện tại (720x1280, 1280x720, 720x720) và 30 fps; tọa độ X/Y lưu theo px tại độ phân giải này, gốc ở tâm canvas; W/H theo % kích thước vừa khung.",
+      "Tốc độ chọn trong {0.5, 0.75, 1, 1.25, 1.5, 2}; bộ lọc màu: Không, Đen trắng, Sepia, Ấm, Lạnh, Rực rỡ, Nhạt màu; chuyển cảnh: fade, dissolve, wipeleft, wiperight, slideleft, slideright, circleopen."
+    ],
+    "openQuestions": [
+      "'Cắt' có cần thêm crop khung hình (cắt viền ảnh) ngoài trim thời gian không? Plan chỉ làm trim.",
+      "Có cần xuất 1080p (PRESET_SIZES trong overlays.ts là 1080x1920) thay vì 720p hiện tại không?"
+    ],
+    "blockers": [
+      "Chỉ bắt đầu khi các plan phụ thuộc đã DONE: docs/plans/capcut-gd1-timeline-20261216.json."
+    ],
+    "technicalSolution": "Dùng model transform/speed/inMs/outMs từ GĐ0 và preview GĐ1.\n\n3. UI (src/features/editor/, tách khỏi src/App.tsx, giữ class CSS/layout hiện có):\n- PropertiesPanel.tsx: form theo loại item (video: vị trí/kích thước/xoay/độ mờ/tốc độ/cắt/âm lượng/mute/fade/bộ lọc/chuyển cảnh; text: nội dung/font/cỡ/màu/nền/vị trí; subtitle: start/end/text + style track; audio: âm lượng/mute/fade/cắt; sticker: transform/thời gian). Mỗi lần commit trường = một bước undo.\n\n1. MODEL (src/features/editor/timelineModel.ts, thời gian là số nguyên ms như captions.ts):\n\nexportSize(aspectRatio) trong composition.ts khớp size_for Rust (720x1280/1280x720/720x720); X/Y px gốc tâm canvas, W/H %.",
+    "tasks": [
+      {
+        "id": "TASK-007",
+        "title": "Panel Thuộc tính chỉnh vị trí, kích thước, xoay, độ mờ, tốc độ, cắt",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Giai đoạn 2; phụ thuộc timeline đã chọn được item.",
+        "requirements": [
+          "REQ-016",
+          "REQ-017",
+          "REQ-018",
+          "BR-003"
+        ],
+        "acceptanceCriteria": [
+          "AC-016",
+          "AC-017",
+          "AC-018"
+        ],
+        "inScope": "PropertiesPanel đọc item đang chọn: Tên (chỉ đọc theo scene), X/Y px, W/H %, Xoay °, Độ mờ slider+ô số, Tốc độ select preset, Cắt hai ô timecode; commit khi blur/Enter/thả slider = 1 bước undo; preview áp CSS transform/opacity theo giá trị (tỉ lệ px theo kích thước khung preview so với độ phân giải xuất).",
+        "outOfScope": "Trường âm thanh, bộ lọc, chuyển cảnh (TASK-010/011), trường text (TASK-008).",
+        "dependencies": [
+          "TASK-005",
+          "TASK-006"
+        ],
+        "approach": "1. Component field số có parse/validate, hiển thị lỗi inline. 2. Helper exportSize(aspectRatio) trong composition.ts (khớp size_for Rust: 720x1280/1280x720/720x720). 3. Preview áp transform: translate(x*scale, y*scale) rotate() scale theo W/H, opacity.",
+        "filesToChange": [
+          {
+            "path": "src/features/editor/PropertiesPanel.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Form thuộc tính có dữ liệu thật.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/Preview.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Áp transform/opacity cho clip.",
+            "verification": "Tạo ở TASK-003."
+          },
+          {
+            "path": "src/features/editor/composition.ts",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "exportSize, chuyển đổi px xuất ↔ px preview.",
+            "verification": "Tạo ở TASK-002."
+          },
+          {
+            "path": "src/styles.css",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Trạng thái lỗi trường, nhóm trường theo loại item.",
+            "verification": "Đã grep class props-*/prop-row."
+          }
+        ],
+        "test": "TST-016a: chỉnh X=100, W=50%, Xoay 15°, Độ mờ 60% → preview đúng, undo từng trường; TST-017: tốc độ 2× → thời lượng timeline 4 s; TST-018: Cắt 00:00:02–00:00:06 → item 4 s, khớp kéo mép; nhập 00:00:09 cho clip 8 s bị chặn. Build pass.",
+        "doneWhen": "Phần UI/preview của AC-016, AC-017, AC-018 đạt có ghi chú kiểm; build pass."
+      }
+    ],
+    "executionOrder": [
+      "TASK-007"
+    ],
+    "codingGroups": [
+      {
+        "name": "GĐ2 Thuộc tính",
+        "taskIds": [
+          "TASK-007"
+        ],
+        "dependsOnGroups": [
+          "GĐ1 Timeline"
+        ]
+      }
+    ],
+    "traceability": [
+      {
+        "requirementId": "REQ-016",
+        "acceptanceCriteria": [
+          "AC-016"
+        ],
+        "tasks": [
+          "TASK-007"
+        ],
+        "test": "TST-016a thủ công preview transform + khung hình file xuất (TST-022, ≤ 2 px).",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-017",
+        "acceptanceCriteria": [
+          "AC-017"
+        ],
+        "tasks": [
+          "TASK-007"
+        ],
+        "test": "TST-017/017a thủ công tốc độ 2× + cargo test setpts/atempo + ffprobe thời lượng.",
+        "result": "Not Run"
+      },
+      {
+        "requirementId": "REQ-018",
+        "acceptanceCriteria": [
+          "AC-018"
+        ],
+        "tasks": [
+          "TASK-007"
+        ],
+        "test": "TST-018 node (updateItem in/out) + thủ công nhập timecode.",
+        "result": "Not Run"
+      }
+    ],
+    "remainingRisks": [
+      {
+        "description": "Preview đa track trong webview khó đồng bộ chính xác (seek trễ, nhiều thẻ media, chuyển cảnh chỉ mô phỏng), có thể lệch so với file xuất.",
+        "mitigation": "Dùng chung composition.ts cho thời gian (BR-011), resync khi lệch > 150 ms; ghi rõ preview chuyển cảnh là gần đúng; file xuất là chuẩn."
+      },
+      {
+        "description": "Các giả định chưa chốt (track Video nối tiếp, 'Cắt' là trim, danh sách font/bộ lọc/chuyển cảnh/tốc độ, độ phân giải 720p) có thể khác mong muốn.",
+        "mitigation": "Đã ghi trong openQuestions; đều là lựa chọn đảo ngược được trong timelineModel/effects/size_for."
+      }
+    ]
+  }
+}

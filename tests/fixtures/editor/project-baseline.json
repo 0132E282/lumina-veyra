@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "note": "Placeholder structure for the editor baseline; real OpenCut document is captured by the native spike (TASK-015) and replaces this.",
+  "document": null,
+  "expectedAssets": ["clip-1", "clip-2", "image-1", "audio-1"],
+  "textOverlays": ["Xin chào Việt Nam – Tết đến rồi"]
+}

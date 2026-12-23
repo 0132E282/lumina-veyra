@@ -1,0 +1,4537 @@
+{
+  "title": "Thiết kế và triển khai toàn bộ Lumina Veyra",
+  "description": "Plan triển khai toàn bộ Lumina Veyra: 30 yêu cầu, 37 task và 11 milestone; gồm giao tiếp, editor OpenCut, publishing, AI Video chat, batch theo provider gate và voice-over EverAI.",
+  "tags": [
+    "desktop",
+    "rust",
+    "react",
+    "sqlite",
+    "openclaw",
+    "opencut",
+    "publishing",
+    "ai-video"
+  ],
+  "createdAt": "2026-12-12",
+  "content": {
+    "meta": {
+      "goal": "Thống nhất giao tiếp cá nhân và quy trình media→edit→render→publish trên Windows/macOS, local-first.",
+      "scope": "REQ-001..REQ-030; thiết kế tổng thể và triển khai theo gate. UI AI Video/chat và voice-over scaffold đang triển khai; generation thật, EverAI request và OpenCut auto-assembly còn chờ provider/data/cost/adapter gates.",
+      "currentState": "Workspace có React/Vite/Tauri shell tại apps/desktop; UI chat AI Video giữ preview/timeline giữa màn hình và luồng chuẩn bị ở chat phải, hỗ trợ brief dài dạng tệp, local sample voice-over và scaffold EverAI. Build frontend/Rust và kiểm tra browser đã có evidence trong phiên triển khai trước; chưa có provider AI hoặc EVERAI_API_KEY, chưa gọi API thật, chưa xác minh native Tauri hai OS. Dữ liệu prototype hiện lưu IndexedDB chứ chưa dùng SQLite. Các connector email/chat, editor OpenCut, publisher, scheduler và phát hành còn chưa triển khai.",
+      "status": "PROPOSED",
+      "implementationAuthorized": true,
+      "confirmedDecisions": [
+        "Windows và macOS, dữ liệu local",
+        "Rust + React TypeScript + SQLite",
+        "Video quản lý/biên tập/hẹn giờ đa nền tảng",
+        "Source editor OpenCut-app/OpenCut",
+        "Personal connectors theo khả năng thực tế",
+        "AI video theo project thuộc phạm vi; bước đầu triển khai UI desktop chạy được, chưa nối AI provider",
+        "AI Video UI lưu project/draft cục bộ; provider thật yêu cầu chốt dịch vụ và điều kiện dữ liệu/chi phí",
+        "Giữ nguyên workspace chỉnh sửa chính: Media, preview ở giữa, inspector/thuộc tính và timeline; mọi bước chuẩn bị tạo video nằm trong Chat AI bên phải.",
+        "Trong Chat AI chọn loại video và thời lượng, chọn/sửa kịch bản, xác định nhân vật/bối cảnh/hoạt động, tải ảnh tham chiếu, chọn storyboard/frame và chỉ bắt đầu tạo sau khi xem lại tóm tắt.",
+        "Brief trên 1.000 ký tự gửi kèm dưới dạng tệp; có nút tải tệp chủ động.",
+        "Đã xác nhận thêm voice-over từ kịch bản qua EverAI; sample MP3 được dùng để nghe thử cục bộ, không được trình bày như output đã tạo từ API.",
+        "Người dùng xác nhận có thể bắt đầu triển khai theo plan ngay sau khi plan được chốt; từng bước vẫn tuân theo dependency và provider/cost/data gates đã nêu."
+      ],
+      "sources": [
+        "docs/requirement-analysis.md",
+        "docs/reference-assessment.md",
+        "system/architecture.md",
+        "system/data-and-contracts.md",
+        "system/integrations.md",
+        "system/video-pipeline.md",
+        "docs/design/ux-ui.md"
+      ],
+      "planningNotes": "Sizing S/M/L/XL chỉ là mức độ công việc tương đối, chưa là estimate thời gian. Chưa biết nguồn lực/hardware/account approval; chốt estimate sau G0 và connector spikes. Không tự đặt deadline hoặc giá. User ngày 2026-12-12 chỉ xác nhận implementation cho UI AI Video desktop trước; không suy rộng ủy quyền sang chi phí/provider, gửi dữ liệu ra ngoài máy, export video hoặc publish.",
+      "criticalPaths": [
+        "TASK-001 → TASK-002 → TASK-015 → TASK-017 → TASK-018 → TASK-019 → TASK-020 → TASK-021 → TASK-022 → TASK-023 → TASK-032",
+        "TASK-022 → TASK-028 → TASK-031 → TASK-032",
+        "TASK-004 → TASK-005 → từng personal connector → TASK-032",
+        "TASK-033 → TASK-037 (EverAI voice-over sau khi xác minh API/voice/cost/data gate)"
+      ],
+      "taskAcceptancePolicy": "AC cấp yêu cầu được nghiệm thu tổng hợp sau các task đóng góp. Mỗi task nghiệm thu đúng phạm vi inScope và test/doneWhen riêng; không coi bootstrap phải hoàn tất mọi màn hình, và không đánh toàn REQ DONE chỉ vì một task thành phần xong."
+    },
+    "requirements": [
+      {
+        "id": "REQ-001",
+        "title": "App desktop Windows/macOS dùng Rust, React TypeScript và SQLite",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-001"
+        ]
+      },
+      {
+        "id": "REQ-002",
+        "title": "Quản lý nhiều tài khoản với capability và trạng thái chính xác",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-002"
+        ]
+      },
+      {
+        "id": "REQ-003",
+        "title": "Gmail OAuth, đọc/đồng bộ, soạn/trả lời và thao tác thư theo quyền",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-003"
+        ]
+      },
+      {
+        "id": "REQ-004",
+        "title": "Outlook đồng bộ gia tăng qua connector độc lập",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-004"
+        ]
+      },
+      {
+        "id": "REQ-005",
+        "title": "Hộp thư hợp nhất có lọc account/kênh và unread trung thực",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-005"
+        ]
+      },
+      {
+        "id": "REQ-006",
+        "title": "Messenger cá nhân: connector in-app được kiểm chứng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-006"
+        ]
+      },
+      {
+        "id": "REQ-007",
+        "title": "Zalo cá nhân: connector in-app được kiểm chứng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-007"
+        ]
+      },
+      {
+        "id": "REQ-008",
+        "title": "WhatsApp cá nhân: connector in-app được kiểm chứng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-008"
+        ]
+      },
+      {
+        "id": "REQ-009",
+        "title": "Danh bạ, nhãn/ghi chú, tìm kiếm cục bộ",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-009"
+        ]
+      },
+      {
+        "id": "REQ-010",
+        "title": "Offline, reconnect, đồng bộ có cursor và dedup bền vững",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-010"
+        ]
+      },
+      {
+        "id": "REQ-011",
+        "title": "Bảo vệ credential, IPC, account isolation và nội dung không tin cậy",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-011"
+        ]
+      },
+      {
+        "id": "REQ-012",
+        "title": "Thông báo native, tray và lựa chọn chạy nền rõ ràng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-012"
+        ]
+      },
+      {
+        "id": "REQ-013",
+        "title": "Media library có import, metadata, proxy và relink",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-013"
+        ]
+      },
+      {
+        "id": "REQ-014",
+        "title": "Tích hợp editor dựa source OpenCut qua adapter có version",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-014"
+        ]
+      },
+      {
+        "id": "REQ-015",
+        "title": "Timeline nhiều track, split/trim/move, undo/redo, save/reopen",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-015"
+        ]
+      },
+      {
+        "id": "REQ-016",
+        "title": "Text Việt, ảnh phủ, audio/fade, phụ đề SRT và preset tỉ lệ",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-016"
+        ]
+      },
+      {
+        "id": "REQ-017",
+        "title": "Export video nền, progress/cancel và artifact bất biến",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-017"
+        ]
+      },
+      {
+        "id": "REQ-018",
+        "title": "Nháp bài đăng và variant metadata/privacy theo từng target",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-018"
+        ]
+      },
+      {
+        "id": "REQ-019",
+        "title": "Hẹn giờ bền vững, timezone, misfire, approval và reconcile",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-019"
+        ]
+      },
+      {
+        "id": "REQ-020",
+        "title": "Publisher đa nền tảng theo khả năng/quyền thực tế",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-020"
+        ]
+      },
+      {
+        "id": "REQ-021",
+        "title": "Workflow render đến đăng với rule version, dry-run và audit",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-021"
+        ]
+      },
+      {
+        "id": "REQ-022",
+        "title": "Backup/restore, export, retention và xóa local rõ phạm vi",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-022"
+        ]
+      },
+      {
+        "id": "REQ-023",
+        "title": "Đóng gói/cập nhật có chữ ký, diagnostics và kiểm thử đa OS",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-023"
+        ]
+      },
+      {
+        "id": "REQ-024",
+        "title": "UI tiếng Việt, bàn phím, accessibility và editor workspace",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-024"
+        ]
+      },
+      {
+        "id": "REQ-025",
+        "title": "Kế thừa OpenClaw Personal có chọn lọc, bridge tùy chọn",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-025"
+        ]
+      },
+      {
+        "id": "REQ-026",
+        "title": "Chat AI lập kịch bản theo loại video và thời lượng, duyệt nhân vật/bối cảnh/hoạt động/ảnh tham chiếu/storyboard trước khi tạo",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-037"
+        ]
+      },
+      {
+        "id": "REQ-027",
+        "title": "AI tạo nhiều video/biến thể theo batch, giữ cấu hình project và tỉ lệ 9:16, 16:9, 1:1",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-038"
+        ]
+      },
+      {
+        "id": "REQ-028",
+        "title": "Project lưu kịch bản, nhân vật, bối cảnh, media AI, trạng thái từng job và bản dựng để tiếp tục sau này",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-039"
+        ]
+      },
+      {
+        "id": "REQ-029",
+        "title": "Tạo timeline OpenCut từ các clip được duyệt, tự nối/dựng nháp và xuất bản render bất biến",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-040"
+        ]
+      },
+      {
+        "id": "REQ-030",
+        "title": "Tạo voice-over từ kịch bản đã chọn bằng EverAI với giọng/cấu hình đã xác minh và xác nhận chi phí trước khi gọi",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-041"
+        ]
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-001",
+        "title": "Không gửi/đăng ngoài payload và phạm vi người dùng đã duyệt",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-026"
+        ]
+      },
+      {
+        "id": "BR-002",
+        "title": "Không retry side effect chưa rõ kết quả một cách mù quáng",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-027"
+        ]
+      },
+      {
+        "id": "BR-003",
+        "title": "Chỉ một bên có quyền thực thi một lịch",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-028"
+        ]
+      },
+      {
+        "id": "BR-004",
+        "title": "Không trình bày capability hoặc lịch sử giả",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-029"
+        ]
+      },
+      {
+        "id": "BR-005",
+        "title": "Cursor và dữ liệu sync commit cùng transaction",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-030"
+        ]
+      },
+      {
+        "id": "BR-006",
+        "title": "Project/render/post dùng revision bất biến và optimistic concurrency",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-031"
+        ]
+      },
+      {
+        "id": "BR-007",
+        "title": "Quyền native và secret chỉ qua boundary allowlist",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-032"
+        ]
+      },
+      {
+        "id": "BR-008",
+        "title": "Restore không phát lại hành động gửi/đăng cũ",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-033"
+        ]
+      },
+      {
+        "id": "BR-009",
+        "title": "Misfire có chính sách rõ ràng",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-034"
+        ]
+      },
+      {
+        "id": "BR-010",
+        "title": "Bài đăng đa đích có trạng thái từng đích",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-035"
+        ]
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-001",
+        "requirements": [
+          "REQ-001"
+        ],
+        "criterion": "Bản native cài/mở/thoát trên Windows x64 và macOS Apple Silicon; UI React gọi Rust và persisted state dùng SQLite local; Intel chỉ quảng cáo sau lane riêng.",
+        "testIds": [
+          "TST-001"
+        ]
+      },
+      {
+        "id": "AC-002",
+        "requirements": [
+          "REQ-002"
+        ],
+        "criterion": "Hai account cùng provider không lẫn data; mỗi action phản ánh capability implementation + grant thực tế; session tồn tại không tự coi là connected.",
+        "testIds": [
+          "TST-002"
+        ]
+      },
+      {
+        "id": "AC-003",
+        "requirements": [
+          "REQ-003"
+        ],
+        "criterion": "Tài khoản Gmail test thật hoàn thành OAuth, initial/incremental sync, đọc/reply/attachment và xử lý scope thiếu; không gửi tin ngoài kịch bản người dùng đã cho phép khi chạy test.",
+        "testIds": [
+          "TST-003"
+        ]
+      },
+      {
+        "id": "AC-004",
+        "requirements": [
+          "REQ-004"
+        ],
+        "criterion": "Outlook test thật đồng bộ hai folder với cursor riêng, update/delete/move và reconnect không trùng hay mất dữ liệu đã xác nhận.",
+        "testIds": [
+          "TST-004"
+        ]
+      },
+      {
+        "id": "AC-005",
+        "requirements": [
+          "REQ-005"
+        ],
+        "criterion": "Inbox page 50 lọc theo account/kênh, chọn hội thoại không lẫn account; unread unknown khác 0; nguồn chưa connector không tạo tin/số đếm giả.",
+        "testIds": [
+          "TST-005"
+        ]
+      },
+      {
+        "id": "AC-006",
+        "requirements": [
+          "REQ-006"
+        ],
+        "criterion": "Messenger personal đọc/gửi trong account test được phép, mô tả coverage/E2EE/session expiry và pass account isolation; fallback launcher không tính là tích hợp sâu đạt.",
+        "testIds": [
+          "TST-006"
+        ]
+      },
+      {
+        "id": "AC-007",
+        "requirements": [
+          "REQ-007"
+        ],
+        "criterion": "Zalo personal đọc/gửi trong account test được phép; coverage history, reconnect và multi-account có evidence; không dùng OA thay personal.",
+        "testIds": [
+          "TST-007"
+        ]
+      },
+      {
+        "id": "AC-008",
+        "requirements": [
+          "REQ-008"
+        ],
+        "criterion": "WhatsApp personal auth/read/send/logout được kiểm chứng với account test được phép; không dùng Business Platform thay personal; dependency/license được chốt.",
+        "testIds": [
+          "TST-008"
+        ]
+      },
+      {
+        "id": "AC-009",
+        "requirements": [
+          "REQ-009"
+        ],
+        "criterion": "Tìm kiếm corpus Việt/Anh và filter account đúng; link danh bạ chỉ khi người dùng chọn; không tự merge theo tên/avatar; không index bí mật.",
+        "testIds": [
+          "TST-009"
+        ]
+      },
+      {
+        "id": "AC-010",
+        "requirements": [
+          "REQ-010"
+        ],
+        "criterion": "Replay sync page sau crash không nhân đôi; cursor cùng transaction dữ liệu; offline vẫn đọc cache/soạn draft; stale và pending rõ ràng.",
+        "testIds": [
+          "TST-010"
+        ]
+      },
+      {
+        "id": "AC-011",
+        "requirements": [
+          "REQ-011"
+        ],
+        "criterion": "Frontend/DB content/log/diagnostic không lộ token; custom IPC kiểm resource scope; HTML/remote image/native command và path traversal có negative tests.",
+        "testIds": [
+          "TST-011"
+        ]
+      },
+      {
+        "id": "AC-012",
+        "requirements": [
+          "REQ-012"
+        ],
+        "criterion": "Tray close khác Quit; thông báo native theo setting/mute/lock; không có lời hứa job tiếp tục sau Quit khi không daemon.",
+        "testIds": [
+          "TST-012"
+        ]
+      },
+      {
+        "id": "AC-013",
+        "requirements": [
+          "REQ-013"
+        ],
+        "criterion": "Import video/ảnh/audio hợp lệ thành asset quản lý, proxy metadata có state; media thiếu có relink kiểm identity; delete không xóa file nguồn ngoài app.",
+        "testIds": [
+          "TST-013"
+        ]
+      },
+      {
+        "id": "AC-014",
+        "requirements": [
+          "REQ-014"
+        ],
+        "criterion": "Pin source OpenCut, notices và patch manifest; adapter có capability và document version; import/edit/save/reopen/export spike pass native hai OS trước nghiệm thu.",
+        "testIds": [
+          "TST-014"
+        ]
+      },
+      {
+        "id": "AC-015",
+        "requirements": [
+          "REQ-015"
+        ],
+        "criterion": "Project có 2 video track, audio và text thực hiện split/trim/move/delete, undo/redo; mở lại khớp revision và autosave lỗi không mất dirty state.",
+        "testIds": [
+          "TST-015"
+        ]
+      },
+      {
+        "id": "AC-016",
+        "requirements": [
+          "REQ-016"
+        ],
+        "criterion": "Text Việt, overlay, volume/mute/fade và nhập/sửa SRT hiển thị/ra file đúng trên fixture; preset 9:16,16:9,1:1 không stretch sai.",
+        "testIds": [
+          "TST-016"
+        ]
+      },
+      {
+        "id": "AC-017",
+        "requirements": [
+          "REQ-017"
+        ],
+        "criterion": "Export đúng project revision, output được probe/hash trước ready; cancel/crash không sinh artifact ready giả; UI inbox dùng được trong khi export.",
+        "testIds": [
+          "TST-017"
+        ]
+      },
+      {
+        "id": "AC-018",
+        "requirements": [
+          "REQ-018"
+        ],
+        "criterion": "Mỗi target giữ account/destination/caption/privacy/media riêng; preview đúng variant; sửa variant tăng revision và invalidates approval cũ.",
+        "testIds": [
+          "TST-018"
+        ]
+      },
+      {
+        "id": "AC-019",
+        "requirements": [
+          "REQ-019"
+        ],
+        "criterion": "Lịch giữ UTC + timezone, grant đúng snapshot; restart/clock jump/misfire/429/401/unknown và cancel race xử lý theo state machine; không tự blind retry publish.",
+        "testIds": [
+          "TST-019"
+        ]
+      },
+      {
+        "id": "AC-020",
+        "requirements": [
+          "REQ-020"
+        ],
+        "criterion": "YouTube và Facebook Page có real-account acceptance khi được cho phép; Instagram bật sau media-transfer gate; TikTok chỉ bật nếu eligibility hợp lệ; personal profile chưa hỗ trợ hiển thị rõ, không báo tất cả nền tảng đã làm được.",
+        "testIds": [
+          "TST-020"
+        ]
+      },
+      {
+        "id": "AC-021",
+        "requirements": [
+          "REQ-021"
+        ],
+        "criterion": "Rule render→prepare→schedule chạy trên action allowlist; dry-run không network write; event dedup, loop guard và lịch sử rule version rõ.",
+        "testIds": [
+          "TST-021"
+        ]
+      },
+      {
+        "id": "AC-022",
+        "requirements": [
+          "REQ-022"
+        ],
+        "criterion": "Backup snapshot/manifest nhất quán, checksum và restore sang thư mục mới; secret không trong backup mặc định; restored schedules pause/reconcile; xóa local không xóa remote.",
+        "testIds": [
+          "TST-022"
+        ]
+      },
+      {
+        "id": "AC-023",
+        "requirements": [
+          "REQ-023"
+        ],
+        "criterion": "CI kiểm Rust/TS/contracts/native fixtures, artifacts Windows/macOS có signing/update validation và schema compatibility; diagnostics opt-in/redacted.",
+        "testIds": [
+          "TST-023"
+        ]
+      },
+      {
+        "id": "AC-024",
+        "requirements": [
+          "REQ-024"
+        ],
+        "criterion": "17 màn hình đặc tả có loading/empty/error/offline/permission/unknown phù hợp; tiếng Việt, keyboard, focus/200% scale và contrast được kiểm có evidence.",
+        "testIds": [
+          "TST-024"
+        ]
+      },
+      {
+        "id": "AC-025",
+        "requirements": [
+          "REQ-025"
+        ],
+        "criterion": "Core email/editor/publishing chạy khi không cài OpenClaw; bridge optional có version/auth/scope; source reuse chỉ sau license gate và không duplicate business logic TS/Rust.",
+        "testIds": [
+          "TST-025"
+        ]
+      },
+      {
+        "id": "AC-026",
+        "requirements": [
+          "BR-001"
+        ],
+        "criterion": "Sửa content/media/target/time làm grant cũ vô hiệu; scheduler chỉ chạy grant còn hợp lệ.",
+        "testIds": [
+          "TST-026"
+        ]
+      },
+      {
+        "id": "AC-027",
+        "requirements": [
+          "BR-002"
+        ],
+        "criterion": "Timeout/crash sau dispatch giữ unknown; reconcile trước retry; thiếu remote evidence chuyển needs_review.",
+        "testIds": [
+          "TST-027"
+        ]
+      },
+      {
+        "id": "AC-028",
+        "requirements": [
+          "BR-003"
+        ],
+        "criterion": "Local và provider_scheduled không cùng publish; chỉ báo remote-scheduled sau remote ID xác nhận.",
+        "testIds": [
+          "TST-028"
+        ]
+      },
+      {
+        "id": "AC-029",
+        "requirements": [
+          "BR-004"
+        ],
+        "criterion": "Unknown unread không là 0, partial history có coverage, provider Page/OA không thay personal.",
+        "testIds": [
+          "TST-029"
+        ]
+      },
+      {
+        "id": "AC-030",
+        "requirements": [
+          "BR-005"
+        ],
+        "criterion": "Crash giữa page/cursor replay an toàn, tombstone đúng account và không xóa vì page thiếu item.",
+        "testIds": [
+          "TST-030"
+        ]
+      },
+      {
+        "id": "AC-031",
+        "requirements": [
+          "BR-006"
+        ],
+        "criterion": "Stale save bị conflict; sửa project không đổi artifact lịch cũ; grant gắn revision/hash.",
+        "testIds": [
+          "TST-031"
+        ]
+      },
+      {
+        "id": "AC-032",
+        "requirements": [
+          "BR-007"
+        ],
+        "criterion": "Custom command/resource/account/path đều kiểm ở Rust; worker media không có provider token.",
+        "testIds": [
+          "TST-032"
+        ]
+      },
+      {
+        "id": "AC-033",
+        "requirements": [
+          "BR-008"
+        ],
+        "criterion": "Sau restore pause scheduler và reconcile dispatching/unknown trước cho phép tiếp tục.",
+        "testIds": [
+          "TST-033"
+        ]
+      },
+      {
+        "id": "AC-034",
+        "requirements": [
+          "BR-009"
+        ],
+        "criterion": "Mặc định needs_review; catch-up/skip do người dùng chọn với max lateness; timezone DST ambiguous không đoán.",
+        "testIds": [
+          "TST-034"
+        ]
+      },
+      {
+        "id": "AC-035",
+        "requirements": [
+          "BR-010"
+        ],
+        "criterion": "Partial publication không là success toàn bài; retry target lỗi không đăng lại target đã published.",
+        "testIds": [
+          "TST-035"
+        ]
+      },
+      {
+        "id": "AC-036",
+        "requirements": [
+          "REQ-026",
+          "REQ-027",
+          "REQ-028"
+        ],
+        "criterion": "UI desktop tạo/mở và lưu project draft cục bộ; trong Chat AI người dùng chọn loại video (ví dụ kể chuyện hoặc review sản phẩm), thời lượng, nhập brief/chọn kịch bản, quản lý nhân vật-bối cảnh-hoạt động, tải ảnh tham chiếu và chọn storyboard/frame. Brief trên 1.000 ký tự được đính kèm dạng tệp. Tóm tắt được duyệt trước nút Bắt đầu tạo. Preview vẫn giữa workspace và timeline bên dưới; sau khi tạo, màn hình chỉnh sửa Media/preview/thuộc tính/timeline giữ nguyên bố cục. Khi chưa cấu hình provider, không gửi request và không hiện kết quả AI giả.",
+        "testIds": [
+          "TST-044"
+        ]
+      },
+      {
+        "id": "AC-037",
+        "requirements": [
+          "REQ-026"
+        ],
+        "criterion": "Với provider/model đã được duyệt và capability được xác minh, kịch bản tạo thành storyboard có thể sửa gồm nhân vật, bối cảnh, hoạt động và shot; người dùng duyệt storyboard trước khi tạo media.",
+        "testIds": [
+          "TST-045"
+        ]
+      },
+      {
+        "id": "AC-038",
+        "requirements": [
+          "REQ-027"
+        ],
+        "criterion": "Batch tạo trạng thái riêng cho từng cảnh/biến thể, thể hiện provider/model và thông tin chi phí đã xác minh; retry lỗi không tạo lại item đã hoàn tất hoặc lặp lần dispatch có kết quả chưa rõ.",
+        "testIds": [
+          "TST-046"
+        ]
+      },
+      {
+        "id": "AC-039",
+        "requirements": [
+          "REQ-028"
+        ],
+        "criterion": "Mở lại project khôi phục script, storyboard, reference/AI asset refs, batch item states, revisions và bản dựng; mất kết nối hoặc restart không biến job dở/unknown thành hoàn tất.",
+        "testIds": [
+          "TST-047"
+        ]
+      },
+      {
+        "id": "AC-040",
+        "requirements": [
+          "REQ-029"
+        ],
+        "criterion": "Các scene/clip được duyệt tạo timeline draft qua EditorAdapter đã kiểm chứng; project revision, thứ tự clip và asset refs giữ được khi save/reopen; export chỉ lấy revision đã lưu và không tự publish.",
+        "testIds": [
+          "TST-048"
+        ]
+      },
+      {
+        "id": "AC-041",
+        "requirements": [
+          "REQ-030"
+        ],
+        "criterion": "Từ kịch bản đã chọn, người dùng có thể yêu cầu EverAI tạo voice-over với voice/configuration được API xác nhận; nghe mẫu cục bộ được phân biệt rõ với audio API. Gọi provider chỉ sau khi credential hợp lệ và người dùng xem/đồng ý thông tin chi phí/credit cùng dữ liệu gửi đi. Chỉ audio thật từ response đã kiểm tra mới thành asset; lỗi/voice không hỗ trợ không được thay bằng sample.",
+        "testIds": [
+          "TST-049"
+        ]
+      }
+    ],
+    "assumptions": [
+      "AI tạo video đã được yêu cầu; bước đầu chỉ triển khai UI project desktop. Provider generation và ASR vẫn chưa bật cho đến khi provider/chi phí/dữ liệu được xác nhận.",
+      "Một người trong OS profile; chưa có sync đa máy.",
+      "Gmail trước Outlook; YouTube trước publisher khác là thứ tự đề xuất.",
+      "Tauri host đề xuất, chốt sau native/OpenCut spike.",
+      "OpenCut classic là ứng viên tách editor do upstream dẫn chiếu; rewrite GPUI không thay stack React.",
+      "Mục tiêu hiệu năng là ngân sách cần đo, không phải benchmark."
+    ],
+    "openQuestions": [
+      "Q-001: Chốt đích đăng ưu tiên sau baseline; đề xuất YouTube rồi Facebook Page, Instagram có gate.",
+      "Q-002: Có cần chạy đúng giờ lúc máy tắt? Mặc định local + native provider schedule khi đủ điều kiện.",
+      "Q-003: Chốt corpus/cấu hình tối thiểu và quy mô media sau spike, chưa cam kết deadline.",
+      "Q-004: Có cần mã hóa toàn nội dung ở đĩa? Mặc định OS/đĩa + vault, chưa quảng cáo DB encrypted.",
+      "Q-005: Chốt provider/model AI tạo ảnh/video/voice, credential flow, vùng xử lý dữ liệu, retention và điều kiện sử dụng đầu ra trước khi bật generation thật; EverAI voice ID `vi_female_thuytien_mn`, API contract/giá cần xác minh.",
+      "Q-006: Chốt ngân sách/giới hạn batch và xác nhận nội dung nào được gửi tới provider; voice-over chỉ gửi script sau consent dữ liệu và cost/credit."
+    ],
+    "blockers": [
+      "GATE-LICENSE: chưa rõ quyền copy OpenClaw Personal (manifest UNLICENSED); chặn nhập source, không chặn triển khai độc lập từ đặc tả.",
+      "GATE-EDITOR: chưa chạy OpenCut native spike trên hai OS; chặn kết luận tích hợp/export editor đã đạt.",
+      "GATE-PERSONAL: từng Messenger/Zalo/WhatsApp connector chưa qua account thực tế.",
+      "GATE-TIKTOK: intended-use personal uploader cần được xác minh trước Direct Post; fallback export thủ công.",
+      "GATE-AI-PROVIDER: không dispatch generation thật cho đến khi provider/model, credential, data transfer consent, chi phí/limit và retention/license được chốt.",
+      "GATE-EDITOR-AI-ASSEMBLY: không bật auto-assembly/export từ batch cho đến khi TASK-015 spike OpenCut đạt và EditorAdapter hỗ trợ import, serialize, save/reopen được kiểm chứng.",
+      "GATE-EVERAI-TTS: EverAI API contract, voice ID `vi_female_thuytien_mn`, giá/credit, data transfer terms và credential path chưa xác minh; không gọi request có tính phí cho đến khi đủ thông tin và user consent.",
+      "GATE-AI-MODULE-PATH: TASK-034/TASK-035 specify AICreationAdapter and per-item job behavior, but architecture has no concrete code module path; architect/coder must map these to the accepted crate layout before creating files.",
+      "GATE-CI-PATH: No CI provider/workflow location is established in the workspace/design; TASK-031 cannot create a workflow until provider and path are agreed.",
+      "GATE-RELEASE-METADATA-PATH: No release compatibility manifest location is established; TASK-031 must use an agreed location before creating a new manifest."
+    ],
+    "technicalSolution": "Đọc thiết kế canonical ở system/architecture.md, system/data-and-contracts.md, system/integrations.md, system/video-pipeline.md và design/ux-ui.md.\nLuồng: React UI → Tauri typed IPC → Rust services → repositories/vault/connectors. SQLite local điều phối một writer và durable jobs. Không HTTP loopback mặc định hoặc SQL trực tiếp từ UI.\nEmail/chat từ xa là nguồn chuẩn; nháp/project/post/schedule local là nguồn chuẩn; cursor transaction với sync page. Media lớn ở managed filesystem, metadata và immutable references ở DB.\nOpenCut: spike source pin classic/rewrite, không ép GPUI vào React. Adapter bọc OpenCut document/version, asset resolver, commands và render plan; native export/codec/peak memory gate trước vendoring/integration release.\nPublishing: immutable artifact + target revision + approval grant + schedule; claim lease/dispatch/reconcile. Unknown remote result không blind retry; partial publish theo target; local/native scheduling chỉ một authority.\nMigration/rollback: chưa có DB thật để migrate. Khi implementation dùng fixture versioned migrations, backup trước nâng schema, chặn binary không tương thích. Restore staging/checksum, pause scheduler và reconcile mọi side effect cũ trước resume.\nTriển khai ngoài máy và external writes không được thực hiện bởi plan này. Các native/provider acceptance cần kịch bản và tài khoản test được phép; không tự gửi/đăng trong lúc chỉ làm tài liệu.\nAI Video: project lưu script/settings/reference và có UI chat panel phải; UI-only slice không dispatch. Sau khi người dùng chọn provider, plan storyboard thành revision cần approval; generation từng scene/variant có status riêng, billable confirmation và unknown reconciliation; asset xác minh xong mới vào project. Auto-assembly chỉ qua OpenCut EditorAdapter sau native spike, tách khỏi provider và publisher. TikTok 9:16 là preset/metadata; upload connector là gate riêng.\n\n### Voice-over EverAI\nScript voice-over lấy từ project revision/kịch bản người dùng chọn. UI nêu rõ dữ liệu gửi, voice/configuration và giá/credit trước khi dispatch; credential ở backend/secret boundary, response được xác minh media type và lưu thành asset có trạng thái. MP3 sample chỉ dùng nghe cục bộ và không được báo là output API. Gọi thật chỉ sau khi xác minh endpoint/voice ID/terms/pricing và có consent; request timeout/unknown cần trạng thái đối soát thay vì báo thành công hoặc gọi lặp mù.\n\n### Vị trí source app\nTheo workspace hiện tại và `system/architecture.md` mục 5, `apps/desktop/` là source package trong monorepo. Plan không di chuyển thư mục; ý nghĩa “đưa ra ngoài” cần xác nhận trước khi thay đổi layout hoặc quy trình cài đặt.",
+    "tasks": [
+      {
+        "id": "TASK-001",
+        "title": "Hoàn thiện native desktop shell Rust + React TS cho Windows/macOS",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-001",
+          "REQ-024"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-024"
+        ],
+        "inScope": "Hoàn thiện cấu hình desktop package tại apps/desktop để chạy Vite/React trong Tauri 2; giữ source trong apps/desktop. Bao gồm dev/build script, entry mount và Tauri window/build target cho Windows/macOS; không thay đổi stack.",
+        "outOfScope": "Không triển khai SQLite/repository, connector, AI provider, signed updater hay release artifacts; không đổi sang Electron hoặc tạo layout app khác.",
+        "dependencies": [],
+        "approach": "Dựa trên scaffold Vite/React/Tauri 2 hiện có; rà lại cross-platform build configuration và entry point, giữ frontend trong apps/desktop, bật native run/build cho Windows/macOS; thêm installer/bundle configuration tối thiểu cần cho smoke native, signing/updater để TASK-031.",
+        "test": "Chạy frontend build/typecheck và Tauri native dev/build trên Windows x64 và macOS Apple Silicon; kiểm app mở/thoát, React render và native invoke smoke. SQLite persistence được nghiệm thu riêng ở TASK-003.",
+        "testIds": [
+          "TST-001",
+          "TST-024"
+        ],
+        "doneWhen": "App native khởi động và đóng đúng trên Windows/macOS; entry React/Tauri shell ổn định; cấu hình source package giữ apps/desktop; evidence được lưu theo platform; không đánh dấu SQLite AC đạt nếu TASK-003 chưa xong.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/package.json",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Bổ sung/chỉnh scripts phục vụ native dev/build nếu cần; giữ stack hiện có.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src/main.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Entry mount của React shell chỉ khi smoke native phát hiện cần chỉnh.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src-tauri/Cargo.toml",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Tauri Rust package/build target cho native shell; không thêm persistence ở task này.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src-tauri/tauri.conf.json",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Window/build/bundle target và cấu hình Windows/macOS tối thiểu cho native validation.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md#1-phạm-vi-và-nguyên-tắc",
+          "system/architecture.md#3-quyết-định-kiến-trúc",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G1",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "npm run build and cargo check/test pass on macOS; native launch/close and Windows x64 not yet verified."
+        ]
+      },
+      {
+        "id": "TASK-002",
+        "title": "Typed IPC, validation và capability boundary",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-001",
+          "REQ-011",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-011",
+          "AC-032"
+        ],
+        "inScope": "Tạo contract IPC dùng chung: Rust DTO là nguồn chuẩn cho request/result/error envelope có requestId và schemaVersion; typed TS wrapper cho invoke; allowlist command/origin Tauri; validate resource/account scope ở Rust và trả safe error không gồm token/secret/path tùy ý.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-001"
+        ],
+        "approach": "Theo system/data-and-contracts.md §4, định nghĩa Rust request/DTO/result/error types và typed TypeScript invoke wrapper có requestId + schemaVersion; allowlist Tauri command/origin; mutation nhận expectedRevision/idempotencyKey; Rust kiểm account_id/resource ownership, không nhận arbitrary SQL/URL/process/path. Error chỉ trả safe code/detailsSafe và không đưa secret vào DTO.",
+        "test": "Dùng DTO fixture đúng/sai schema; gọi command không allowlist, account/resource mismatch, thiếu capability và path không được cấp quyền; xác nhận Rust từ chối với error code/requestId không có secret. Remote/untrusted origin không gọi native command; kiểm contract TS/Rust parity.",
+        "testIds": [
+          "TST-001",
+          "TST-011",
+          "TST-032"
+        ],
+        "doneWhen": "Rust DTO/request/error contract và TypeScript wrapper thống nhất schemaVersion/requestId; commands/origins được allowlist; account/resource/path violations bị chặn tại Rust; safe errors không chứa secrets; TST-001/011/032 fixtures chạy.",
+        "filesToChange": [
+          {
+            "path": "packages/contracts/src/index.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Rust DTO schema source and generated public TypeScript types; request/result/error envelopes.",
+            "verification": "File absent. Its module root is explicitly proposed by system/architecture.md §5; IPC envelope, DTO and command capability rules come from system/data-and-contracts.md §4. New output path, to be confirmed against the scaffold before creation."
+          },
+          {
+            "path": "apps/desktop/src/shared/ipc.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Typed invoke wrapper, runtime request validation and safe error mapping.",
+            "verification": "File absent. Its module root is explicitly proposed by system/architecture.md §5; IPC envelope, DTO and command capability rules come from system/data-and-contracts.md §4. New output path, to be confirmed against the scaffold before creation."
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/commands.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Tauri command implementations with input validation and account/resource ownership checks.",
+            "verification": "File absent. Its module root is explicitly proposed by system/architecture.md §5; IPC envelope, DTO and command capability rules come from system/data-and-contracts.md §4. New output path, to be confirmed against the scaffold before creation."
+          },
+          {
+            "path": "apps/desktop/src-tauri/capabilities/main.json",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Tauri invoke command and origin allowlist; prohibit remote content from native commands.",
+            "verification": "File absent. Its module root is explicitly proposed by system/architecture.md §5; IPC envelope, DTO and command capability rules come from system/data-and-contracts.md §4. New output path, to be confirmed against the scaffold before creation."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G1",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "cargo test (src-tauri): 11 passed (envelope, allowlist, origin, ownership, path, safe error, TS parity, capability parity). Not yet verified: runtime Tauri ACL denial and TS wrapper fixtures."
+        ]
+      },
+      {
+        "id": "TASK-003",
+        "title": "SQLite repository, revision và migration an toàn",
+        "status": "DONE",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-001",
+          "REQ-010",
+          "REQ-022",
+          "BR-005",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-010",
+          "AC-022",
+          "AC-030",
+          "AC-031"
+        ],
+        "inScope": "Tạo SQLite local store và migration ban đầu cho entities ở system/data-and-contracts.md §2; repository dùng một writer; transaction nguyên tử cho dữ liệu sync + cursor, revision + optimistic conflict và job claim; migration có version/checksum, backup trước nâng và từ chối schema mới hơn. File media/credential không lưu trực tiếp trong DB.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-001"
+        ],
+        "approach": "Theo system/data-and-contracts.md §§1–3, 6–7 tạo versioned schema/migrations cho accounts/capabilities/sync, conversations/messages/drafts/outbox, contacts, media/projects/revisions/jobs, posts/targets/schedules/grants/settings/backups; khóa ngoại/unique/index theo account scope; không lưu media bytes hoặc credential. Repository dùng một writer và transaction cho sync page+cursor, revision save+CONFLICT, job claim; backup trước migration, từ chối schema mới hơn.",
+        "test": "Trên isolated DB fixtures, chạy empty→v1 migration/upgrade; inject crash trước/sau commit sync page+cursor; stale expectedRevision trả CONFLICT; duplicate/account mismatch bị chặn; schema mới hơn bị từ chối; rollback không sửa DB fixture gốc. Không kết nối DB thật.",
+        "testIds": [
+          "TST-001",
+          "TST-010",
+          "TST-022",
+          "TST-030",
+          "TST-031"
+        ],
+        "doneWhen": "Migration/schema versioned và từ chối schema mới; store single-writer; sync page/cursor, revision save và job claim có transaction; crash/stale/schema fixtures không làm mất/nhân đôi dữ liệu; không dùng real DB.",
+        "filesToChange": [
+          {
+            "path": "crates/store/Cargo.toml",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Store crate manifest and selected SQLite driver/features.",
+            "verification": "File absent. crates/store and tests are proposed module roots in system/architecture.md §5; entity, constraint, transaction and migration behavior is specified in system/data-and-contracts.md §§1–3, 6–7. New output path."
+          },
+          {
+            "path": "crates/store/src/lib.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Single-writer repository, transaction API, revision conflict and durable job claim.",
+            "verification": "File absent. crates/store and tests are proposed module roots in system/architecture.md §5; entity, constraint, transaction and migration behavior is specified in system/data-and-contracts.md §§1–3, 6–7. New output path."
+          },
+          {
+            "path": "crates/store/migrations/0001_initial.sql",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Initial schema, constraints, indexes and foreign keys grounded in data-and-contracts.md.",
+            "verification": "File absent. crates/store and tests are proposed module roots in system/architecture.md §5; entity, constraint, transaction and migration behavior is specified in system/data-and-contracts.md §§1–3, 6–7. New output path."
+          },
+          {
+            "path": "tests/store/recovery.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Migration, crash atomicity, stale revision and forward-schema recovery fixtures.",
+            "verification": "File absent. crates/store and tests are proposed module roots in system/architecture.md §5; entity, constraint, transaction and migration behavior is specified in system/data-and-contracts.md §§1–3, 6–7. New output path."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G1",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "cargo test (crates/store, tests/store/recovery.rs): 12 passed on macOS; fixtures use isolated temp DBs only. Not wired into the Tauri app yet (not in TASK-003 scope). Not run on Windows."
+        ]
+      },
+      {
+        "id": "TASK-004",
+        "title": "Vault OS và account capability registry",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-002",
+          "REQ-011",
+          "BR-004",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-002",
+          "AC-011",
+          "AC-029",
+          "AC-032"
+        ],
+        "inScope": "Đăng nhập/lưu credential qua OS vault; DB chỉ lưu secret_ref và account metadata; capability registry lưu available/unsupported/unverified cùng reason/version và gắn mọi resource/action với account_id.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-002",
+          "TASK-003"
+        ],
+        "approach": "Lưu credential trong OS vault; DB chỉ secret_ref, phân biệt capability unverified/unsupported/available.",
+        "test": "Hai account cùng provider, vault locked/denied, logout/reconnect; không lộ credential, action hiển thị đúng capability.",
+        "testIds": [
+          "TST-002",
+          "TST-011",
+          "TST-029",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Hai account cùng provider, vault locked/denied, logout/reconnect; không lộ credential, action hiển thị đúng capability. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/core/src/accounts.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the accounts.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/vault.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the vault.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/registry.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the registry.rs module in crates/connectors/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/accounts/AccountsPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G1",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "cargo test: core 3 passed (two accounts same provider, vault locked/denied, logout/reconnect), connectors registry 1 passed. KeychainVault (macOS) compiled but not exercised; no Windows vault adapter; AccountsPage.tsx not wired to IPC."
+        ]
+      },
+      {
+        "id": "TASK-005",
+        "title": "Connector contract harness và fault fixtures",
+        "status": "DONE",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-002",
+          "REQ-010",
+          "BR-002",
+          "BR-004",
+          "BR-005"
+        ],
+        "acceptanceCriteria": [
+          "AC-002",
+          "AC-010",
+          "AC-027",
+          "AC-029",
+          "AC-030"
+        ],
+        "inScope": "Dựng connector harness dùng fake provider để kiểm pagination/cursor, tombstone, idempotency, 401/403/429, timeout/unknown và account isolation; phân tách contract fixture với real-account acceptance evidence.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-002",
+          "TASK-003",
+          "TASK-004"
+        ],
+        "approach": "Harness page/cursor/tombstone, 401/403/429/timeout, account isolation; tách mock contract với real-account acceptance.",
+        "test": "Replay cùng page và remote event, lỗi account/scope và timeout; evidence mock không được ghi thành connector thật đã pass.",
+        "testIds": [
+          "TST-002",
+          "TST-010",
+          "TST-027",
+          "TST-029",
+          "TST-030"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Replay cùng page và remote event, lỗi account/scope và timeout; evidence mock không được ghi thành connector thật đã pass. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/contracts.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the contracts.rs module in crates/connectors/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/connectors/contract.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/fixtures/providers/manifest.json",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Typed fixture/configuration for the task behavior; no secrets or unverified provider claims.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G1",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "cargo test (crates/connectors): 7 contract tests passed against FakeProvider (replay, tombstone, 401/403/429/timeout, idempotency/unknown reconcile, account isolation). Contract-mock evidence only; no real provider connector verified."
+        ]
+      },
+      {
+        "id": "TASK-006",
+        "title": "Gmail OAuth và đồng bộ đọc gia tăng",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-003",
+          "REQ-010",
+          "BR-005",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-003",
+          "AC-010",
+          "AC-030",
+          "AC-032"
+        ],
+        "inScope": "Thêm Gmail desktop OAuth flow (state/PKCE khi phù hợp, minimum scopes), token vault reference, initial backfill có coverage và incremental history sync theo account; cursor/data page commit nguyên tử và xử lý expired history có giới hạn.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-004",
+          "TASK-005"
+        ],
+        "approach": "OAuth desktop, minimum scopes, backfill coverage và history cursor; reset cursor có giới hạn, không xóa cache nhầm.",
+        "test": "OAuth cancel/state mismatch; full/incremental sync, history expired, reconnect và hai account không lẫn.",
+        "testIds": [
+          "TST-003",
+          "TST-010",
+          "TST-030",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: OAuth cancel/state mismatch; full/incremental sync, history expired, reconnect và hai account không lẫn. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/gmail/mod.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in crates/connectors/src/gmail: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/gmail/oauth.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Desktop OAuth state, callback validation, scopes and secure vault handoff.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/gmail/sync.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Provider pagination, cursor persistence, coverage and reconnect/recovery mapping.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Mock-only: cargo test oauth (PKCE RFC7636 vector, state mismatch/cancel) and gmail sync fake (5 passed: backfill, incremental, history expired reset keeps cache, resume, two accounts, reauth). Not done: HTTP transport, token exchange/refresh, OAuth client, any real Gmail account."
+        ]
+      },
+      {
+        "id": "TASK-007",
+        "title": "Inbox hợp nhất và chi tiết hội thoại",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-005",
+          "REQ-024",
+          "BR-004"
+        ],
+        "acceptanceCriteria": [
+          "AC-005",
+          "AC-024",
+          "AC-029"
+        ],
+        "inScope": "Tạo inbox hội thoại hợp nhất với keyset pagination/filter theo account/provider, reading pane, unread null/known, stale/offline/partial-history state; UI chỉ đọc DTO từ backend và không dựng tin/unread cho connector chưa hỗ trợ.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-002",
+          "TASK-003",
+          "TASK-004",
+          "TASK-006"
+        ],
+        "approach": "Keyset page/filter account, unread unknown, reading pane, stale/offline/partial coverage; không gọi provider từ UI.",
+        "test": "Page có timestamp trùng, filter đổi giữa page, backfill chưa xong và offline; UI không giả unread/tin.",
+        "testIds": [
+          "TST-005",
+          "TST-024",
+          "TST-029"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Page có timestamp trùng, filter đổi giữa page, backfill chưa xong và offline; UI không giả unread/tin. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/features/inbox/InboxPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/inbox/ConversationView.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/inbox.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the inbox.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "core/inbox.rs cargo test 3 passed (equal-timestamp keyset paging, filter-bound cursor, unread null, stale/partial/unavailable coverage). UI InboxPage/ConversationView are props-only, not wired or run. Depends on TASK-006 (mock only)."
+        ]
+      },
+      {
+        "id": "TASK-008",
+        "title": "Email compose, attachment và outbox đối soát",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-003",
+          "REQ-010",
+          "REQ-011",
+          "BR-001",
+          "BR-002",
+          "BR-006",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-003",
+          "AC-010",
+          "AC-011",
+          "AC-026",
+          "AC-027",
+          "AC-031",
+          "AC-032"
+        ],
+        "inScope": "Tạo email compose draft theo account/conversation revision, attachment validation, confirmation snapshot của recipient/body/account, immutable outbox intent, MIME threading và reconcile state unknown sau timeout; không retry gửi mù.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-006",
+          "TASK-007"
+        ],
+        "approach": "Draft version, preview account/recipient, immutable outbox, reconcile unknown và threading MIME.",
+        "test": "Double click gửi chỉ một local intent; đổi revision invalidates confirmation; timeout sau accept không blind retry.",
+        "testIds": [
+          "TST-003",
+          "TST-010",
+          "TST-011",
+          "TST-026",
+          "TST-027",
+          "TST-031",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Double click gửi chỉ một local intent; đổi revision invalidates confirmation; timeout sau accept không blind retry. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/features/inbox/Compose.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/outbox.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the outbox.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/gmail/send.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the send.rs module in crates/connectors/src/gmail, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "core/outbox.rs 4 tests + gmail/send.rs 2 tests passed (single intent on double click, revision invalidates confirmation, unknown never retried, MIME threading/injection). Missing: Compose.tsx, attachments in MIME, real Gmail send transport."
+        ]
+      },
+      {
+        "id": "TASK-009",
+        "title": "Outlook Graph connector theo folder",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-004",
+          "REQ-010",
+          "BR-005"
+        ],
+        "acceptanceCriteria": [
+          "AC-004",
+          "AC-010",
+          "AC-030"
+        ],
+        "inScope": "Thêm Outlook Graph connector theo account/folder: OAuth/account kind, folder delta cursor, pagination, create/update/move/delete mapping, read/reply capability và reauth/expired-cursor handling.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-005",
+          "TASK-007",
+          "TASK-008"
+        ],
+        "approach": "OAuth theo account kind, folder-scoped delta, move/delete mapping và reply adapter.",
+        "test": "Hai folder, paginated delta, move/read/delete, expired cursor và real-account read/reply theo kịch bản được phép.",
+        "testIds": [
+          "TST-004",
+          "TST-010",
+          "TST-030"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Hai folder, paginated delta, move/read/delete, expired cursor và real-account read/reply theo kịch bản được phép. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/outlook/mod.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in crates/connectors/src/outlook: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/outlook/oauth.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Desktop OAuth state, callback validation, scopes and secure vault handoff.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/outlook/sync.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Provider pagination, cursor persistence, coverage and reconnect/recovery mapping.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      },
+      {
+        "id": "TASK-010",
+        "title": "Danh bạ, nhãn và tìm kiếm local",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-009",
+          "BR-004",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-009",
+          "AC-029",
+          "AC-032"
+        ],
+        "inScope": "Thêm contacts do người dùng quản lý, identity link chỉ khi xác nhận, local labels/notes và tìm kiếm FTS account-scoped cho subject/plain text/contact/title; không index token/cookie/raw HTML.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-007"
+        ],
+        "approach": "Contact identity links chủ động, local labels rõ semantics; FTS và search account-scoped.",
+        "test": "Corpus Việt/Anh có/không dấu, tên trùng khác kênh; search không trả account ngoài filter hoặc secret.",
+        "testIds": [
+          "TST-009",
+          "TST-029",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Corpus Việt/Anh có/không dấu, tên trùng khác kênh; search không trả account ngoài filter hoặc secret. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/core/src/contacts.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the contacts.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/store/src/search.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the search.rs module in crates/store/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/contacts/ContactsPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/search/SearchPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "store FTS (tests/store/search.rs 3 passed: VN with/without diacritics, account scoping, HTML/injection) and core/contacts.rs 1 passed. Missing: ContactsPage/SearchPage UI; no benchmark."
+        ]
+      },
+      {
+        "id": "TASK-011",
+        "title": "Tray, notification và chính sách background",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-012",
+          "REQ-024",
+          "BR-003"
+        ],
+        "acceptanceCriteria": [
+          "AC-012",
+          "AC-024",
+          "AC-028"
+        ],
+        "inScope": "Thêm native tray lifecycle và notification settings: close-to-tray so với Quit, DND/mute, app lock, notification preview privacy và trạng thái job đang chạy; autostart chỉ khi người dùng bật.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-001",
+          "TASK-004",
+          "TASK-007"
+        ],
+        "approach": "Close-to-tray, Quit rõ ràng, native notification privacy/mute; không tự bật autostart ngoài lựa chọn người dùng.",
+        "test": "Từng OS: close/tray/Quit, vault/app lock, DND và preview; không hứa còn chạy sau Quit.",
+        "testIds": [
+          "TST-012",
+          "TST-024",
+          "TST-028"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Từng OS: close/tray/Quit, vault/app lock, DND và preview; không hứa còn chạy sau Quit. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src-tauri/src/lifecycle.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the lifecycle.rs module in apps/desktop/src-tauri/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/notifications.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the notifications.rs module in apps/desktop/src-tauri/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/settings/NotificationSettings.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G2",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Policy only: lifecycle.rs and notifications.rs 3 tests passed. Not done: native tray, real notifications, app lock, autostart plugin, per-OS evidence. NotificationSettings.tsx props-only."
+        ]
+      },
+      {
+        "id": "TASK-012",
+        "title": "Spike và connector Messenger cá nhân có gate",
+        "status": "BLOCKED",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-006",
+          "BR-002",
+          "BR-004",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-006",
+          "AC-027",
+          "AC-029",
+          "AC-032"
+        ],
+        "inScope": "Thực hiện Messenger personal feasibility spike và connector chỉ nếu session/capability/license được xác minh; profile riêng, coverage/E2EE/session-expiry, account routing và send/read behavior. Nếu không đạt, ghi unsupported/pending thay vì giả connector.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-004",
+          "TASK-005"
+        ],
+        "approach": "Đánh giá source browser reference sau license gate hoặc implementation độc lập; profile riêng, coverage/E2EE/session.",
+        "test": "Account test được phép: auth/read/send/reconnect/expired/E2EE partial; không đạt thì giữ requirement pending và fallback trung thực.",
+        "testIds": [
+          "TST-006",
+          "TST-027",
+          "TST-029",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Account test được phép: auth/read/send/reconnect/expired/E2EE partial; không đạt thì giữ requirement pending và fallback trung thực. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "workers/personal/messenger/README.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Feasibility findings, gate decision, supported/unsupported capabilities and setup/evidence notes.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "workers/personal/messenger/src/lib.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in workers/personal/messenger/src: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/messenger-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G5",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Needs permitted test account and license/dependency review; only pending-state README, never-fabricating stub and Not Run acceptance sheet created."
+        ]
+      },
+      {
+        "id": "TASK-013",
+        "title": "Spike và connector Zalo cá nhân có coverage",
+        "status": "BLOCKED",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-007",
+          "REQ-025",
+          "BR-002",
+          "BR-004",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-007",
+          "AC-025",
+          "AC-027",
+          "AC-029",
+          "AC-032"
+        ],
+        "inScope": "Thực hiện Zalo personal spike: xác minh auth/session/history coverage, account routing và quyền; chọn bridge OpenClaw hay adapter độc lập sau license/dependency review; không dùng OA thay personal.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-004",
+          "TASK-005"
+        ],
+        "approach": "Kiểm OpenClaw bridge/zalouser contract, history limits và account routing; đánh giá standalone dependency trước chọn.",
+        "test": "Hai account, inbound event dedup, read/send được phép, reconnect và missing history; OA không thay personal.",
+        "testIds": [
+          "TST-007",
+          "TST-025",
+          "TST-027",
+          "TST-029",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Hai account, inbound event dedup, read/send được phép, reconnect và missing history; OA không thay personal. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "workers/personal/zalo/README.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Feasibility findings, gate decision, supported/unsupported capabilities and setup/evidence notes.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "workers/personal/zalo/src/adapter.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the adapter.ts module in workers/personal/zalo/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/zalo-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G5",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Needs permitted test account and license/dependency review; only pending-state README, never-fabricating stub and Not Run acceptance sheet created."
+        ]
+      },
+      {
+        "id": "TASK-014",
+        "title": "Spike và connector WhatsApp cá nhân",
+        "status": "BLOCKED",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-008",
+          "BR-002",
+          "BR-004",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-008",
+          "AC-027",
+          "AC-029",
+          "AC-032"
+        ],
+        "inScope": "Thực hiện WhatsApp personal spike: xác minh linked-device auth, session isolation, history coverage, logout và dependency/license; chỉ mở connector personal khi test account cho phép và capability thật đạt.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-004",
+          "TASK-005"
+        ],
+        "approach": "Chọn dependency chỉ sau khảo sát license/support/auth; linked-device isolation, coverage và logout.",
+        "test": "Account test được phép hoàn thành pairing/read/send/reconnect/logout; chưa đạt không đánh DONE bằng Business API.",
+        "testIds": [
+          "TST-008",
+          "TST-027",
+          "TST-029",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Account test được phép hoàn thành pairing/read/send/reconnect/logout; chưa đạt không đánh DONE bằng Business API. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "workers/personal/whatsapp/README.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Feasibility findings, gate decision, supported/unsupported capabilities and setup/evidence notes.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "workers/personal/whatsapp/src/adapter.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the adapter.ts module in workers/personal/whatsapp/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/whatsapp-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G5",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Needs permitted test account and license/dependency review; only pending-state README, never-fabricating stub and Not Run acceptance sheet created."
+        ]
+      },
+      {
+        "id": "TASK-015",
+        "title": "Spike source OpenCut classic và rewrite trên native",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-014",
+          "REQ-015",
+          "REQ-017",
+          "BR-006",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-014",
+          "AC-015",
+          "AC-017",
+          "AC-031",
+          "AC-032"
+        ],
+        "inScope": "So sánh pinned OpenCut classic/rewrite trên Tauri WebView2 và WKWebView; lập dependency/license/patch inventory; thử import 2 clips + ảnh/text Việt + audio, edit, save/reopen, preview/export; ghi codec/WASM/font/peak memory và kết luận adapter/backend.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-001",
+          "TASK-002"
+        ],
+        "approach": "Pin hai source snapshots, license/dependency map; classic extract thử không Next server; kiểm wasm/codec và renderer memory hai OS.",
+        "test": "Import 2 clips + text Việt + audio, edit/save/reopen/export; ghi runtime codec và peak RAM, không dùng browser pass thay native pass.",
+        "testIds": [
+          "TST-014",
+          "TST-015",
+          "TST-017",
+          "TST-031",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Import 2 clips + text Việt + audio, edit/save/reopen/export; ghi runtime codec và peak RAM, không dùng browser pass thay native pass. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "packages/editor-adapter/spike/README.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Feasibility findings, gate decision, supported/unsupported capabilities and setup/evidence notes.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "packages/editor-adapter/spike/compatibility.json",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Typed fixture/configuration for the task behavior; no secrets or unverified provider claims.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/fixtures/editor/project-baseline.json",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Typed fixture/configuration for the task behavior; no secrets or unverified provider claims.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/video-pipeline.md"
+        ],
+        "milestone": "G0",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Needs pinned OpenCut sources and native WebView2/WKWebView runs; only a not_run protocol and template were created."
+        ]
+      },
+      {
+        "id": "TASK-016",
+        "title": "Media library và managed file lifecycle",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-013",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-013",
+          "AC-032"
+        ],
+        "inScope": "Import media qua native picker vào managed storage bằng streamed temp copy + hash/atomic rename; probe metadata, tạo thumbnail/proxy/waveform job, relink theo identity và chỉ GC khi không còn project/render/job pin. Không xóa source ngoài app.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-002",
+          "TASK-003"
+        ],
+        "approach": "Native picker, streamed managed copy/hash/probe, proxy queue, asset refs/relink và GC pins.",
+        "test": "Đường dẫn Unicode/traversal/symlink, file lớn/format lỗi, disk full, relink khác hash và xóa asset còn được dùng.",
+        "testIds": [
+          "TST-013",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Đường dẫn Unicode/traversal/symlink, file lớn/format lỗi, disk full, relink khác hash và xóa asset còn được dùng. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/media/src/assets.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the assets.rs module in crates/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/media/MediaPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/media/src/proxy.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the proxy.rs module in crates/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/video-pipeline.md"
+        ],
+        "milestone": "G3",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "cargo test (crates/media): 8 passed (Unicode, traversal/symlink, 24MB stream, bad format, simulated disk full, relink mismatch, pinned delete, GC). Not done: native picker, ffprobe/proxy executor, MediaPage wiring."
+        ]
+      },
+      {
+        "id": "TASK-017",
+        "title": "Nhập subset OpenCut và adapter project version",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-014",
+          "REQ-015",
+          "BR-006",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-014",
+          "AC-015",
+          "AC-031",
+          "AC-032"
+        ],
+        "inScope": "Sau gate TASK-015, nhập subset OpenCut được phép kèm upstream pin/notice/patch manifest; implement versioned project adapter, asset resolver, save/load serialization và expectedRevision conflict; chặn schema mới hơn.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-015",
+          "TASK-016"
+        ],
+        "approach": "Vendor subset đã qua gate và giữ notice/patches; implement asset resolver, document serialization và optimistic save.",
+        "test": "Project round-trip qua restart, unknown schema rejected, stale autosave conflict; engine/version/asset identity không đổi.",
+        "testIds": [
+          "TST-014",
+          "TST-015",
+          "TST-031",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Project round-trip qua restart, unknown schema rejected, stale autosave conflict; engine/version/asset identity không đổi. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "third_party/opencut/UPSTREAM.json",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Typed fixture/configuration for the task behavior; no secrets or unverified provider claims.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "third_party/opencut/NOTICE",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the NOTICE module in third_party/opencut, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "packages/editor-adapter/src/index.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in packages/editor-adapter/src: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/projects.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the projects.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/video-pipeline.md"
+        ],
+        "milestone": "G3",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Gate TASK-015 not passed, so no OpenCut vendored (no UPSTREAM.json/NOTICE). Engine-agnostic crates/core/src/projects.rs tested (3 passed: restart round-trip, unknown schema rejected, stale save CONFLICT, engine/asset identity). packages/editor-adapter/src/index.ts is types only."
+        ]
+      },
+      {
+        "id": "TASK-018",
+        "title": "Timeline edit và undo/redo trong workspace",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-015",
+          "REQ-024",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-015",
+          "AC-024",
+          "AC-031"
+        ],
+        "inScope": "Xây workspace editor dùng OpenCut adapter với video/image/audio/text tracks và split/trim/move/delete/zoom/snap, undo/redo, keyboard alternative, autosave revision; interactive playhead không tạo IPC write mỗi frame.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-017"
+        ],
+        "approach": "OpenCut-based multi-track UI, split/trim/move/delete/zoom/snap; command boundaries và local interactive state.",
+        "test": "2 video tracks + text/audio; trim frame boundary, undo/redo/reopen, keyboard selection; không IPC mỗi frame.",
+        "testIds": [
+          "TST-015",
+          "TST-024",
+          "TST-031"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: 2 video tracks + text/audio; trim frame boundary, undo/redo/reopen, keyboard selection; không IPC mỗi frame. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/features/editor/EditorPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "packages/editor-adapter/src/commands.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the commands.ts module in packages/editor-adapter/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/editor/timeline.test.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/video-pipeline.md"
+        ],
+        "milestone": "G3",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Depends on TASK-017 (blocked by TASK-015 OpenCut native gate); nothing implemented."
+        ]
+      },
+      {
+        "id": "TASK-019",
+        "title": "Text, overlay, audio và phụ đề SRT",
+        "status": "BLOCKED",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-016",
+          "BR-006"
+        ],
+        "acceptanceCriteria": [
+          "AC-016",
+          "AC-031"
+        ],
+        "inScope": "Thêm text/overlay tiếng Việt với font/license handling, ảnh phủ, audio volume/mute/fade, SRT parse/edit và 9:16/16:9/1:1 presets; chỉ bật operation được EditorAdapter preview/export xác nhận hỗ trợ.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-018"
+        ],
+        "approach": "Map feature thực sự hỗ trợ; Unicode/font license, volume/mute/fade, SRT parse/edit và aspect presets.",
+        "test": "Text Việt/font fallback, SRT invalid/overlap, 9:16/16:9/1:1, audio start/end; preview/export cùng semantics.",
+        "testIds": [
+          "TST-016",
+          "TST-031"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Text Việt/font fallback, SRT invalid/overlap, 9:16/16:9/1:1, audio start/end; preview/export cùng semantics. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "packages/editor-adapter/src/overlays.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the overlays.ts module in packages/editor-adapter/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "packages/editor-adapter/src/captions.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the captions.ts module in packages/editor-adapter/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/editor/Inspector.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/video-pipeline.md"
+        ],
+        "milestone": "G3",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Depends on TASK-018 (OpenCut gate). Engine-agnostic captions.ts/overlays.ts done: node --test 4 passed (SRT invalid/overlap, audio params, presets, VN font fallback). Inspector.tsx and preview/export semantics not done."
+        ]
+      },
+      {
+        "id": "TASK-020",
+        "title": "Render worker, cancel và artifact verification",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-017",
+          "BR-006",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-017",
+          "AC-031",
+          "AC-032"
+        ],
+        "inScope": "Tạo durable render job/worker dựa trên backend được TASK-015 chọn; compile allowlisted render plan, temp output, progress/cancel, probe/checksum/atomic finalize, asset pins và RAM/disk guard; unsupported operation chặn export.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-015",
+          "TASK-016",
+          "TASK-018",
+          "TASK-019"
+        ],
+        "approach": "Chọn backend bằng spike, native compiler allowlist nếu cần; output temp/probe/hash/atomic finalize, resource budget.",
+        "test": "Fixture 10 phút/VFR/rational FPS, A/V drift, RAM, disk full, cancel/crash; partial output không được ready hoặc gửi publisher.",
+        "testIds": [
+          "TST-017",
+          "TST-031",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Fixture 10 phút/VFR/rational FPS, A/V drift, RAM, disk full, cancel/crash; partial output không được ready hoặc gửi publisher. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "workers/media/src/main.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the main.rs module in workers/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/media/src/render_plan.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the render_plan.rs module in crates/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/media/src/render_jobs.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the render_jobs.rs module in crates/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/editor/ExportDialog.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/video-pipeline.md"
+        ],
+        "milestone": "G3",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Depends on TASK-015/018/019. Only media/render_plan.rs (4 tests: allowlist, unsupported-op block, finalize/verify, disk/RAM guard). No worker, no renderer, no cancel/crash fixtures."
+        ]
+      },
+      {
+        "id": "TASK-021",
+        "title": "Content composer và target variants",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-018",
+          "REQ-024",
+          "BR-001",
+          "BR-006",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-018",
+          "AC-024",
+          "AC-026",
+          "AC-031",
+          "AC-035"
+        ],
+        "inScope": "Tạo composer bài đăng theo post revision và target cụ thể (account/destination); mỗi target giữ caption/privacy/metadata/artifact riêng, validation/preview theo capability, approval hash invalidated khi đổi payload.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-004",
+          "TASK-016",
+          "TASK-020"
+        ],
+        "approach": "Target account/destination, per-target metadata/privacy, immutable artifact/revision, preview và validation.",
+        "test": "Sửa một target không đổi target khác; account/visibility thiếu bị chặn; render mới không thay snapshot lịch cũ.",
+        "testIds": [
+          "TST-018",
+          "TST-024",
+          "TST-026",
+          "TST-031",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Sửa một target không đổi target khác; account/visibility thiếu bị chặn; render mới không thay snapshot lịch cũ. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/features/publishing/ComposerPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/posts.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the posts.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/post_validation.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the post_validation.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "core/posts.rs + post_validation.rs: 1 test passed (editing one target leaves others' payload hash unchanged, immutable revisions), validation covered via scheduler tests. Missing: ComposerPage UI; dependency TASK-020 not done."
+        ]
+      },
+      {
+        "id": "TASK-022",
+        "title": "Scheduler durable và calendar",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-019",
+          "BR-001",
+          "BR-002",
+          "BR-003",
+          "BR-006",
+          "BR-009",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-019",
+          "AC-026",
+          "AC-027",
+          "AC-028",
+          "AC-031",
+          "AC-034",
+          "AC-035"
+        ],
+        "inScope": "Tạo scheduler bền vững dùng UTC + IANA timezone/wall time, grants theo revision hash, lease/heartbeat, single execution mode, misfire policy, cancel/reschedule reconcile, backoff và recovery sau restart/clock jump.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-004",
+          "TASK-021"
+        ],
+        "approach": "Due jobs, leases/heartbeat, revision grants, misfire policies, local/native mode, cancel/reschedule và reconcile.",
+        "test": "Restart tại dispatch, double instance, 401/429/offline, DST/clock jump và cancel race; một target không bị local+remote đăng kép.",
+        "testIds": [
+          "TST-019",
+          "TST-026",
+          "TST-027",
+          "TST-028",
+          "TST-031",
+          "TST-034",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Restart tại dispatch, double instance, 401/429/offline, DST/clock jump và cancel race; một target không bị local+remote đăng kép. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/core/src/scheduler.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the scheduler.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/action_grants.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the action_grants.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/publishing/CalendarPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/scheduler/recovery.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "core/scheduler.rs + action_grants.rs: tests/scheduler/recovery.rs 8 passed against MOCK publisher (atomic approval, double instance, dispatch crash->unknown, 401/429/offline backoff, cancel race, grant invalidation, misfire, pause, clock regression, DST gap/overlap). Missing: CalendarPage UI, native remote-schedule mode, real provider."
+        ]
+      },
+      {
+        "id": "TASK-023",
+        "title": "YouTube publisher và native scheduling gate",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-020",
+          "BR-001",
+          "BR-002",
+          "BR-003",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-020",
+          "AC-026",
+          "AC-027",
+          "AC-028",
+          "AC-035"
+        ],
+        "inScope": "Tạo YouTube publisher connector: OAuth scopes, resumable upload, privacy/metadata validation, processing state, publishAt capability nếu xác minh; remote accepted/timeout chuyển unknown và reconcile trước retry.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-005",
+          "TASK-021",
+          "TASK-022"
+        ],
+        "approach": "OAuth scopes theo docs, resumable upload, metadata/privacy, processing status và publishAt khi đủ điều kiện.",
+        "test": "Test được phép: upload private, resume, remote accepted nhưng timeout, schedule/read-back/cancel; không suy uploaded là public.",
+        "testIds": [
+          "TST-020",
+          "TST-026",
+          "TST-027",
+          "TST-028",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Test được phép: upload private, resume, remote accepted nhưng timeout, schedule/read-back/cancel; không suy uploaded là public. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/youtube/mod.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in crates/connectors/src/youtube: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/youtube/upload.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the upload.rs module in crates/connectors/src/youtube, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/youtube-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "connectors youtube/upload.rs 3 tests passed (explicit privacy, publishAt gate, resume offset, accepted-then-timeout=unknown, uploaded!=public). No OAuth/HTTP/real channel; tests/native/youtube-acceptance.md all Not Run."
+        ]
+      },
+      {
+        "id": "TASK-024",
+        "title": "Facebook Page publisher",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-020",
+          "BR-001",
+          "BR-002",
+          "BR-003",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-020",
+          "AC-026",
+          "AC-027",
+          "AC-028",
+          "AC-035"
+        ],
+        "inScope": "Tạo Facebook Page publisher theo Page account kind/role/scope; media upload, feed/video/reel capability mapping, processing/schedule status và lỗi quyền; không dùng personal profile làm Page.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-005",
+          "TASK-021",
+          "TASK-022",
+          "TASK-023"
+        ],
+        "approach": "Page-specific account kind và quyền; phân biệt feed/video/reels, schedule capability và status.",
+        "test": "Page test được phép, thiếu role/scope, upload processing, schedule bound và partial multi-target; không dùng profile cá nhân giả Page.",
+        "testIds": [
+          "TST-020",
+          "TST-026",
+          "TST-027",
+          "TST-028",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Page test được phép, thiếu role/scope, upload processing, schedule bound và partial multi-target; không dùng profile cá nhân giả Page. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/facebook_page/mod.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in crates/connectors/src/facebook_page: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/facebook-page-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "connectors facebook_page 2 tests passed (personal profile never Page, role/scope check, partial multi-target retry only failed). No real Page; acceptance sheet Not Run; scopes/roles unverified."
+        ]
+      },
+      {
+        "id": "TASK-025",
+        "title": "Instagram professional publisher và media transfer",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-020",
+          "BR-001",
+          "BR-002",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-020",
+          "AC-026",
+          "AC-027",
+          "AC-035"
+        ],
+        "inScope": "Tạo Instagram professional publisher chỉ sau account/login/media transfer gate; kiểm container/upload status/expiry, yêu cầu URL khả dụng nếu API bắt buộc và cleanup TTL; không dựng cloud hosting ngầm.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-005",
+          "TASK-021",
+          "TASK-022",
+          "TASK-024"
+        ],
+        "approach": "Chốt login flow, upload path hoặc hosting người dùng cấu hình, container/status và cleanup TTL.",
+        "test": "Media localhost bị từ chối khi provider cần public URL; expired upload/container và account không professional; không dựng cloud ngầm.",
+        "testIds": [
+          "TST-020",
+          "TST-026",
+          "TST-027",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Media localhost bị từ chối khi provider cần public URL; expired upload/container và account không professional; không dựng cloud ngầm. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/instagram/mod.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Module entry in crates/connectors/src/instagram: compose the task domain adapter/service and expose its typed operations.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/media/src/transfer.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the transfer.rs module in crates/media/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/instagram-acceptance.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "media transfer.rs 2 tests + instagram precheck 1 passed (localhost/private URL rejected, non-professional, expired container, TTL cleanup). No real account; acceptance sheet Not Run."
+        ]
+      },
+      {
+        "id": "TASK-026",
+        "title": "TikTok eligibility và handoff thủ công",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-020",
+          "BR-001",
+          "BR-004"
+        ],
+        "acceptanceCriteria": [
+          "AC-020",
+          "AC-026",
+          "AC-029"
+        ],
+        "inScope": "Tạo TikTok eligibility probe và manual handoff/export metadata; Direct Post chỉ bật sau intended-use/account eligibility/privacy/consent capability được xác minh; ineligible/private-only được báo rõ.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-021",
+          "TASK-022"
+        ],
+        "approach": "Ghi kết luận intended-use; export metadata/media và mở dịch vụ; Direct Post chỉ là extension nếu eligibility được chứng minh.",
+        "test": "Ineligible/private-only hiện đúng; không hứa public auto-post. Nếu đủ điều kiện mới test creator_info/privacy/consent/status theo docs.",
+        "testIds": [
+          "TST-020",
+          "TST-026",
+          "TST-029"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Ineligible/private-only hiện đúng; không hứa public auto-post. Nếu đủ điều kiện mới test creator_info/privacy/consent/status theo docs. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/features/publishing/ManualHandoff.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/connectors/src/tiktok/eligibility.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the eligibility.rs module in crates/connectors/src/tiktok, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/native/tiktok-eligibility.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Account/provider acceptance procedure, prerequisites and evidence checklist.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "tiktok/eligibility.rs 2 tests passed (manual handoff default, each gate blocks Direct Post, private-only). ManualHandoff.tsx props-only. No probe against real API; tiktok-eligibility.md Not Run."
+        ]
+      },
+      {
+        "id": "TASK-027",
+        "title": "Automation workflow và dry-run",
+        "status": "IN_PROGRESS",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-021",
+          "BR-001",
+          "BR-002",
+          "BR-006",
+          "BR-010"
+        ],
+        "acceptanceCriteria": [
+          "AC-021",
+          "AC-026",
+          "AC-027",
+          "AC-031",
+          "AC-035"
+        ],
+        "inScope": "Tạo automation rule versioning với allowlisted render/prepare/schedule actions, dependency DAG/depth limit, event dedup/loop guard, dry-run không network write và audit/history; không tự gửi chat/email.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-020",
+          "TASK-022",
+          "TASK-023"
+        ],
+        "approach": "Action allowlist render/prepare/schedule, revisioned rule, event dedup, max chain depth và audit; không agent tự gửi chat.",
+        "test": "Replay event, rule loop, failed render và revoked grant; dry-run không external write, target success không publish lại.",
+        "testIds": [
+          "TST-021",
+          "TST-026",
+          "TST-027",
+          "TST-031",
+          "TST-035"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Replay event, rule loop, failed render và revoked grant; dry-run không external write, target success không publish lại. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/core/src/automation.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the automation.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/automations/AutomationsPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/automations/workflow.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G4",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "core/automation.rs + tests/automations/workflow.rs 4 passed (DAG/depth, dry-run no write, replay dedup, loop guard, failed render, revoked grant, already published). AutomationsPage UI missing; mock executor."
+        ]
+      },
+      {
+        "id": "TASK-028",
+        "title": "Backup, restore và data management",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-022",
+          "BR-008"
+        ],
+        "acceptanceCriteria": [
+          "AC-022",
+          "AC-033"
+        ],
+        "inScope": "Tạo consistent SQLite backup + media manifest/checksum/retention UI; restore vào staging/thư mục mới, xác minh schema/media, không kèm secret mặc định, pause jobs/schedules và reconcile side effects trước resume.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-016",
+          "TASK-022"
+        ],
+        "approach": "Consistent DB snapshot + media manifest/hash, opt-in source media backup, restore staging và pause/reconcile side effects.",
+        "test": "Backup đang sync, missing media/checksum bad/schema mới, vault không theo backup, restore dispatching job không gửi lại.",
+        "testIds": [
+          "TST-022",
+          "TST-033"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Backup đang sync, missing media/checksum bad/schema mới, vault không theo backup, restore dispatching job không gửi lại. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/store/src/backup.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the backup.rs module in crates/store/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/data_lifecycle.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the data_lifecycle.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/settings/StorageSettings.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/store/restore.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G6",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "store backup.rs + tests/store/restore.rs 3 passed (backup during sync consistent, missing media/checksum/newer schema rejected, vault not in backup, restore marks dispatching jobs unknown and pauses). Missing: data_lifecycle.rs, StorageSettings UI, retention, opt-in source-media backup."
+        ]
+      },
+      {
+        "id": "TASK-029",
+        "title": "Hardening HTML, IPC và file/process boundary",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-011",
+          "REQ-024",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-011",
+          "AC-024",
+          "AC-032"
+        ],
+        "inScope": "Hardening boundary: sanitize email HTML, block remote images by default, strict origin/Tauri command/resource/account checks, allowlisted file/process arguments, worker protocol validation, path traversal protection and redacted diagnostics.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-002",
+          "TASK-004",
+          "TASK-007",
+          "TASK-017",
+          "TASK-021"
+        ],
+        "approach": "Sanitize email, remote images blocked, strict origins, account-scoped commands, worker protocol/file allowlist và diagnostics redaction.",
+        "test": "HTML độc hại, external URL, path/option injection, worker spoof/malformed output và secret-in-error; Rust checks không dựa UI.",
+        "testIds": [
+          "TST-011",
+          "TST-024",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: HTML độc hại, external URL, path/option injection, worker spoof/malformed output và secret-in-error; Rust checks không dựa UI. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/shared/safe-content.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the safe-content.ts module in apps/desktop/src/shared, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/security/native-boundaries.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/security/untrusted-content.test.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G6",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "native-boundaries.rs 3 passed (path/option injection, worker spoof/malformed, redaction); node --test untrusted-content.test.ts 5 passed (allowlist HTML sanitizer). Not done: wiring into worker spawn, real worker, CSP review, browser-level XSS check."
+        ]
+      },
+      {
+        "id": "TASK-030",
+        "title": "OpenClaw bridge optional và reuse license gate",
+        "status": "TODO",
+        "priority": "P1",
+        "priorityReason": "Mở rộng connector/tính năng sau nền tảng, có gate độc lập.",
+        "requirements": [
+          "REQ-025",
+          "BR-004",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-025",
+          "AC-029",
+          "AC-032"
+        ],
+        "inScope": "Đánh giá quyền/license OpenClaw trước reuse; nếu được phép, thêm optional authenticated/versioned/scoped bridge với timeout/error mapping; core app phải chạy khi bridge vắng mặt và không nhân đôi domain logic.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-005",
+          "TASK-013"
+        ],
+        "approach": "Chốt quyền reuse OpenClaw Personal trước copy; bridge authenticated/scoped/versioned, độc lập với core và không fallback logic nhân đôi.",
+        "test": "Không cài/mất bridge vẫn dùng app; unsupported version/timeouts có reason, no secrets in DTO; nhập code UNLICENSED bị chặn đến khi rõ quyền.",
+        "testIds": [
+          "TST-025",
+          "TST-029",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Không cài/mất bridge vẫn dùng app; unsupported version/timeouts có reason, no secrets in DTO; nhập code UNLICENSED bị chặn đến khi rõ quyền. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/connectors/src/openclaw_bridge.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the openclaw_bridge.rs module in crates/connectors/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/connectors/openclaw_bridge.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "docs/reference-assessment.md",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Record OpenClaw source/license reuse decision and evidence; do not copy unlicensed source.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "system/integrations.md"
+        ],
+        "milestone": "G5",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      },
+      {
+        "id": "TASK-031",
+        "title": "CI, packaging và signed updater hai OS",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Release integrity là P0; CI provider/workflow path và compatibility manifest location chưa xác định, vì vậy task bị BLOCKED đến khi path được thống nhất.",
+        "requirements": [
+          "REQ-023",
+          "BR-007",
+          "BR-008"
+        ],
+        "acceptanceCriteria": [
+          "AC-023",
+          "AC-032",
+          "AC-033"
+        ],
+        "inScope": "Thiết lập CI/package/release/update cho Windows/macOS: TS/Rust/contract checks, native artifacts, signed updater, schema compatibility/rollback và opt-in diagnostics. Chỉ tạo workflow sau khi chọn CI provider/path; chỉ tạo compatibility manifest sau khi thống nhất vị trí.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-011",
+          "TASK-020",
+          "TASK-028",
+          "TASK-029"
+        ],
+        "approach": "Chốt CI provider/config path và release compatibility metadata location; sau đó thêm TS/Rust/contract checks, Windows/macOS native package, signed updater và schema rollback rules. Signing secrets chỉ lưu trong CI secret store; diagnostics opt-in và redact.",
+        "test": "Khi path gate được đóng: chạy TS/Rust/contract pipeline và native build trên Windows/macOS; thử updater valid/invalid signature, partial download, schema incompatibility, rollback và diagnostics redaction. Chưa có evidence thì giữ Not Run.",
+        "testIds": [
+          "TST-023",
+          "TST-032",
+          "TST-033"
+        ],
+        "doneWhen": "CI provider/path và release metadata path được thống nhất; pipeline và signed updater đạt trên Windows/macOS; invalid signature/schema bị chặn; rollback/diagnostics có evidence; AC-023 đạt.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src-tauri/tauri.conf.json",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Configure native bundle targets and updater metadata after compatibility location is agreed.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/updater.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Updater signature verification, compatibility checks and rollback handling.",
+            "verification": "File absent; Tauri host root and update responsibility are described in system/architecture.md §§2,9; module path is a proposed output."
+          },
+          {
+            "path": "apps/desktop/src/features/settings/DiagnosticsPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Opt-in diagnostics export with redaction controls.",
+            "verification": "File absent; features/settings is part of target UI structure in system/architecture.md §5."
+          },
+          {
+            "path": "docs/verification.md",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Record native CI/release evidence, supported limits and compatibility decision.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G6",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "CI provider/path not agreed; no workflow file created. scripts/ci.sh (provider-neutral) runs all automated checks and passed locally. No packaging, signing, updater, Windows."
+        ]
+      },
+      {
+        "id": "TASK-032",
+        "title": "Nghiệm thu native, hiệu năng và release gates",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-001",
+          "REQ-002",
+          "REQ-003",
+          "REQ-004",
+          "REQ-005",
+          "REQ-006",
+          "REQ-007",
+          "REQ-008",
+          "REQ-009",
+          "REQ-010",
+          "REQ-011",
+          "REQ-012",
+          "REQ-013",
+          "REQ-014",
+          "REQ-015",
+          "REQ-016",
+          "REQ-017",
+          "REQ-018",
+          "REQ-019",
+          "REQ-020",
+          "REQ-021",
+          "REQ-022",
+          "REQ-023",
+          "REQ-024",
+          "REQ-025",
+          "BR-001",
+          "BR-002",
+          "BR-003",
+          "BR-004",
+          "BR-005",
+          "BR-006",
+          "BR-007",
+          "BR-008",
+          "BR-009",
+          "BR-010",
+          "REQ-026",
+          "REQ-027",
+          "REQ-028",
+          "REQ-029",
+          "REQ-030"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-002",
+          "AC-003",
+          "AC-004",
+          "AC-005",
+          "AC-006",
+          "AC-007",
+          "AC-008",
+          "AC-009",
+          "AC-010",
+          "AC-011",
+          "AC-012",
+          "AC-013",
+          "AC-014",
+          "AC-015",
+          "AC-016",
+          "AC-017",
+          "AC-018",
+          "AC-019",
+          "AC-020",
+          "AC-021",
+          "AC-022",
+          "AC-023",
+          "AC-024",
+          "AC-025",
+          "AC-026",
+          "AC-027",
+          "AC-028",
+          "AC-029",
+          "AC-030",
+          "AC-031",
+          "AC-032",
+          "AC-033",
+          "AC-034",
+          "AC-035",
+          "AC-036",
+          "AC-037",
+          "AC-038",
+          "AC-039",
+          "AC-040",
+          "AC-041"
+        ],
+        "inScope": "Chạy full acceptance/release matrix theo OS/account/provider gate; thu evidence cho mọi REQ/BR/AC, performance budgets, rollback và known limitations; test chưa chạy hoặc gate chưa đạt phải giữ Not Run/Blocked, không hạ AC.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003",
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011",
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-015",
+          "TASK-016",
+          "TASK-017",
+          "TASK-018",
+          "TASK-019",
+          "TASK-020",
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-027",
+          "TASK-028",
+          "TASK-029",
+          "TASK-030",
+          "TASK-031",
+          "TASK-033",
+          "TASK-034",
+          "TASK-035",
+          "TASK-036",
+          "TASK-037"
+        ],
+        "approach": "Chạy ma trận testcase có evidence từng OS/account kind; benchmark theo budget đề xuất; không hạ AC hoặc coi gate thất bại là done.",
+        "test": "Run TST-001..049 on each applicable native OS/account/provider lane; capture build/runtime, provider/account gate, failure/recovery, performance and release evidence. All live writes use approved test accounts and specific user-approved cases; anything not executable remains Not Run/Blocked. EverAI TTS never makes a billable request without credential and data/cost consent.",
+        "testIds": [
+          "TST-001",
+          "TST-002",
+          "TST-003",
+          "TST-004",
+          "TST-005",
+          "TST-006",
+          "TST-007",
+          "TST-008",
+          "TST-009",
+          "TST-010",
+          "TST-011",
+          "TST-012",
+          "TST-013",
+          "TST-014",
+          "TST-015",
+          "TST-016",
+          "TST-017",
+          "TST-018",
+          "TST-019",
+          "TST-020",
+          "TST-021",
+          "TST-022",
+          "TST-023",
+          "TST-024",
+          "TST-025",
+          "TST-026",
+          "TST-027",
+          "TST-028",
+          "TST-029",
+          "TST-030",
+          "TST-031",
+          "TST-032",
+          "TST-033",
+          "TST-034",
+          "TST-035",
+          "TST-036",
+          "TST-037",
+          "TST-038",
+          "TST-039",
+          "TST-040",
+          "TST-041",
+          "TST-042",
+          "TST-043",
+          "TST-044",
+          "TST-045",
+          "TST-046",
+          "TST-047",
+          "TST-048",
+          "TST-049"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Đối chiếu mọi REQ/BR/AC; chỉ phần có runtime evidence mới Pass. Personal/TikTok chưa đạt ghi pending/blocked và giới hạn phát hành rõ. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "tests/native/release-matrix.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the release-matrix.md module in tests/native, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/performance/workload-manifest.json",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Typed fixture/configuration for the task behavior; no secrets or unverified provider claims.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "docs/repo/acceptance-testcases.md",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Bổ sung TST-044..049 với Not Run; giữ nguyên ID và lịch sử các testcase hiện tại.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "docs/verification.md",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Record release limitations, evidence and gates in the existing verification document.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G6",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Template only: tests/native/release-matrix.md (41 AC, all Not Run), tests/performance/workload-manifest.json (Not Run), docs/verification.md addendum. No acceptance was executed."
+        ]
+      },
+      {
+        "id": "TASK-033",
+        "title": "Chat AI Video theo project, lưu cấu hình và giữ nguyên workspace editor",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Người dùng xác nhận UI desktop chạy được trước khi chọn provider AI.",
+        "requirements": [
+          "REQ-026",
+          "REQ-027",
+          "REQ-028"
+        ],
+        "acceptanceCriteria": [
+          "AC-036"
+        ],
+        "inScope": "Tạo/mở project; Chat AI phải thu brief, loại video/thời lượng, cho chọn/sửa kịch bản, nhân vật/bối cảnh/hoạt động, upload reference và chọn frame/storyboard; brief >1.000 ký tự đính kèm file; xem summary trước start. Giữ preview giữa, timeline dưới và editor Media/preview/thuộc tính/timeline nguyên trạng.",
+        "outOfScope": "Không tạo phản hồi AI/storyboard/video giả; không gọi provider khi chưa cấu hình/được phép; không đổi màn hình editor chính; không coi sample MP3 là voice-over từ API; không tích hợp đăng/publish.",
+        "dependencies": [
+          "TASK-001"
+        ],
+        "approach": "Hoàn thiện shell React/Tauri theo DESIGN.md và docs/design/ux-ui.md; lưu lựa chọn trong project draft, tóm tắt dữ liệu người dùng trước hành động; brief dài qua attachment; disabled/unconfigured state giải thích rõ; giữ sample audio tách khỏi generated assets.",
+        "test": "Tạo project với loại video kể chuyện/review, thời lượng, brief ngắn và >1.000 ký tự; xác nhận attachment, chọn kịch bản/nhân vật/bối cảnh/hoạt động, ảnh và frame; xác nhận preview/timeline/editor layout giữ nguyên; reload project; provider chưa cấu hình không phát sinh response giả; phân biệt nghe sample với output API.",
+        "testIds": [
+          "TST-044"
+        ],
+        "doneWhen": "AC-036 đạt trong runtime UI; build/typecheck thành công; lưu evidence screenshot ở storage task folder; không hiển thị dữ liệu AI giả.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/App.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Project list, form tạo project, workspace, chat provider-unconfigured state.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src/project.ts",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Local project model và persistence API cho script, ratio, batch/reference image.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src/styles.css",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Layout desktop, responsive và token theo DESIGN.md.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          }
+        ],
+        "designReferences": [
+          "DESIGN.md",
+          "docs/design/ux-ui.md#4-ai-video-workspace-project-với-chat-ai-bên-phải",
+          "system/video-pipeline.md#9-tạo-video-từ-kịch-bản-bằng-ai"
+        ],
+        "milestone": "G7",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Existing UI implements brief/attachment/script/reference/storyboard/summary with disabled generation; npm run build passes. AC-036 runtime UI check and screenshot evidence not captured (no browser/native run)."
+        ]
+      },
+      {
+        "id": "TASK-034",
+        "title": "AI script planning thành storyboard có thể duyệt",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Cần để chuyển yêu cầu kịch bản thành nhân vật/cảnh/hoạt động có thể chỉnh trước khi tạo media.",
+        "requirements": [
+          "REQ-026"
+        ],
+        "acceptanceCriteria": [
+          "AC-037"
+        ],
+        "inScope": "Sau khi provider/model và data consent được chốt, nhận script + loại/thời lượng; trả structured storyboard có nhân vật/bối cảnh/hoạt động/shot; validate schema/revision, cho sửa/duyệt và chặn media dispatch trước approval. FilesToChange cố ý rỗng đến khi đóng GATE-AI-MODULE-PATH; không tự tạo đường dẫn mới.",
+        "outOfScope": "Không chọn provider/model thay người dùng, không dispatch media generation, không lưu secret ở frontend/DB nội dung.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-029",
+          "TASK-033"
+        ],
+        "approach": "Sau khi provider được chọn, implement service/adapter theo capability; validate structured response, persist project revision và không thay nội dung gốc nếu không được duyệt.",
+        "test": "Fixture storyboard hợp lệ/thiếu field/Unicode; script edit conflicts; provider chưa có capability; đảm bảo không dispatch media trước approval.",
+        "testIds": [
+          "TST-045"
+        ],
+        "doneWhen": "Provider/model, data transfer consent và contract đã chốt; AC-037 có integration evidence; lỗi/response không hợp lệ được xử lý an toàn.",
+        "filesToChange": [],
+        "designReferences": [
+          "system/video-pipeline.md#9-tạo-video-từ-kịch-bản-bằng-ai",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md#4-ai-video-workspace-project-với-chat-ai-bên-phải"
+        ],
+        "milestone": "G8",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      },
+      {
+        "id": "TASK-035",
+        "title": "AI batch generation theo item và trạng thái phục hồi",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Batch generation là yêu cầu cốt lõi; provider, giá và điều kiện xử lý dữ liệu chưa được chọn.",
+        "requirements": [
+          "REQ-027",
+          "REQ-028"
+        ],
+        "acceptanceCriteria": [
+          "AC-038",
+          "AC-039"
+        ],
+        "inScope": "Sau generation provider/cost/data gate, tạo job riêng theo scene/variant với project revision + idempotency key; persist provider/model/status/error/cost details, validate/download result thành local asset, retry từng item và reconcile unknown trước redispatch. FilesToChange cố ý rỗng đến khi đóng GATE-AI-MODULE-PATH; không tự tạo đường dẫn mới.",
+        "outOfScope": "Không giả lập kết quả hoặc giá; không blind-retry item có trạng thái remote unknown; không tự đăng/publish.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-004",
+          "TASK-029",
+          "TASK-034"
+        ],
+        "approach": "Chọn provider sau consent; snapshot project revision, idempotency key và billable item trước dispatch; tải/verify asset rồi gắn vào project; giữ item status bền vững.",
+        "test": "Batch nhiều item với success/failure/timeout/unknown/cancel, disk/import error, retry item lỗi và xác nhận item hoàn tất không dispatch lần nữa.",
+        "testIds": [
+          "TST-046",
+          "TST-047"
+        ],
+        "doneWhen": "Provider/model, chi phí/budget, retention và data consent chốt; AC-038/039 đạt bằng provider test account hoặc contract fixture được phân loại rõ; local persistence phục hồi trạng thái đúng.",
+        "filesToChange": [],
+        "designReferences": [
+          "system/video-pipeline.md#9-tạo-video-từ-kịch-bản-bằng-ai"
+        ],
+        "milestone": "G8",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      },
+      {
+        "id": "TASK-036",
+        "title": "Nối các clip được duyệt vào OpenCut timeline draft",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Tạo bản dựng tự động cần EditorAdapter tương thích và generation asset thật.",
+        "requirements": [
+          "REQ-029"
+        ],
+        "acceptanceCriteria": [
+          "AC-040"
+        ],
+        "inScope": "Sau OpenCut adapter native gate và clip approval, ánh xạ scene order + asset refs sang draft timeline; preserve gaps lỗi/chưa xong, save/reopen project revision, preview và export revision-bound; không publish tự động.",
+        "outOfScope": "Không dựa vào OpenCut rewrite Editor API/headless chưa phát hành; không âm thầm bỏ cảnh lỗi; không auto-publish lên TikTok.",
+        "dependencies": [
+          "TASK-015",
+          "TASK-017",
+          "TASK-035"
+        ],
+        "approach": "Chờ native spike; bổ sung command adapter/import mapping theo versioned document; validate capability, preserve scene gaps and asset refs; enable only when save/reopen/export spike passes.",
+        "test": "Project fixture nhiều scene, item thiếu/lỗi, order change, save/reopen, unsupported adapter capability; xác nhận export revision-bound và không trigger publisher.",
+        "testIds": [
+          "TST-048"
+        ],
+        "doneWhen": "OpenCut adapter/native spike đạt; AC-040 evidence trên Windows/macOS; timeline draft có thể lưu/mở lại; export output kiểm chứng trước ready.",
+        "filesToChange": [
+          {
+            "path": "packages/editor-adapter/src/index.ts",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Add approved-scene insertion, asset mapping and versioned serialization to EditorAdapter.",
+            "verification": "File absent; packages/editor-adapter is named in system/architecture.md §5; adapter contract is specified in system/video-pipeline.md §3."
+          },
+          {
+            "path": "apps/desktop/src/features/editor/EditorPage.tsx",
+            "operation": "modify",
+            "existsAtPlanning": false,
+            "changes": "Open and edit the generated draft in the established editor workspace.",
+            "verification": "File absent; features/editor is in system/architecture.md §5 and UI layout is specified in docs/design/ux-ui.md."
+          }
+        ],
+        "designReferences": [
+          "system/video-pipeline.md#1-source-và-chiến-lược-tích-hợp",
+          "system/video-pipeline.md#3-editoradapter-contract-đề-xuất",
+          "system/video-pipeline.md#9-tạo-video-từ-kịch-bản-bằng-ai"
+        ],
+        "milestone": "G9",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      },
+      {
+        "id": "TASK-037",
+        "title": "Hoàn thiện voice-over EverAI từ kịch bản với kiểm soát chi phí và credential",
+        "status": "BLOCKED",
+        "priority": "P1",
+        "priorityReason": "Người dùng đã yêu cầu voice-over nhưng voice ID/API contract, thông tin giá và credential triển khai chưa được xác minh; không được gửi request hoặc phát sinh chi phí trước gate.",
+        "requirements": [
+          "REQ-030",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-041"
+        ],
+        "inScope": "Xác minh EverAI TTS API/voice ID/giá/data terms; tạo voice-over từ script revision qua backend credential boundary; UI trình bày dữ liệu/credit cần thiết trước consent; validate response/audio, lưu thành asset; local sample luôn tách khỏi generated result.",
+        "outOfScope": "Không suy ra API schema hoặc giá từ URL/sample; không gửi API key vào frontend/log; không coi sample MP3 là kết quả; không gọi API billable trước khi người dùng cấu hình credential và chấp thuận request; không tự đổi voice nếu voice ID không tồn tại.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-029",
+          "TASK-033"
+        ],
+        "approach": "Đọc API contract và capabilities chính thức; xác minh sample voice ID và tham số hỗ trợ; nếu đủ gate, gọi provider chỉ từ backend với secret store hiện hành, gửi đúng script revision, hiển thị chi phí/dữ liệu trước dispatch, validate MIME/duration/file và ghi asset/operation status có thể đối soát. Giữ local sample riêng. Không xác minh được voice hoặc giá thì duy trì BLOCKED và nêu điều kiện còn thiếu.",
+        "test": "Mock contract: success/invalid voice/401/429/timeout/malformed audio, cancel/result validation, no secret logs and no false-success. Manual live test chỉ với API key do người dùng cấu hình, account/voice được xác nhận và consent chi phí/data rõ; không dùng sample làm expected provider result.",
+        "testIds": [
+          "TST-049"
+        ],
+        "doneWhen": "EverAI endpoint/voice/configuration/terms/price verified; safe credential and consent path implemented; true provider response verified and stored; sample clearly labeled; AC-041 passes without sending unapproved billable requests.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/App.tsx",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Hiển thị voice selection, cost/data confirmation, state và phân biệt sample/generated audio.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/lib.rs",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Backend-only EverAI TTS dispatch, credential handling, response validation và error/state mapping.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src-tauri/Cargo.toml",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Chỉ điều chỉnh dependency nếu contract thực tế yêu cầu; dependency reqwest hiện có.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src/project.ts",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Liên kết script revision, voice request/status và generated audio asset vào project persistence.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          }
+        ],
+        "designReferences": [
+          "docs/design/ux-ui.md#4-ai-video-workspace-project-với-chat-ai-bên-phải",
+          "system/video-pipeline.md#9-tạo-video-từ-kịch-bản-bằng-ai",
+          "system/architecture.md#7-bảo-mật-và-riêng-tư"
+        ],
+        "milestone": "G10",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": []
+      }
+    ],
+    "executionOrder": [
+      "TASK-001",
+      "TASK-002",
+      "TASK-003",
+      "TASK-033",
+      "TASK-004",
+      "TASK-015",
+      "TASK-016",
+      "TASK-005",
+      "TASK-017",
+      "TASK-006",
+      "TASK-012",
+      "TASK-013",
+      "TASK-014",
+      "TASK-018",
+      "TASK-007",
+      "TASK-019",
+      "TASK-030",
+      "TASK-008",
+      "TASK-010",
+      "TASK-011",
+      "TASK-020",
+      "TASK-009",
+      "TASK-021",
+      "TASK-022",
+      "TASK-029",
+      "TASK-023",
+      "TASK-026",
+      "TASK-028",
+      "TASK-034",
+      "TASK-037",
+      "TASK-024",
+      "TASK-027",
+      "TASK-031",
+      "TASK-035",
+      "TASK-025",
+      "TASK-036",
+      "TASK-032"
+    ],
+    "traceability": [
+      {
+        "requirement": "REQ-001",
+        "acceptanceCriteria": [
+          "AC-001"
+        ],
+        "tasks": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-001"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-002",
+        "acceptanceCriteria": [
+          "AC-002"
+        ],
+        "tasks": [
+          "TASK-004",
+          "TASK-005",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-002"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-003",
+        "acceptanceCriteria": [
+          "AC-003"
+        ],
+        "tasks": [
+          "TASK-006",
+          "TASK-008",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-003"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-004",
+        "acceptanceCriteria": [
+          "AC-004"
+        ],
+        "tasks": [
+          "TASK-009",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-004"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-005",
+        "acceptanceCriteria": [
+          "AC-005"
+        ],
+        "tasks": [
+          "TASK-007",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-005"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-006",
+        "acceptanceCriteria": [
+          "AC-006"
+        ],
+        "tasks": [
+          "TASK-012",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-006"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-007",
+        "acceptanceCriteria": [
+          "AC-007"
+        ],
+        "tasks": [
+          "TASK-013",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-007"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-008",
+        "acceptanceCriteria": [
+          "AC-008"
+        ],
+        "tasks": [
+          "TASK-014",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-008"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-009",
+        "acceptanceCriteria": [
+          "AC-009"
+        ],
+        "tasks": [
+          "TASK-010",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-009"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-010",
+        "acceptanceCriteria": [
+          "AC-010"
+        ],
+        "tasks": [
+          "TASK-003",
+          "TASK-005",
+          "TASK-006",
+          "TASK-008",
+          "TASK-009",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-010"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-011",
+        "acceptanceCriteria": [
+          "AC-011"
+        ],
+        "tasks": [
+          "TASK-002",
+          "TASK-004",
+          "TASK-008",
+          "TASK-029",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-011"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-012",
+        "acceptanceCriteria": [
+          "AC-012"
+        ],
+        "tasks": [
+          "TASK-011",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-012"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-013",
+        "acceptanceCriteria": [
+          "AC-013"
+        ],
+        "tasks": [
+          "TASK-016",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-013"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-014",
+        "acceptanceCriteria": [
+          "AC-014"
+        ],
+        "tasks": [
+          "TASK-015",
+          "TASK-017",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-014"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-015",
+        "acceptanceCriteria": [
+          "AC-015"
+        ],
+        "tasks": [
+          "TASK-015",
+          "TASK-017",
+          "TASK-018",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-015"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-016",
+        "acceptanceCriteria": [
+          "AC-016"
+        ],
+        "tasks": [
+          "TASK-019",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-016"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-017",
+        "acceptanceCriteria": [
+          "AC-017"
+        ],
+        "tasks": [
+          "TASK-015",
+          "TASK-020",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-017"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-018",
+        "acceptanceCriteria": [
+          "AC-018"
+        ],
+        "tasks": [
+          "TASK-021",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-018"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-019",
+        "acceptanceCriteria": [
+          "AC-019"
+        ],
+        "tasks": [
+          "TASK-022",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-019"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-020",
+        "acceptanceCriteria": [
+          "AC-020"
+        ],
+        "tasks": [
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-020"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-021",
+        "acceptanceCriteria": [
+          "AC-021"
+        ],
+        "tasks": [
+          "TASK-027",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-021"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-022",
+        "acceptanceCriteria": [
+          "AC-022"
+        ],
+        "tasks": [
+          "TASK-003",
+          "TASK-028",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-022"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-023",
+        "acceptanceCriteria": [
+          "AC-023"
+        ],
+        "tasks": [
+          "TASK-031",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-023"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-024",
+        "acceptanceCriteria": [
+          "AC-024"
+        ],
+        "tasks": [
+          "TASK-001",
+          "TASK-007",
+          "TASK-011",
+          "TASK-018",
+          "TASK-021",
+          "TASK-029",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-024"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-025",
+        "acceptanceCriteria": [
+          "AC-025"
+        ],
+        "tasks": [
+          "TASK-013",
+          "TASK-030",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-025"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-001",
+        "acceptanceCriteria": [
+          "AC-026"
+        ],
+        "tasks": [
+          "TASK-008",
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-027",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-026"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-002",
+        "acceptanceCriteria": [
+          "AC-027"
+        ],
+        "tasks": [
+          "TASK-005",
+          "TASK-008",
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-027",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-027"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-003",
+        "acceptanceCriteria": [
+          "AC-028"
+        ],
+        "tasks": [
+          "TASK-011",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-028"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-004",
+        "acceptanceCriteria": [
+          "AC-029"
+        ],
+        "tasks": [
+          "TASK-004",
+          "TASK-005",
+          "TASK-007",
+          "TASK-010",
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-026",
+          "TASK-030",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-029"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-005",
+        "acceptanceCriteria": [
+          "AC-030"
+        ],
+        "tasks": [
+          "TASK-003",
+          "TASK-005",
+          "TASK-006",
+          "TASK-009",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-030"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-006",
+        "acceptanceCriteria": [
+          "AC-031"
+        ],
+        "tasks": [
+          "TASK-003",
+          "TASK-008",
+          "TASK-015",
+          "TASK-017",
+          "TASK-018",
+          "TASK-019",
+          "TASK-020",
+          "TASK-021",
+          "TASK-022",
+          "TASK-027",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-031"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-007",
+        "acceptanceCriteria": [
+          "AC-032"
+        ],
+        "tasks": [
+          "TASK-002",
+          "TASK-004",
+          "TASK-006",
+          "TASK-008",
+          "TASK-010",
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-015",
+          "TASK-016",
+          "TASK-017",
+          "TASK-020",
+          "TASK-029",
+          "TASK-030",
+          "TASK-031",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-032"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-008",
+        "acceptanceCriteria": [
+          "AC-033"
+        ],
+        "tasks": [
+          "TASK-028",
+          "TASK-031",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-033"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-009",
+        "acceptanceCriteria": [
+          "AC-034"
+        ],
+        "tasks": [
+          "TASK-022",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-034"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "BR-010",
+        "acceptanceCriteria": [
+          "AC-035"
+        ],
+        "tasks": [
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-027",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-035"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-026",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-037"
+        ],
+        "tasks": [
+          "TASK-033",
+          "TASK-034",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-044",
+          "TST-045"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-027",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-038"
+        ],
+        "tasks": [
+          "TASK-033",
+          "TASK-035",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-044",
+          "TST-046"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-028",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-039"
+        ],
+        "tasks": [
+          "TASK-033",
+          "TASK-035",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-044",
+          "TST-047"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-029",
+        "acceptanceCriteria": [
+          "AC-040"
+        ],
+        "tasks": [
+          "TASK-036",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-048"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      },
+      {
+        "requirement": "REQ-030",
+        "acceptanceCriteria": [
+          "AC-041"
+        ],
+        "tasks": [
+          "TASK-037",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-049"
+        ],
+        "result": "Not Run",
+        "evidence": []
+      }
+    ],
+    "remainingRisks": [
+      "R-001 OpenCut rewrite chưa có engine/API ổn định cho nhu cầu; classic extraction có Next/WASM/codec dependencies. Giảm bằng pin + native spike và adapter.",
+      "R-002 OpenClaw Personal manifest UNLICENSED; không copy source trước khi rõ quyền. Thiết kế độc lập vẫn tiếp tục.",
+      "R-003 Personal connector auth/E2EE/DOM/protocol có thể thay đổi hoặc không đủ history; gate riêng và fallback không tính là full integration đạt.",
+      "R-004 Desktop không chạy khi máy tắt; dùng native provider schedules khi verified, không hứa 24/7; remote worker ngoài MVP.",
+      "R-005 Provider thiếu idempotency/query reconciliation có thể gây duplicate; unknown cần review và không hứa exactly-once.",
+      "R-006 TikTok private/internal uploader có thể không đủ intended-use; ưu tiên manual handoff, không cam kết Direct Post public.",
+      "R-007 Native webview codec/font/memory khác OS; classic BufferTarget có nguy cơ RAM cao; test corpus và worker/export gate.",
+      "R-008 OS vault không mã hóa toàn DB/media; yêu cầu threat model khác có thể cần encrypted store và thay packaging.",
+      "R-009 OAuth review/quota/provider consent/hosting có thời gian và chi phí chưa xác định; không đưa vào deadline cam kết.",
+      "R-010 Migration/restore/remote scheduled state có thể replay side effect hoặc orphan media; staging, hash manifest, pins và pause/reconcile.",
+      "R-011 Chưa chọn AI provider/model nên capability lập storyboard, reference consistency, status/cancel, chi phí, retention và quyền sử dụng output chưa xác định; generation tiếp tục BLOCKED.",
+      "R-012 Tauri UI prototype dùng local project storage ở frontend; cần chuyển source of truth sang Rust/SQLite + managed asset service trước khi coi là production.",
+      "R-013 OpenCut rewrite chưa công bố API/headless; batch auto-assembly/export còn phụ thuộc native spike/classic adapter.",
+      "EverAI voice ID/contract/price may differ from the supplied sample URL; retain the BLOCKED gate until verified."
+    ],
+    "milestones": [
+      {
+        "id": "G0",
+        "title": "Giảm rủi ro source/editor",
+        "tasks": [
+          "TASK-015"
+        ],
+        "exitCriteria": "OpenCut native spike và dependency/license map có evidence; chọn backend/adapter hoặc ghi blocker.",
+        "size": "L"
+      },
+      {
+        "id": "G1",
+        "title": "Nền tảng desktop, DB, IPC và vault",
+        "tasks": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003",
+          "TASK-004",
+          "TASK-005"
+        ],
+        "exitCriteria": "Shell hai OS, state persisted, secret boundary và connector fixture harness hoạt động.",
+        "size": "L"
+      },
+      {
+        "id": "G2",
+        "title": "Email và giao tiếp nền tảng",
+        "tasks": [
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011"
+        ],
+        "exitCriteria": "Gmail end-to-end, inbox/offline/send đối soát; Outlook và local productivity theo AC.",
+        "size": "L"
+      },
+      {
+        "id": "G3",
+        "title": "Media và editor OpenCut",
+        "tasks": [
+          "TASK-016",
+          "TASK-017",
+          "TASK-018",
+          "TASK-019",
+          "TASK-020"
+        ],
+        "exitCriteria": "Import/edit/save/reopen/export hai OS; artifact verified, cancel/crash và RAM đạt budget đã chốt.",
+        "size": "XL"
+      },
+      {
+        "id": "G4",
+        "title": "Composer, lịch và publishers",
+        "tasks": [
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-027"
+        ],
+        "exitCriteria": "Từng target có trạng thái, grant/scheduler phục hồi an toàn, publisher thật theo capability; TikTok kết luận gate rõ.",
+        "size": "XL"
+      },
+      {
+        "id": "G5",
+        "title": "Chat cá nhân và bridge có gate riêng",
+        "tasks": [
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-030"
+        ],
+        "exitCriteria": "Mỗi connector có native/account evidence hoặc còn BLOCKED/pending; không nghiệm thu bằng Page/OA/Business thay thế.",
+        "size": "XL, bất định cao"
+      },
+      {
+        "id": "G6",
+        "title": "Data safety, hardening và phát hành",
+        "tasks": [
+          "TASK-028",
+          "TASK-029",
+          "TASK-031",
+          "TASK-032"
+        ],
+        "exitCriteria": "Restore, security, ký/cập nhật, ma trận native và performance evidence; full scope chỉ DONE khi đủ mọi AC.",
+        "size": "L"
+      },
+      {
+        "id": "G7",
+        "title": "AI Video desktop UI đầu tiên",
+        "tasks": [
+          "TASK-033"
+        ],
+        "exitCriteria": "Tạo/mở project và lưu script/settings/reference cục bộ; chat/generation nói rõ provider chưa cấu hình và không giả kết quả.",
+        "size": "M"
+      },
+      {
+        "id": "G8",
+        "title": "AI script planning và batch generation",
+        "tasks": [
+          "TASK-034",
+          "TASK-035"
+        ],
+        "exitCriteria": "Provider, credential, data consent và budget được chốt; storyboard cần approval; batch item có status/recovery/asset validation.",
+        "size": "XL, phụ thuộc provider"
+      },
+      {
+        "id": "G9",
+        "title": "OpenCut AI auto-assembly",
+        "tasks": [
+          "TASK-036"
+        ],
+        "exitCriteria": "OpenCut adapter native spike đạt; clip đã duyệt tạo timeline draft có thể save/reopen/export trên OS hỗ trợ.",
+        "size": "L, phụ thuộc G0/G3"
+      },
+      {
+        "id": "G10",
+        "title": "EverAI voice-over",
+        "tasks": [
+          "TASK-037"
+        ],
+        "exitCriteria": "EverAI API, voice ID, pricing/credit, data handling and credential path are verified; user confirmation precedes every billable request; only real API audio is marked generated.",
+        "size": "M, provider-gated"
+      }
+    ],
+    "codingGroups": [
+      {
+        "id": "CG-01",
+        "title": "Native desktop shell",
+        "tasks": [
+          "TASK-001"
+        ],
+        "dependsOnGroups": []
+      },
+      {
+        "id": "CG-02",
+        "title": "IPC và local store",
+        "tasks": [
+          "TASK-002",
+          "TASK-003"
+        ],
+        "dependsOnGroups": [
+          "CG-01"
+        ]
+      },
+      {
+        "id": "CG-03",
+        "title": "Account vault và connector harness",
+        "tasks": [
+          "TASK-004",
+          "TASK-005"
+        ],
+        "dependsOnGroups": [
+          "CG-02"
+        ]
+      },
+      {
+        "id": "CG-04",
+        "title": "Gmail, inbox và local productivity",
+        "tasks": [
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011"
+        ],
+        "dependsOnGroups": [
+          "CG-01",
+          "CG-02",
+          "CG-03"
+        ]
+      },
+      {
+        "id": "CG-05",
+        "title": "Personal connectors và OpenClaw gate",
+        "tasks": [
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-030"
+        ],
+        "dependsOnGroups": [
+          "CG-03"
+        ]
+      },
+      {
+        "id": "CG-06",
+        "title": "OpenCut spike, media và editor",
+        "tasks": [
+          "TASK-015",
+          "TASK-016",
+          "TASK-017",
+          "TASK-018",
+          "TASK-019",
+          "TASK-020"
+        ],
+        "dependsOnGroups": [
+          "CG-01",
+          "CG-02"
+        ]
+      },
+      {
+        "id": "CG-07",
+        "title": "Composer, scheduler, publishers và automation",
+        "tasks": [
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-027"
+        ],
+        "dependsOnGroups": [
+          "CG-02",
+          "CG-03",
+          "CG-06"
+        ]
+      },
+      {
+        "id": "CG-08",
+        "title": "Backup, security hardening và packaging",
+        "tasks": [
+          "TASK-028",
+          "TASK-029",
+          "TASK-031"
+        ],
+        "dependsOnGroups": [
+          "CG-02",
+          "CG-03",
+          "CG-04",
+          "CG-06",
+          "CG-07"
+        ]
+      },
+      {
+        "id": "CG-09",
+        "title": "Chat AI Video project UI",
+        "tasks": [
+          "TASK-033"
+        ],
+        "dependsOnGroups": [
+          "CG-01"
+        ]
+      },
+      {
+        "id": "CG-10",
+        "title": "AI planning, batch, voice-over và OpenCut assembly",
+        "tasks": [
+          "TASK-034",
+          "TASK-035",
+          "TASK-036",
+          "TASK-037"
+        ],
+        "dependsOnGroups": [
+          "CG-02",
+          "CG-03",
+          "CG-06",
+          "CG-08",
+          "CG-09"
+        ]
+      },
+      {
+        "id": "CG-11",
+        "title": "Full native acceptance and release gates",
+        "tasks": [
+          "TASK-032"
+        ],
+        "dependsOnGroups": [
+          "CG-01",
+          "CG-02",
+          "CG-03",
+          "CG-04",
+          "CG-05",
+          "CG-06",
+          "CG-07",
+          "CG-08",
+          "CG-09",
+          "CG-10"
+        ]
+      }
+    ]
+  }
+}

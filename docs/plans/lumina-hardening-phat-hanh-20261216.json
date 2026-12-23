@@ -1,0 +1,2230 @@
+{
+  "title": "Lumina Veyra: Backup/restore, hardening boundary, CI/packaging/updater và nghiệm thu native",
+  "description": "Plan con Hardening và phát hành (G6) của roadmap Lumina Veyra: TASK-028, TASK-029, TASK-031, TASK-032 giữ nguyên từ plan gốc. Phụ thuộc: Nền tảng desktop (G0+G1), Email và giao tiếp (G2), Chat cá nhân (G5), Media và editor (G3), Đăng bài và lịch (G4), AI Video (G7+G8+G9), Voice-over EverAI (G10).",
+  "tags": [
+    "backup",
+    "security",
+    "packaging",
+    "updater",
+    "ci",
+    "release",
+    "acceptance",
+    "lumina-veyra"
+  ],
+  "createdAt": "2026-12-16",
+  "content": {
+    "meta": {
+      "objective": "G6 Data safety, hardening và phát hành: Restore, security, ký/cập nhật, ma trận native và performance evidence; full scope chỉ DONE khi đủ mọi AC.",
+      "inScope": "Task TASK-028, TASK-029, TASK-031, TASK-032 của plan gốc docs/plans/lumina-veyra-full-system-20261212.json (milestone G6); yêu cầu REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-014, REQ-015, REQ-016, REQ-017, REQ-018, REQ-019, REQ-020, REQ-021, REQ-022, REQ-023, REQ-024, REQ-025, REQ-026, REQ-027, REQ-028, REQ-029, REQ-030, BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, BR-007, BR-008, BR-009, BR-010.",
+      "outOfScope": "Task thuộc plan con khác: Nền tảng desktop (G0+G1) (TASK-001, TASK-002, TASK-003, TASK-004, TASK-005, TASK-015), Email và giao tiếp (G2) (TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011), Chat cá nhân (G5) (TASK-012, TASK-013, TASK-014, TASK-030), Media và editor (G3) (TASK-016, TASK-017, TASK-018, TASK-019, TASK-020), Đăng bài và lịch (G4) (TASK-021, TASK-022, TASK-023, TASK-024, TASK-025, TASK-026, TASK-027), AI Video (G7+G8+G9) (TASK-033, TASK-034, TASK-035, TASK-036), Voice-over EverAI (G10) (TASK-037). Không commit/push/deploy, không ghi real database, không gửi dữ liệu ra ngoài/không gọi provider có tính phí ngoài test account/kịch bản được phép (planningNotes plan gốc).",
+      "currentState": "Trạng thái task theo plan gốc (giữ nguyên, không cập nhật ở bước chia plan): BLOCKED=1, IN_PROGRESS=3. Chi tiết: TASK-028 IN_PROGRESS; TASK-029 IN_PROGRESS; TASK-031 BLOCKED; TASK-032 IN_PROGRESS. Evidence từng task giữ nguyên trong trường evidence. Lệch đường dẫn khi lập plan con 2026-12-16: thư mục apps/desktop/ không còn trong repo (source desktop nằm ở src/ và src-tauri/ gốc); filesToChange gốc giữ nguyên, coder phải ánh xạ trước khi sửa.",
+      "phase": "Hardening và phát hành (G6)",
+      "roadmap": "docs/plans/lumina-veyra-roadmap-20261216.json",
+      "sourcePlan": "docs/plans/lumina-veyra-full-system-20261212.json",
+      "milestones": [
+        "G6"
+      ],
+      "dependsOnPlans": [
+        {
+          "plan": "Nền tảng desktop (G0+G1)",
+          "path": "docs/plans/lumina-nen-tang-desktop-20261216.json",
+          "requiredTasks": [
+            "TASK-001",
+            "TASK-002",
+            "TASK-003",
+            "TASK-004",
+            "TASK-005",
+            "TASK-015"
+          ]
+        },
+        {
+          "plan": "Email và giao tiếp (G2)",
+          "path": "docs/plans/lumina-email-giao-tiep-20261216.json",
+          "requiredTasks": [
+            "TASK-006",
+            "TASK-007",
+            "TASK-008",
+            "TASK-009",
+            "TASK-010",
+            "TASK-011"
+          ]
+        },
+        {
+          "plan": "Chat cá nhân (G5)",
+          "path": "docs/plans/lumina-chat-ca-nhan-20261216.json",
+          "requiredTasks": [
+            "TASK-012",
+            "TASK-013",
+            "TASK-014",
+            "TASK-030"
+          ]
+        },
+        {
+          "plan": "Media và editor (G3)",
+          "path": "docs/plans/lumina-media-editor-20261216.json",
+          "requiredTasks": [
+            "TASK-016",
+            "TASK-017",
+            "TASK-018",
+            "TASK-019",
+            "TASK-020"
+          ]
+        },
+        {
+          "plan": "Đăng bài và lịch (G4)",
+          "path": "docs/plans/lumina-dang-bai-lich-20261216.json",
+          "requiredTasks": [
+            "TASK-021",
+            "TASK-022",
+            "TASK-023",
+            "TASK-024",
+            "TASK-025",
+            "TASK-026",
+            "TASK-027"
+          ]
+        },
+        {
+          "plan": "AI Video (G7+G8+G9)",
+          "path": "docs/plans/lumina-ai-video-20261216.json",
+          "requiredTasks": [
+            "TASK-033",
+            "TASK-034",
+            "TASK-035",
+            "TASK-036"
+          ]
+        },
+        {
+          "plan": "Voice-over EverAI (G10)",
+          "path": "docs/plans/lumina-voiceover-everai-20261216.json",
+          "requiredTasks": [
+            "TASK-037"
+          ]
+        }
+      ],
+      "unblocksPlans": [
+        "AI Video (G7+G8+G9)",
+        "Voice-over EverAI (G10)"
+      ],
+      "externalTaskDependencies": [
+        "TASK-001",
+        "TASK-002",
+        "TASK-003",
+        "TASK-004",
+        "TASK-005",
+        "TASK-006",
+        "TASK-007",
+        "TASK-008",
+        "TASK-009",
+        "TASK-010",
+        "TASK-011",
+        "TASK-012",
+        "TASK-013",
+        "TASK-014",
+        "TASK-015",
+        "TASK-016",
+        "TASK-017",
+        "TASK-018",
+        "TASK-019",
+        "TASK-020",
+        "TASK-021",
+        "TASK-022",
+        "TASK-023",
+        "TASK-024",
+        "TASK-025",
+        "TASK-026",
+        "TASK-027",
+        "TASK-030",
+        "TASK-033",
+        "TASK-034",
+        "TASK-035",
+        "TASK-036",
+        "TASK-037"
+      ],
+      "filesToChange": [
+        "apps/desktop/src-tauri/src/updater.rs",
+        "apps/desktop/src-tauri/tauri.conf.json",
+        "apps/desktop/src/features/settings/DiagnosticsPage.tsx",
+        "apps/desktop/src/features/settings/StorageSettings.tsx",
+        "apps/desktop/src/shared/safe-content.ts",
+        "crates/core/src/data_lifecycle.rs",
+        "crates/store/src/backup.rs",
+        "docs/repo/acceptance-testcases.md",
+        "docs/verification.md",
+        "tests/native/release-matrix.md",
+        "tests/performance/workload-manifest.json",
+        "tests/security/native-boundaries.rs",
+        "tests/security/untrusted-content.test.ts",
+        "tests/store/restore.rs"
+      ],
+      "confirmedDecisions": [
+        "Windows và macOS, dữ liệu local",
+        "Người dùng xác nhận có thể bắt đầu triển khai theo plan ngay sau khi plan được chốt; từng bước vẫn tuân theo dependency và provider/cost/data gates đã nêu."
+      ],
+      "taskAcceptancePolicy": "AC cấp yêu cầu được nghiệm thu tổng hợp sau các task đóng góp. Mỗi task nghiệm thu đúng phạm vi inScope và test/doneWhen riêng; không coi bootstrap phải hoàn tất mọi màn hình, và không đánh toàn REQ DONE chỉ vì một task thành phần xong.",
+      "idNamespaceNote": "Mã TASK/REQ/BR/AC trong plan này là mã của plan gốc docs/plans/lumina-veyra-full-system-20261212.json; roadmap CapCut dùng bộ mã riêng trùng số (TASK-001.., REQ-001..), khi tham chiếu chéo phải ghi kèm tên plan (vd capcut-gd1:TASK-004).",
+      "aggregateAcceptanceNote": "TASK-032 phụ thuộc mọi task khác và tham chiếu mọi REQ/BR/AC của plan gốc, nên plan này chứa toàn bộ requirement; TASK-028/029/031 là hardening thực thi được sớm hơn, TASK-032 chỉ chạy sau khi mọi plan con khác đủ evidence. TASK-029 là phụ thuộc của plan AI Video (TASK-034/035) và Voice-over (TASK-037)."
+    },
+    "requirements": [
+      {
+        "id": "REQ-001",
+        "title": "App desktop Windows/macOS dùng Rust, React TypeScript và SQLite",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-001"
+        ]
+      },
+      {
+        "id": "REQ-002",
+        "title": "Quản lý nhiều tài khoản với capability và trạng thái chính xác",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-002"
+        ]
+      },
+      {
+        "id": "REQ-003",
+        "title": "Gmail OAuth, đọc/đồng bộ, soạn/trả lời và thao tác thư theo quyền",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-003"
+        ]
+      },
+      {
+        "id": "REQ-004",
+        "title": "Outlook đồng bộ gia tăng qua connector độc lập",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-004"
+        ]
+      },
+      {
+        "id": "REQ-005",
+        "title": "Hộp thư hợp nhất có lọc account/kênh và unread trung thực",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-005"
+        ]
+      },
+      {
+        "id": "REQ-006",
+        "title": "Messenger cá nhân: connector in-app được kiểm chứng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-006"
+        ]
+      },
+      {
+        "id": "REQ-007",
+        "title": "Zalo cá nhân: connector in-app được kiểm chứng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-007"
+        ]
+      },
+      {
+        "id": "REQ-008",
+        "title": "WhatsApp cá nhân: connector in-app được kiểm chứng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-008"
+        ]
+      },
+      {
+        "id": "REQ-009",
+        "title": "Danh bạ, nhãn/ghi chú, tìm kiếm cục bộ",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-009"
+        ]
+      },
+      {
+        "id": "REQ-010",
+        "title": "Offline, reconnect, đồng bộ có cursor và dedup bền vững",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-010"
+        ]
+      },
+      {
+        "id": "REQ-011",
+        "title": "Bảo vệ credential, IPC, account isolation và nội dung không tin cậy",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-011"
+        ]
+      },
+      {
+        "id": "REQ-012",
+        "title": "Thông báo native, tray và lựa chọn chạy nền rõ ràng",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-012"
+        ]
+      },
+      {
+        "id": "REQ-013",
+        "title": "Media library có import, metadata, proxy và relink",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-013"
+        ]
+      },
+      {
+        "id": "REQ-014",
+        "title": "Tích hợp editor dựa source OpenCut qua adapter có version",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-014"
+        ]
+      },
+      {
+        "id": "REQ-015",
+        "title": "Timeline nhiều track, split/trim/move, undo/redo, save/reopen",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-015"
+        ]
+      },
+      {
+        "id": "REQ-016",
+        "title": "Text Việt, ảnh phủ, audio/fade, phụ đề SRT và preset tỉ lệ",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-016"
+        ]
+      },
+      {
+        "id": "REQ-017",
+        "title": "Export video nền, progress/cancel và artifact bất biến",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-017"
+        ]
+      },
+      {
+        "id": "REQ-018",
+        "title": "Nháp bài đăng và variant metadata/privacy theo từng target",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-018"
+        ]
+      },
+      {
+        "id": "REQ-019",
+        "title": "Hẹn giờ bền vững, timezone, misfire, approval và reconcile",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-019"
+        ]
+      },
+      {
+        "id": "REQ-020",
+        "title": "Publisher đa nền tảng theo khả năng/quyền thực tế",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-020"
+        ]
+      },
+      {
+        "id": "REQ-021",
+        "title": "Workflow render đến đăng với rule version, dry-run và audit",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-021"
+        ]
+      },
+      {
+        "id": "REQ-022",
+        "title": "Backup/restore, export, retention và xóa local rõ phạm vi",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-022"
+        ]
+      },
+      {
+        "id": "REQ-023",
+        "title": "Đóng gói/cập nhật có chữ ký, diagnostics và kiểm thử đa OS",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-023"
+        ]
+      },
+      {
+        "id": "REQ-024",
+        "title": "UI tiếng Việt, bàn phím, accessibility và editor workspace",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-024"
+        ]
+      },
+      {
+        "id": "REQ-025",
+        "title": "Kế thừa OpenClaw Personal có chọn lọc, bridge tùy chọn",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-025"
+        ]
+      },
+      {
+        "id": "REQ-026",
+        "title": "Chat AI lập kịch bản theo loại video và thời lượng, duyệt nhân vật/bối cảnh/hoạt động/ảnh tham chiếu/storyboard trước khi tạo",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-037"
+        ]
+      },
+      {
+        "id": "REQ-027",
+        "title": "AI tạo nhiều video/biến thể theo batch, giữ cấu hình project và tỉ lệ 9:16, 16:9, 1:1",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-038"
+        ]
+      },
+      {
+        "id": "REQ-028",
+        "title": "Project lưu kịch bản, nhân vật, bối cảnh, media AI, trạng thái từng job và bản dựng để tiếp tục sau này",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-039"
+        ]
+      },
+      {
+        "id": "REQ-029",
+        "title": "Tạo timeline OpenCut từ các clip được duyệt, tự nối/dựng nháp và xuất bản render bất biến",
+        "priority": "P0",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-040"
+        ]
+      },
+      {
+        "id": "REQ-030",
+        "title": "Tạo voice-over từ kịch bản đã chọn bằng EverAI với giọng/cấu hình đã xác minh và xác nhận chi phí trước khi gọi",
+        "priority": "P1",
+        "source": "docs/requirement-analysis.md#danh-mục-yêu-cầu",
+        "acceptanceCriteria": [
+          "AC-041"
+        ]
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-001",
+        "title": "Không gửi/đăng ngoài payload và phạm vi người dùng đã duyệt",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-026"
+        ]
+      },
+      {
+        "id": "BR-002",
+        "title": "Không retry side effect chưa rõ kết quả một cách mù quáng",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-027"
+        ]
+      },
+      {
+        "id": "BR-003",
+        "title": "Chỉ một bên có quyền thực thi một lịch",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-028"
+        ]
+      },
+      {
+        "id": "BR-004",
+        "title": "Không trình bày capability hoặc lịch sử giả",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-029"
+        ]
+      },
+      {
+        "id": "BR-005",
+        "title": "Cursor và dữ liệu sync commit cùng transaction",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-030"
+        ]
+      },
+      {
+        "id": "BR-006",
+        "title": "Project/render/post dùng revision bất biến và optimistic concurrency",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-031"
+        ]
+      },
+      {
+        "id": "BR-007",
+        "title": "Quyền native và secret chỉ qua boundary allowlist",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-032"
+        ]
+      },
+      {
+        "id": "BR-008",
+        "title": "Restore không phát lại hành động gửi/đăng cũ",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-033"
+        ]
+      },
+      {
+        "id": "BR-009",
+        "title": "Misfire có chính sách rõ ràng",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-034"
+        ]
+      },
+      {
+        "id": "BR-010",
+        "title": "Bài đăng đa đích có trạng thái từng đích",
+        "source": "system/data-and-contracts.md",
+        "acceptanceCriteria": [
+          "AC-035"
+        ]
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-001",
+        "requirements": [
+          "REQ-001"
+        ],
+        "criterion": "Bản native cài/mở/thoát trên Windows x64 và macOS Apple Silicon; UI React gọi Rust và persisted state dùng SQLite local; Intel chỉ quảng cáo sau lane riêng.",
+        "testIds": [
+          "TST-001"
+        ]
+      },
+      {
+        "id": "AC-002",
+        "requirements": [
+          "REQ-002"
+        ],
+        "criterion": "Hai account cùng provider không lẫn data; mỗi action phản ánh capability implementation + grant thực tế; session tồn tại không tự coi là connected.",
+        "testIds": [
+          "TST-002"
+        ]
+      },
+      {
+        "id": "AC-003",
+        "requirements": [
+          "REQ-003"
+        ],
+        "criterion": "Tài khoản Gmail test thật hoàn thành OAuth, initial/incremental sync, đọc/reply/attachment và xử lý scope thiếu; không gửi tin ngoài kịch bản người dùng đã cho phép khi chạy test.",
+        "testIds": [
+          "TST-003"
+        ]
+      },
+      {
+        "id": "AC-004",
+        "requirements": [
+          "REQ-004"
+        ],
+        "criterion": "Outlook test thật đồng bộ hai folder với cursor riêng, update/delete/move và reconnect không trùng hay mất dữ liệu đã xác nhận.",
+        "testIds": [
+          "TST-004"
+        ]
+      },
+      {
+        "id": "AC-005",
+        "requirements": [
+          "REQ-005"
+        ],
+        "criterion": "Inbox page 50 lọc theo account/kênh, chọn hội thoại không lẫn account; unread unknown khác 0; nguồn chưa connector không tạo tin/số đếm giả.",
+        "testIds": [
+          "TST-005"
+        ]
+      },
+      {
+        "id": "AC-006",
+        "requirements": [
+          "REQ-006"
+        ],
+        "criterion": "Messenger personal đọc/gửi trong account test được phép, mô tả coverage/E2EE/session expiry và pass account isolation; fallback launcher không tính là tích hợp sâu đạt.",
+        "testIds": [
+          "TST-006"
+        ]
+      },
+      {
+        "id": "AC-007",
+        "requirements": [
+          "REQ-007"
+        ],
+        "criterion": "Zalo personal đọc/gửi trong account test được phép; coverage history, reconnect và multi-account có evidence; không dùng OA thay personal.",
+        "testIds": [
+          "TST-007"
+        ]
+      },
+      {
+        "id": "AC-008",
+        "requirements": [
+          "REQ-008"
+        ],
+        "criterion": "WhatsApp personal auth/read/send/logout được kiểm chứng với account test được phép; không dùng Business Platform thay personal; dependency/license được chốt.",
+        "testIds": [
+          "TST-008"
+        ]
+      },
+      {
+        "id": "AC-009",
+        "requirements": [
+          "REQ-009"
+        ],
+        "criterion": "Tìm kiếm corpus Việt/Anh và filter account đúng; link danh bạ chỉ khi người dùng chọn; không tự merge theo tên/avatar; không index bí mật.",
+        "testIds": [
+          "TST-009"
+        ]
+      },
+      {
+        "id": "AC-010",
+        "requirements": [
+          "REQ-010"
+        ],
+        "criterion": "Replay sync page sau crash không nhân đôi; cursor cùng transaction dữ liệu; offline vẫn đọc cache/soạn draft; stale và pending rõ ràng.",
+        "testIds": [
+          "TST-010"
+        ]
+      },
+      {
+        "id": "AC-011",
+        "requirements": [
+          "REQ-011"
+        ],
+        "criterion": "Frontend/DB content/log/diagnostic không lộ token; custom IPC kiểm resource scope; HTML/remote image/native command và path traversal có negative tests.",
+        "testIds": [
+          "TST-011"
+        ]
+      },
+      {
+        "id": "AC-012",
+        "requirements": [
+          "REQ-012"
+        ],
+        "criterion": "Tray close khác Quit; thông báo native theo setting/mute/lock; không có lời hứa job tiếp tục sau Quit khi không daemon.",
+        "testIds": [
+          "TST-012"
+        ]
+      },
+      {
+        "id": "AC-013",
+        "requirements": [
+          "REQ-013"
+        ],
+        "criterion": "Import video/ảnh/audio hợp lệ thành asset quản lý, proxy metadata có state; media thiếu có relink kiểm identity; delete không xóa file nguồn ngoài app.",
+        "testIds": [
+          "TST-013"
+        ]
+      },
+      {
+        "id": "AC-014",
+        "requirements": [
+          "REQ-014"
+        ],
+        "criterion": "Pin source OpenCut, notices và patch manifest; adapter có capability và document version; import/edit/save/reopen/export spike pass native hai OS trước nghiệm thu.",
+        "testIds": [
+          "TST-014"
+        ]
+      },
+      {
+        "id": "AC-015",
+        "requirements": [
+          "REQ-015"
+        ],
+        "criterion": "Project có 2 video track, audio và text thực hiện split/trim/move/delete, undo/redo; mở lại khớp revision và autosave lỗi không mất dirty state.",
+        "testIds": [
+          "TST-015"
+        ]
+      },
+      {
+        "id": "AC-016",
+        "requirements": [
+          "REQ-016"
+        ],
+        "criterion": "Text Việt, overlay, volume/mute/fade và nhập/sửa SRT hiển thị/ra file đúng trên fixture; preset 9:16,16:9,1:1 không stretch sai.",
+        "testIds": [
+          "TST-016"
+        ]
+      },
+      {
+        "id": "AC-017",
+        "requirements": [
+          "REQ-017"
+        ],
+        "criterion": "Export đúng project revision, output được probe/hash trước ready; cancel/crash không sinh artifact ready giả; UI inbox dùng được trong khi export.",
+        "testIds": [
+          "TST-017"
+        ]
+      },
+      {
+        "id": "AC-018",
+        "requirements": [
+          "REQ-018"
+        ],
+        "criterion": "Mỗi target giữ account/destination/caption/privacy/media riêng; preview đúng variant; sửa variant tăng revision và invalidates approval cũ.",
+        "testIds": [
+          "TST-018"
+        ]
+      },
+      {
+        "id": "AC-019",
+        "requirements": [
+          "REQ-019"
+        ],
+        "criterion": "Lịch giữ UTC + timezone, grant đúng snapshot; restart/clock jump/misfire/429/401/unknown và cancel race xử lý theo state machine; không tự blind retry publish.",
+        "testIds": [
+          "TST-019"
+        ]
+      },
+      {
+        "id": "AC-020",
+        "requirements": [
+          "REQ-020"
+        ],
+        "criterion": "YouTube và Facebook Page có real-account acceptance khi được cho phép; Instagram bật sau media-transfer gate; TikTok chỉ bật nếu eligibility hợp lệ; personal profile chưa hỗ trợ hiển thị rõ, không báo tất cả nền tảng đã làm được.",
+        "testIds": [
+          "TST-020"
+        ]
+      },
+      {
+        "id": "AC-021",
+        "requirements": [
+          "REQ-021"
+        ],
+        "criterion": "Rule render→prepare→schedule chạy trên action allowlist; dry-run không network write; event dedup, loop guard và lịch sử rule version rõ.",
+        "testIds": [
+          "TST-021"
+        ]
+      },
+      {
+        "id": "AC-022",
+        "requirements": [
+          "REQ-022"
+        ],
+        "criterion": "Backup snapshot/manifest nhất quán, checksum và restore sang thư mục mới; secret không trong backup mặc định; restored schedules pause/reconcile; xóa local không xóa remote.",
+        "testIds": [
+          "TST-022"
+        ]
+      },
+      {
+        "id": "AC-023",
+        "requirements": [
+          "REQ-023"
+        ],
+        "criterion": "CI kiểm Rust/TS/contracts/native fixtures, artifacts Windows/macOS có signing/update validation và schema compatibility; diagnostics opt-in/redacted.",
+        "testIds": [
+          "TST-023"
+        ]
+      },
+      {
+        "id": "AC-024",
+        "requirements": [
+          "REQ-024"
+        ],
+        "criterion": "17 màn hình đặc tả có loading/empty/error/offline/permission/unknown phù hợp; tiếng Việt, keyboard, focus/200% scale và contrast được kiểm có evidence.",
+        "testIds": [
+          "TST-024"
+        ]
+      },
+      {
+        "id": "AC-025",
+        "requirements": [
+          "REQ-025"
+        ],
+        "criterion": "Core email/editor/publishing chạy khi không cài OpenClaw; bridge optional có version/auth/scope; source reuse chỉ sau license gate và không duplicate business logic TS/Rust.",
+        "testIds": [
+          "TST-025"
+        ]
+      },
+      {
+        "id": "AC-026",
+        "requirements": [
+          "BR-001"
+        ],
+        "criterion": "Sửa content/media/target/time làm grant cũ vô hiệu; scheduler chỉ chạy grant còn hợp lệ.",
+        "testIds": [
+          "TST-026"
+        ]
+      },
+      {
+        "id": "AC-027",
+        "requirements": [
+          "BR-002"
+        ],
+        "criterion": "Timeout/crash sau dispatch giữ unknown; reconcile trước retry; thiếu remote evidence chuyển needs_review.",
+        "testIds": [
+          "TST-027"
+        ]
+      },
+      {
+        "id": "AC-028",
+        "requirements": [
+          "BR-003"
+        ],
+        "criterion": "Local và provider_scheduled không cùng publish; chỉ báo remote-scheduled sau remote ID xác nhận.",
+        "testIds": [
+          "TST-028"
+        ]
+      },
+      {
+        "id": "AC-029",
+        "requirements": [
+          "BR-004"
+        ],
+        "criterion": "Unknown unread không là 0, partial history có coverage, provider Page/OA không thay personal.",
+        "testIds": [
+          "TST-029"
+        ]
+      },
+      {
+        "id": "AC-030",
+        "requirements": [
+          "BR-005"
+        ],
+        "criterion": "Crash giữa page/cursor replay an toàn, tombstone đúng account và không xóa vì page thiếu item.",
+        "testIds": [
+          "TST-030"
+        ]
+      },
+      {
+        "id": "AC-031",
+        "requirements": [
+          "BR-006"
+        ],
+        "criterion": "Stale save bị conflict; sửa project không đổi artifact lịch cũ; grant gắn revision/hash.",
+        "testIds": [
+          "TST-031"
+        ]
+      },
+      {
+        "id": "AC-032",
+        "requirements": [
+          "BR-007"
+        ],
+        "criterion": "Custom command/resource/account/path đều kiểm ở Rust; worker media không có provider token.",
+        "testIds": [
+          "TST-032"
+        ]
+      },
+      {
+        "id": "AC-033",
+        "requirements": [
+          "BR-008"
+        ],
+        "criterion": "Sau restore pause scheduler và reconcile dispatching/unknown trước cho phép tiếp tục.",
+        "testIds": [
+          "TST-033"
+        ]
+      },
+      {
+        "id": "AC-034",
+        "requirements": [
+          "BR-009"
+        ],
+        "criterion": "Mặc định needs_review; catch-up/skip do người dùng chọn với max lateness; timezone DST ambiguous không đoán.",
+        "testIds": [
+          "TST-034"
+        ]
+      },
+      {
+        "id": "AC-035",
+        "requirements": [
+          "BR-010"
+        ],
+        "criterion": "Partial publication không là success toàn bài; retry target lỗi không đăng lại target đã published.",
+        "testIds": [
+          "TST-035"
+        ]
+      },
+      {
+        "id": "AC-036",
+        "requirements": [
+          "REQ-026",
+          "REQ-027",
+          "REQ-028"
+        ],
+        "criterion": "UI desktop tạo/mở và lưu project draft cục bộ; trong Chat AI người dùng chọn loại video (ví dụ kể chuyện hoặc review sản phẩm), thời lượng, nhập brief/chọn kịch bản, quản lý nhân vật-bối cảnh-hoạt động, tải ảnh tham chiếu và chọn storyboard/frame. Brief trên 1.000 ký tự được đính kèm dạng tệp. Tóm tắt được duyệt trước nút Bắt đầu tạo. Preview vẫn giữa workspace và timeline bên dưới; sau khi tạo, màn hình chỉnh sửa Media/preview/thuộc tính/timeline giữ nguyên bố cục. Khi chưa cấu hình provider, không gửi request và không hiện kết quả AI giả.",
+        "testIds": [
+          "TST-044"
+        ]
+      },
+      {
+        "id": "AC-037",
+        "requirements": [
+          "REQ-026"
+        ],
+        "criterion": "Với provider/model đã được duyệt và capability được xác minh, kịch bản tạo thành storyboard có thể sửa gồm nhân vật, bối cảnh, hoạt động và shot; người dùng duyệt storyboard trước khi tạo media.",
+        "testIds": [
+          "TST-045"
+        ]
+      },
+      {
+        "id": "AC-038",
+        "requirements": [
+          "REQ-027"
+        ],
+        "criterion": "Batch tạo trạng thái riêng cho từng cảnh/biến thể, thể hiện provider/model và thông tin chi phí đã xác minh; retry lỗi không tạo lại item đã hoàn tất hoặc lặp lần dispatch có kết quả chưa rõ.",
+        "testIds": [
+          "TST-046"
+        ]
+      },
+      {
+        "id": "AC-039",
+        "requirements": [
+          "REQ-028"
+        ],
+        "criterion": "Mở lại project khôi phục script, storyboard, reference/AI asset refs, batch item states, revisions và bản dựng; mất kết nối hoặc restart không biến job dở/unknown thành hoàn tất.",
+        "testIds": [
+          "TST-047"
+        ]
+      },
+      {
+        "id": "AC-040",
+        "requirements": [
+          "REQ-029"
+        ],
+        "criterion": "Các scene/clip được duyệt tạo timeline draft qua EditorAdapter đã kiểm chứng; project revision, thứ tự clip và asset refs giữ được khi save/reopen; export chỉ lấy revision đã lưu và không tự publish.",
+        "testIds": [
+          "TST-048"
+        ]
+      },
+      {
+        "id": "AC-041",
+        "requirements": [
+          "REQ-030"
+        ],
+        "criterion": "Từ kịch bản đã chọn, người dùng có thể yêu cầu EverAI tạo voice-over với voice/configuration được API xác nhận; nghe mẫu cục bộ được phân biệt rõ với audio API. Gọi provider chỉ sau khi credential hợp lệ và người dùng xem/đồng ý thông tin chi phí/credit cùng dữ liệu gửi đi. Chỉ audio thật từ response đã kiểm tra mới thành asset; lỗi/voice không hỗ trợ không được thay bằng sample.",
+        "testIds": [
+          "TST-049"
+        ]
+      }
+    ],
+    "assumptions": [
+      "Mục tiêu hiệu năng là ngân sách cần đo, không phải benchmark."
+    ],
+    "openQuestions": [
+      "Q-003: Chốt corpus/cấu hình tối thiểu và quy mô media sau spike, chưa cam kết deadline.",
+      "Q-004: Có cần mã hóa toàn nội dung ở đĩa? Mặc định OS/đĩa + vault, chưa quảng cáo DB encrypted.",
+      "Q-PATH-01: filesToChange gốc dùng apps/desktop/ nhưng thư mục không còn; ánh xạ sang src/, src-tauri/ theo quyết định ở plan Nền tảng desktop."
+    ],
+    "blockers": [
+      "GATE-CI-PATH: No CI provider/workflow location is established in the workspace/design; TASK-031 cannot create a workflow until provider and path are agreed.",
+      "GATE-RELEASE-METADATA-PATH: No release compatibility manifest location is established; TASK-031 must use an agreed location before creating a new manifest.",
+      "PATH-DRIFT (ghi nhận khi chia plan): TASK-028: apps/desktop/src/features/settings/StorageSettings.tsx | TASK-029: apps/desktop/src/shared/safe-content.ts | TASK-031: apps/desktop/src-tauri/tauri.conf.json, apps/desktop/src-tauri/src/updater.rs, apps/desktop/src/features/settings/DiagnosticsPage.tsx"
+    ],
+    "technicalSolution": "Trích từ technicalSolution của plan gốc docs/plans/lumina-veyra-full-system-20261212.json, chỉ phần liên quan Hardening và phát hành (G6):\nĐọc thiết kế canonical ở system/architecture.md, system/data-and-contracts.md, system/integrations.md, system/video-pipeline.md và design/ux-ui.md.\nLuồng: React UI → Tauri typed IPC → Rust services → repositories/vault/connectors. SQLite local điều phối một writer và durable jobs. Không HTTP loopback mặc định hoặc SQL trực tiếp từ UI.\nPublishing: immutable artifact + target revision + approval grant + schedule; claim lease/dispatch/reconcile. Unknown remote result không blind retry; partial publish theo target; local/native scheduling chỉ một authority.\nMigration/rollback: chưa có DB thật để migrate. Khi implementation dùng fixture versioned migrations, backup trước nâng schema, chặn binary không tương thích. Restore staging/checksum, pause scheduler và reconcile mọi side effect cũ trước resume.\nTriển khai ngoài máy và external writes không được thực hiện bởi plan này. Các native/provider acceptance cần kịch bản và tài khoản test được phép; không tự gửi/đăng trong lúc chỉ làm tài liệu.\n\nPhụ thuộc chéo plan con (từ dependencies gốc):\n- TASK-001 (Nền tảng desktop (G0+G1)) cần cho: TASK-032\n- TASK-002 (Nền tảng desktop (G0+G1)) cần cho: TASK-029, TASK-032\n- TASK-003 (Nền tảng desktop (G0+G1)) cần cho: TASK-028, TASK-032\n- TASK-004 (Nền tảng desktop (G0+G1)) cần cho: TASK-029, TASK-032\n- TASK-005 (Nền tảng desktop (G0+G1)) cần cho: TASK-032\n- TASK-006 (Email và giao tiếp (G2)) cần cho: TASK-032\n- TASK-007 (Email và giao tiếp (G2)) cần cho: TASK-029, TASK-032\n- TASK-008 (Email và giao tiếp (G2)) cần cho: TASK-032\n- TASK-009 (Email và giao tiếp (G2)) cần cho: TASK-032\n- TASK-010 (Email và giao tiếp (G2)) cần cho: TASK-032\n- TASK-011 (Email và giao tiếp (G2)) cần cho: TASK-031, TASK-032\n- TASK-012 (Chat cá nhân (G5)) cần cho: TASK-032\n- TASK-013 (Chat cá nhân (G5)) cần cho: TASK-032\n- TASK-014 (Chat cá nhân (G5)) cần cho: TASK-032\n- TASK-015 (Nền tảng desktop (G0+G1)) cần cho: TASK-032\n- TASK-016 (Media và editor (G3)) cần cho: TASK-028, TASK-032\n- TASK-017 (Media và editor (G3)) cần cho: TASK-029, TASK-032\n- TASK-018 (Media và editor (G3)) cần cho: TASK-032\n- TASK-019 (Media và editor (G3)) cần cho: TASK-032\n- TASK-020 (Media và editor (G3)) cần cho: TASK-031, TASK-032\n- TASK-021 (Đăng bài và lịch (G4)) cần cho: TASK-029, TASK-032\n- TASK-022 (Đăng bài và lịch (G4)) cần cho: TASK-028, TASK-032\n- TASK-023 (Đăng bài và lịch (G4)) cần cho: TASK-032\n- TASK-024 (Đăng bài và lịch (G4)) cần cho: TASK-032\n- TASK-025 (Đăng bài và lịch (G4)) cần cho: TASK-032\n- TASK-026 (Đăng bài và lịch (G4)) cần cho: TASK-032\n- TASK-027 (Đăng bài và lịch (G4)) cần cho: TASK-032\n- TASK-030 (Chat cá nhân (G5)) cần cho: TASK-032\n- TASK-033 (AI Video (G7+G8+G9)) cần cho: TASK-032\n- TASK-034 (AI Video (G7+G8+G9)) cần cho: TASK-032\n- TASK-035 (AI Video (G7+G8+G9)) cần cho: TASK-032\n- TASK-036 (AI Video (G7+G8+G9)) cần cho: TASK-032\n- TASK-037 (Voice-over EverAI (G10)) cần cho: TASK-032",
+    "tasks": [
+      {
+        "id": "TASK-028",
+        "title": "Backup, restore và data management",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-022",
+          "BR-008"
+        ],
+        "acceptanceCriteria": [
+          "AC-022",
+          "AC-033"
+        ],
+        "inScope": "Tạo consistent SQLite backup + media manifest/checksum/retention UI; restore vào staging/thư mục mới, xác minh schema/media, không kèm secret mặc định, pause jobs/schedules và reconcile side effects trước resume.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-003",
+          "TASK-016",
+          "TASK-022"
+        ],
+        "approach": "Consistent DB snapshot + media manifest/hash, opt-in source media backup, restore staging và pause/reconcile side effects.",
+        "test": "Backup đang sync, missing media/checksum bad/schema mới, vault không theo backup, restore dispatching job không gửi lại.",
+        "testIds": [
+          "TST-022",
+          "TST-033"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Backup đang sync, missing media/checksum bad/schema mới, vault không theo backup, restore dispatching job không gửi lại. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "crates/store/src/backup.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the backup.rs module in crates/store/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "crates/core/src/data_lifecycle.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the data_lifecycle.rs module in crates/core/src, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "apps/desktop/src/features/settings/StorageSettings.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "User interface for this task scope, including loading/empty/error/permission states.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/store/restore.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G6",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "store backup.rs + tests/store/restore.rs 3 passed (backup during sync consistent, missing media/checksum/newer schema rejected, vault not in backup, restore marks dispatching jobs unknown and pauses). Missing: data_lifecycle.rs, StorageSettings UI, retention, opt-in source-media backup."
+        ]
+      },
+      {
+        "id": "TASK-029",
+        "title": "Hardening HTML, IPC và file/process boundary",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-011",
+          "REQ-024",
+          "BR-007"
+        ],
+        "acceptanceCriteria": [
+          "AC-011",
+          "AC-024",
+          "AC-032"
+        ],
+        "inScope": "Hardening boundary: sanitize email HTML, block remote images by default, strict origin/Tauri command/resource/account checks, allowlisted file/process arguments, worker protocol validation, path traversal protection and redacted diagnostics.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-002",
+          "TASK-004",
+          "TASK-007",
+          "TASK-017",
+          "TASK-021"
+        ],
+        "approach": "Sanitize email, remote images blocked, strict origins, account-scoped commands, worker protocol/file allowlist và diagnostics redaction.",
+        "test": "HTML độc hại, external URL, path/option injection, worker spoof/malformed output và secret-in-error; Rust checks không dựa UI.",
+        "testIds": [
+          "TST-011",
+          "TST-024",
+          "TST-032"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: HTML độc hại, external URL, path/option injection, worker spoof/malformed output và secret-in-error; Rust checks không dựa UI. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src/shared/safe-content.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the safe-content.ts module in apps/desktop/src/shared, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/security/native-boundaries.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/security/untrusted-content.test.ts",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Deterministic tests for the acceptance and failure cases listed in this task.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G6",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "native-boundaries.rs 3 passed (path/option injection, worker spoof/malformed, redaction); node --test untrusted-content.test.ts 5 passed (allowlist HTML sanitizer). Not done: wiring into worker spawn, real worker, CSP review, browser-level XSS check."
+        ]
+      },
+      {
+        "id": "TASK-031",
+        "title": "CI, packaging và signed updater hai OS",
+        "status": "BLOCKED",
+        "priority": "P0",
+        "priorityReason": "Release integrity là P0; CI provider/workflow path và compatibility manifest location chưa xác định, vì vậy task bị BLOCKED đến khi path được thống nhất.",
+        "requirements": [
+          "REQ-023",
+          "BR-007",
+          "BR-008"
+        ],
+        "acceptanceCriteria": [
+          "AC-023",
+          "AC-032",
+          "AC-033"
+        ],
+        "inScope": "Thiết lập CI/package/release/update cho Windows/macOS: TS/Rust/contract checks, native artifacts, signed updater, schema compatibility/rollback và opt-in diagnostics. Chỉ tạo workflow sau khi chọn CI provider/path; chỉ tạo compatibility manifest sau khi thống nhất vị trí.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-011",
+          "TASK-020",
+          "TASK-028",
+          "TASK-029"
+        ],
+        "approach": "Chốt CI provider/config path và release compatibility metadata location; sau đó thêm TS/Rust/contract checks, Windows/macOS native package, signed updater và schema rollback rules. Signing secrets chỉ lưu trong CI secret store; diagnostics opt-in và redact.",
+        "test": "Khi path gate được đóng: chạy TS/Rust/contract pipeline và native build trên Windows/macOS; thử updater valid/invalid signature, partial download, schema incompatibility, rollback và diagnostics redaction. Chưa có evidence thì giữ Not Run.",
+        "testIds": [
+          "TST-023",
+          "TST-032",
+          "TST-033"
+        ],
+        "doneWhen": "CI provider/path và release metadata path được thống nhất; pipeline và signed updater đạt trên Windows/macOS; invalid signature/schema bị chặn; rollback/diagnostics có evidence; AC-023 đạt.",
+        "filesToChange": [
+          {
+            "path": "apps/desktop/src-tauri/tauri.conf.json",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Configure native bundle targets and updater metadata after compatibility location is agreed.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/updater.rs",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Updater signature verification, compatibility checks and rollback handling.",
+            "verification": "File absent; Tauri host root and update responsibility are described in system/architecture.md §§2,9; module path is a proposed output."
+          },
+          {
+            "path": "apps/desktop/src/features/settings/DiagnosticsPage.tsx",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Opt-in diagnostics export with redaction controls.",
+            "verification": "File absent; features/settings is part of target UI structure in system/architecture.md §5."
+          },
+          {
+            "path": "docs/verification.md",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Record native CI/release evidence, supported limits and compatibility decision.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G6",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "CI provider/path not agreed; no workflow file created. scripts/ci.sh (provider-neutral) runs all automated checks and passed locally. No packaging, signing, updater, Windows."
+        ]
+      },
+      {
+        "id": "TASK-032",
+        "title": "Nghiệm thu native, hiệu năng và release gates",
+        "status": "IN_PROGRESS",
+        "priority": "P0",
+        "priorityReason": "Nền tảng hoặc điều kiện an toàn/khả dụng cần cho luồng chính.",
+        "requirements": [
+          "REQ-001",
+          "REQ-002",
+          "REQ-003",
+          "REQ-004",
+          "REQ-005",
+          "REQ-006",
+          "REQ-007",
+          "REQ-008",
+          "REQ-009",
+          "REQ-010",
+          "REQ-011",
+          "REQ-012",
+          "REQ-013",
+          "REQ-014",
+          "REQ-015",
+          "REQ-016",
+          "REQ-017",
+          "REQ-018",
+          "REQ-019",
+          "REQ-020",
+          "REQ-021",
+          "REQ-022",
+          "REQ-023",
+          "REQ-024",
+          "REQ-025",
+          "BR-001",
+          "BR-002",
+          "BR-003",
+          "BR-004",
+          "BR-005",
+          "BR-006",
+          "BR-007",
+          "BR-008",
+          "BR-009",
+          "BR-010",
+          "REQ-026",
+          "REQ-027",
+          "REQ-028",
+          "REQ-029",
+          "REQ-030"
+        ],
+        "acceptanceCriteria": [
+          "AC-001",
+          "AC-002",
+          "AC-003",
+          "AC-004",
+          "AC-005",
+          "AC-006",
+          "AC-007",
+          "AC-008",
+          "AC-009",
+          "AC-010",
+          "AC-011",
+          "AC-012",
+          "AC-013",
+          "AC-014",
+          "AC-015",
+          "AC-016",
+          "AC-017",
+          "AC-018",
+          "AC-019",
+          "AC-020",
+          "AC-021",
+          "AC-022",
+          "AC-023",
+          "AC-024",
+          "AC-025",
+          "AC-026",
+          "AC-027",
+          "AC-028",
+          "AC-029",
+          "AC-030",
+          "AC-031",
+          "AC-032",
+          "AC-033",
+          "AC-034",
+          "AC-035",
+          "AC-036",
+          "AC-037",
+          "AC-038",
+          "AC-039",
+          "AC-040",
+          "AC-041"
+        ],
+        "inScope": "Chạy full acceptance/release matrix theo OS/account/provider gate; thu evidence cho mọi REQ/BR/AC, performance budgets, rollback và known limitations; test chưa chạy hoặc gate chưa đạt phải giữ Not Run/Blocked, không hạ AC.",
+        "outOfScope": "Không commit/push/deploy trong task này; không ghi vào real database hoặc thực hiện provider write ngoài test account/kịch bản được cho phép; không thêm chức năng ngoài requirements được liệt kê ở task.",
+        "dependencies": [
+          "TASK-001",
+          "TASK-002",
+          "TASK-003",
+          "TASK-004",
+          "TASK-005",
+          "TASK-006",
+          "TASK-007",
+          "TASK-008",
+          "TASK-009",
+          "TASK-010",
+          "TASK-011",
+          "TASK-012",
+          "TASK-013",
+          "TASK-014",
+          "TASK-015",
+          "TASK-016",
+          "TASK-017",
+          "TASK-018",
+          "TASK-019",
+          "TASK-020",
+          "TASK-021",
+          "TASK-022",
+          "TASK-023",
+          "TASK-024",
+          "TASK-025",
+          "TASK-026",
+          "TASK-027",
+          "TASK-028",
+          "TASK-029",
+          "TASK-030",
+          "TASK-031",
+          "TASK-033",
+          "TASK-034",
+          "TASK-035",
+          "TASK-036",
+          "TASK-037"
+        ],
+        "approach": "Chạy ma trận testcase có evidence từng OS/account kind; benchmark theo budget đề xuất; không hạ AC hoặc coi gate thất bại là done.",
+        "test": "Run TST-001..049 on each applicable native OS/account/provider lane; capture build/runtime, provider/account gate, failure/recovery, performance and release evidence. All live writes use approved test accounts and specific user-approved cases; anything not executable remains Not Run/Blocked. EverAI TTS never makes a billable request without credential and data/cost consent.",
+        "testIds": [
+          "TST-001",
+          "TST-002",
+          "TST-003",
+          "TST-004",
+          "TST-005",
+          "TST-006",
+          "TST-007",
+          "TST-008",
+          "TST-009",
+          "TST-010",
+          "TST-011",
+          "TST-012",
+          "TST-013",
+          "TST-014",
+          "TST-015",
+          "TST-016",
+          "TST-017",
+          "TST-018",
+          "TST-019",
+          "TST-020",
+          "TST-021",
+          "TST-022",
+          "TST-023",
+          "TST-024",
+          "TST-025",
+          "TST-026",
+          "TST-027",
+          "TST-028",
+          "TST-029",
+          "TST-030",
+          "TST-031",
+          "TST-032",
+          "TST-033",
+          "TST-034",
+          "TST-035",
+          "TST-036",
+          "TST-037",
+          "TST-038",
+          "TST-039",
+          "TST-040",
+          "TST-041",
+          "TST-042",
+          "TST-043",
+          "TST-044",
+          "TST-045",
+          "TST-046",
+          "TST-047",
+          "TST-048",
+          "TST-049"
+        ],
+        "doneWhen": "Hoàn thành phạm vi task và lưu evidence: Đối chiếu mọi REQ/BR/AC; chỉ phần có runtime evidence mới Pass. Personal/TikTok chưa đạt ghi pending/blocked và giới hạn phát hành rõ. AC cấp yêu cầu liên quan được tổng hợp ở TASK-032; task chưa chạy kiểm tra không được DONE.",
+        "filesToChange": [
+          {
+            "path": "tests/native/release-matrix.md",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Implementation for the release-matrix.md module in tests/native, bounded by this task scope.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "tests/performance/workload-manifest.json",
+            "operation": "create",
+            "existsAtPlanning": false,
+            "changes": "Typed fixture/configuration for the task behavior; no secrets or unverified provider claims.",
+            "verification": "File absent; target root is in the proposed module structure in system/architecture.md §5; this is a planned new output, not existing code."
+          },
+          {
+            "path": "docs/repo/acceptance-testcases.md",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Bổ sung TST-044..049 với Not Run; giữ nguyên ID và lịch sử các testcase hiện tại.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          },
+          {
+            "path": "docs/verification.md",
+            "operation": "modify",
+            "existsAtPlanning": true,
+            "changes": "Record release limitations, evidence and gates in the existing verification document.",
+            "verification": "Existing file confirmed by filesystem inventory during this plan audit."
+          }
+        ],
+        "designReferences": [
+          "system/architecture.md",
+          "system/data-and-contracts.md",
+          "docs/design/ux-ui.md"
+        ],
+        "milestone": "G6",
+        "ownerRole": "coder",
+        "verificationStatus": "Not Run",
+        "evidence": [
+          "Template only: tests/native/release-matrix.md (41 AC, all Not Run), tests/performance/workload-manifest.json (Not Run), docs/verification.md addendum. No acceptance was executed."
+        ]
+      }
+    ],
+    "executionOrder": [
+      "TASK-029",
+      "TASK-028",
+      "TASK-031",
+      "TASK-032"
+    ],
+    "milestones": [
+      {
+        "id": "G6",
+        "title": "Data safety, hardening và phát hành",
+        "tasks": [
+          "TASK-028",
+          "TASK-029",
+          "TASK-031",
+          "TASK-032"
+        ],
+        "exitCriteria": "Restore, security, ký/cập nhật, ma trận native và performance evidence; full scope chỉ DONE khi đủ mọi AC.",
+        "size": "L"
+      }
+    ],
+    "codingGroups": [
+      {
+        "id": "CG-08",
+        "title": "Backup, security hardening và packaging",
+        "tasks": [
+          "TASK-028",
+          "TASK-029",
+          "TASK-031"
+        ],
+        "dependsOnGroups": [
+          "CG-02",
+          "CG-03",
+          "CG-04",
+          "CG-06",
+          "CG-07"
+        ],
+        "note": null
+      },
+      {
+        "id": "CG-11",
+        "title": "Full native acceptance and release gates",
+        "tasks": [
+          "TASK-032"
+        ],
+        "dependsOnGroups": [
+          "CG-01",
+          "CG-02",
+          "CG-03",
+          "CG-04",
+          "CG-05",
+          "CG-06",
+          "CG-07",
+          "CG-08",
+          "CG-09",
+          "CG-10"
+        ],
+        "note": null
+      }
+    ],
+    "traceability": [
+      {
+        "requirement": "REQ-001",
+        "acceptanceCriteria": [
+          "AC-001"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-001"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-001 (Nền tảng desktop (G0+G1))",
+          "TASK-002 (Nền tảng desktop (G0+G1))",
+          "TASK-003 (Nền tảng desktop (G0+G1))"
+        ]
+      },
+      {
+        "requirement": "REQ-002",
+        "acceptanceCriteria": [
+          "AC-002"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-002"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-005 (Nền tảng desktop (G0+G1))"
+        ]
+      },
+      {
+        "requirement": "REQ-003",
+        "acceptanceCriteria": [
+          "AC-003"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-003"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-006 (Email và giao tiếp (G2))",
+          "TASK-008 (Email và giao tiếp (G2))"
+        ]
+      },
+      {
+        "requirement": "REQ-004",
+        "acceptanceCriteria": [
+          "AC-004"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-004"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-009 (Email và giao tiếp (G2))"
+        ]
+      },
+      {
+        "requirement": "REQ-005",
+        "acceptanceCriteria": [
+          "AC-005"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-005"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-007 (Email và giao tiếp (G2))"
+        ]
+      },
+      {
+        "requirement": "REQ-006",
+        "acceptanceCriteria": [
+          "AC-006"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-006"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-012 (Chat cá nhân (G5))"
+        ]
+      },
+      {
+        "requirement": "REQ-007",
+        "acceptanceCriteria": [
+          "AC-007"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-007"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-013 (Chat cá nhân (G5))"
+        ]
+      },
+      {
+        "requirement": "REQ-008",
+        "acceptanceCriteria": [
+          "AC-008"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-008"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-014 (Chat cá nhân (G5))"
+        ]
+      },
+      {
+        "requirement": "REQ-009",
+        "acceptanceCriteria": [
+          "AC-009"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-009"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-010 (Email và giao tiếp (G2))"
+        ]
+      },
+      {
+        "requirement": "REQ-010",
+        "acceptanceCriteria": [
+          "AC-010"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-010"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-003 (Nền tảng desktop (G0+G1))",
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-006 (Email và giao tiếp (G2))",
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-009 (Email và giao tiếp (G2))"
+        ]
+      },
+      {
+        "requirement": "REQ-011",
+        "acceptanceCriteria": [
+          "AC-011"
+        ],
+        "tasks": [
+          "TASK-029",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-011"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-002 (Nền tảng desktop (G0+G1))",
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-008 (Email và giao tiếp (G2))"
+        ]
+      },
+      {
+        "requirement": "REQ-012",
+        "acceptanceCriteria": [
+          "AC-012"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-012"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-011 (Email và giao tiếp (G2))"
+        ]
+      },
+      {
+        "requirement": "REQ-013",
+        "acceptanceCriteria": [
+          "AC-013"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-013"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-016 (Media và editor (G3))"
+        ]
+      },
+      {
+        "requirement": "REQ-014",
+        "acceptanceCriteria": [
+          "AC-014"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-014"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-017 (Media và editor (G3))"
+        ]
+      },
+      {
+        "requirement": "REQ-015",
+        "acceptanceCriteria": [
+          "AC-015"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-015"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-017 (Media và editor (G3))",
+          "TASK-018 (Media và editor (G3))"
+        ]
+      },
+      {
+        "requirement": "REQ-016",
+        "acceptanceCriteria": [
+          "AC-016"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-016"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-019 (Media và editor (G3))"
+        ]
+      },
+      {
+        "requirement": "REQ-017",
+        "acceptanceCriteria": [
+          "AC-017"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-017"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-020 (Media và editor (G3))"
+        ]
+      },
+      {
+        "requirement": "REQ-018",
+        "acceptanceCriteria": [
+          "AC-018"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-018"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-021 (Đăng bài và lịch (G4))"
+        ]
+      },
+      {
+        "requirement": "REQ-019",
+        "acceptanceCriteria": [
+          "AC-019"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-019"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-022 (Đăng bài và lịch (G4))"
+        ]
+      },
+      {
+        "requirement": "REQ-020",
+        "acceptanceCriteria": [
+          "AC-020"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-020"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-023 (Đăng bài và lịch (G4))",
+          "TASK-024 (Đăng bài và lịch (G4))",
+          "TASK-025 (Đăng bài và lịch (G4))",
+          "TASK-026 (Đăng bài và lịch (G4))"
+        ]
+      },
+      {
+        "requirement": "REQ-021",
+        "acceptanceCriteria": [
+          "AC-021"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-021"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-027 (Đăng bài và lịch (G4))"
+        ]
+      },
+      {
+        "requirement": "REQ-022",
+        "acceptanceCriteria": [
+          "AC-022"
+        ],
+        "tasks": [
+          "TASK-028",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-022"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-003 (Nền tảng desktop (G0+G1))"
+        ]
+      },
+      {
+        "requirement": "REQ-023",
+        "acceptanceCriteria": [
+          "AC-023"
+        ],
+        "tasks": [
+          "TASK-031",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-023"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": []
+      },
+      {
+        "requirement": "REQ-024",
+        "acceptanceCriteria": [
+          "AC-024"
+        ],
+        "tasks": [
+          "TASK-029",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-024"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-001 (Nền tảng desktop (G0+G1))",
+          "TASK-007 (Email và giao tiếp (G2))",
+          "TASK-011 (Email và giao tiếp (G2))",
+          "TASK-018 (Media và editor (G3))",
+          "TASK-021 (Đăng bài và lịch (G4))"
+        ]
+      },
+      {
+        "requirement": "REQ-025",
+        "acceptanceCriteria": [
+          "AC-025"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-025"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-013 (Chat cá nhân (G5))",
+          "TASK-030 (Chat cá nhân (G5))"
+        ]
+      },
+      {
+        "requirement": "REQ-026",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-037"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-044",
+          "TST-045"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-033 (AI Video (G7+G8+G9))",
+          "TASK-034 (AI Video (G7+G8+G9))"
+        ]
+      },
+      {
+        "requirement": "REQ-027",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-038"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-044",
+          "TST-046"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-033 (AI Video (G7+G8+G9))",
+          "TASK-035 (AI Video (G7+G8+G9))"
+        ]
+      },
+      {
+        "requirement": "REQ-028",
+        "acceptanceCriteria": [
+          "AC-036",
+          "AC-039"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-044",
+          "TST-047"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-033 (AI Video (G7+G8+G9))",
+          "TASK-035 (AI Video (G7+G8+G9))"
+        ]
+      },
+      {
+        "requirement": "REQ-029",
+        "acceptanceCriteria": [
+          "AC-040"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-048"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-036 (AI Video (G7+G8+G9))"
+        ]
+      },
+      {
+        "requirement": "REQ-030",
+        "acceptanceCriteria": [
+          "AC-041"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-049"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-037 (Voice-over EverAI (G10))"
+        ]
+      },
+      {
+        "requirement": "BR-001",
+        "acceptanceCriteria": [
+          "AC-026"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-026"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-021 (Đăng bài và lịch (G4))",
+          "TASK-022 (Đăng bài và lịch (G4))",
+          "TASK-023 (Đăng bài và lịch (G4))",
+          "TASK-024 (Đăng bài và lịch (G4))",
+          "TASK-025 (Đăng bài và lịch (G4))",
+          "TASK-026 (Đăng bài và lịch (G4))",
+          "TASK-027 (Đăng bài và lịch (G4))"
+        ]
+      },
+      {
+        "requirement": "BR-002",
+        "acceptanceCriteria": [
+          "AC-027"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-027"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-012 (Chat cá nhân (G5))",
+          "TASK-013 (Chat cá nhân (G5))",
+          "TASK-014 (Chat cá nhân (G5))",
+          "TASK-022 (Đăng bài và lịch (G4))",
+          "TASK-023 (Đăng bài và lịch (G4))",
+          "TASK-024 (Đăng bài và lịch (G4))",
+          "TASK-025 (Đăng bài và lịch (G4))",
+          "TASK-027 (Đăng bài và lịch (G4))"
+        ]
+      },
+      {
+        "requirement": "BR-003",
+        "acceptanceCriteria": [
+          "AC-028"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-028"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-011 (Email và giao tiếp (G2))",
+          "TASK-022 (Đăng bài và lịch (G4))",
+          "TASK-023 (Đăng bài và lịch (G4))",
+          "TASK-024 (Đăng bài và lịch (G4))"
+        ]
+      },
+      {
+        "requirement": "BR-004",
+        "acceptanceCriteria": [
+          "AC-029"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-029"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-007 (Email và giao tiếp (G2))",
+          "TASK-010 (Email và giao tiếp (G2))",
+          "TASK-012 (Chat cá nhân (G5))",
+          "TASK-013 (Chat cá nhân (G5))",
+          "TASK-014 (Chat cá nhân (G5))",
+          "TASK-026 (Đăng bài và lịch (G4))",
+          "TASK-030 (Chat cá nhân (G5))"
+        ]
+      },
+      {
+        "requirement": "BR-005",
+        "acceptanceCriteria": [
+          "AC-030"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-030"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-003 (Nền tảng desktop (G0+G1))",
+          "TASK-005 (Nền tảng desktop (G0+G1))",
+          "TASK-006 (Email và giao tiếp (G2))",
+          "TASK-009 (Email và giao tiếp (G2))"
+        ]
+      },
+      {
+        "requirement": "BR-006",
+        "acceptanceCriteria": [
+          "AC-031"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-031"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-003 (Nền tảng desktop (G0+G1))",
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-017 (Media và editor (G3))",
+          "TASK-018 (Media và editor (G3))",
+          "TASK-019 (Media và editor (G3))",
+          "TASK-020 (Media và editor (G3))",
+          "TASK-021 (Đăng bài và lịch (G4))",
+          "TASK-022 (Đăng bài và lịch (G4))",
+          "TASK-027 (Đăng bài và lịch (G4))"
+        ]
+      },
+      {
+        "requirement": "BR-007",
+        "acceptanceCriteria": [
+          "AC-032"
+        ],
+        "tasks": [
+          "TASK-029",
+          "TASK-031",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-032"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-002 (Nền tảng desktop (G0+G1))",
+          "TASK-004 (Nền tảng desktop (G0+G1))",
+          "TASK-006 (Email và giao tiếp (G2))",
+          "TASK-008 (Email và giao tiếp (G2))",
+          "TASK-010 (Email và giao tiếp (G2))",
+          "TASK-012 (Chat cá nhân (G5))",
+          "TASK-013 (Chat cá nhân (G5))",
+          "TASK-014 (Chat cá nhân (G5))",
+          "TASK-015 (Nền tảng desktop (G0+G1))",
+          "TASK-016 (Media và editor (G3))",
+          "TASK-017 (Media và editor (G3))",
+          "TASK-020 (Media và editor (G3))",
+          "TASK-030 (Chat cá nhân (G5))"
+        ]
+      },
+      {
+        "requirement": "BR-008",
+        "acceptanceCriteria": [
+          "AC-033"
+        ],
+        "tasks": [
+          "TASK-028",
+          "TASK-031",
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-033"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": []
+      },
+      {
+        "requirement": "BR-009",
+        "acceptanceCriteria": [
+          "AC-034"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-034"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-022 (Đăng bài và lịch (G4))"
+        ]
+      },
+      {
+        "requirement": "BR-010",
+        "acceptanceCriteria": [
+          "AC-035"
+        ],
+        "tasks": [
+          "TASK-032"
+        ],
+        "tests": [
+          "TST-035"
+        ],
+        "result": "Not Run",
+        "evidence": [],
+        "tasksInOtherPlans": [
+          "TASK-021 (Đăng bài và lịch (G4))",
+          "TASK-022 (Đăng bài và lịch (G4))",
+          "TASK-023 (Đăng bài và lịch (G4))",
+          "TASK-024 (Đăng bài và lịch (G4))",
+          "TASK-025 (Đăng bài và lịch (G4))",
+          "TASK-027 (Đăng bài và lịch (G4))"
+        ]
+      }
+    ],
+    "remainingRisks": [
+      "R-008 OS vault không mã hóa toàn DB/media; yêu cầu threat model khác có thể cần encrypted store và thay packaging.",
+      "R-010 Migration/restore/remote scheduled state có thể replay side effect hoặc orphan media; staging, hash manifest, pins và pause/reconcile."
+    ]
+  }
+}

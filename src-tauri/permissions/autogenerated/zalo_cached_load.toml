@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-cached-load"
+description = "Enables the zalo_cached_load command without any pre-configured scope."
+commands.allow = ["zalo_cached_load"]
+
+[[permission]]
+identifier = "deny-zalo-cached-load"
+description = "Denies the zalo_cached_load command without any pre-configured scope."
+commands.deny = ["zalo_cached_load"]

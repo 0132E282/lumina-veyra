@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-send"
+description = "Enables the zalo_send command without any pre-configured scope."
+commands.allow = ["zalo_send"]
+
+[[permission]]
+identifier = "deny-zalo-send"
+description = "Denies the zalo_send command without any pre-configured scope."
+commands.deny = ["zalo_send"]

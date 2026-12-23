@@ -1,0 +1,297 @@
+mod zalo_web;
+pub mod ai_cli;
+mod mcp;
+mod app_icons;
+mod cleanup;
+mod system_tools;
+mod resources;
+pub mod media_gen;
+pub mod secrets;
+pub mod video_export;
+pub mod boundaries;
+mod commands;
+pub mod ipc;
+pub mod lifecycle;
+pub mod notifications;
+mod linkedin;
+mod linkedin_vault;
+mod mail;
+mod mail_avatar;
+mod secret_store;
+mod service_profiles;
+mod sticker;
+mod mail_google;
+mod chat_db;
+mod env_file;
+mod events;
+mod notify;
+mod messenger;
+mod messenger_api;
+mod messenger_vault;
+mod zalo;
+mod zalo_cache;
+mod zalo_quotes;
+mod zalo_vault;
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::time::Duration;
+
+#[tauri::command]
+async fn facebook_publish_page(page_id: String, token: String, message: String) -> Result<String, String> {
+    if page_id.is_empty() || !page_id.bytes().all(|b| b.is_ascii_digit()) || token.trim().is_empty() || message.trim().is_empty() {
+        return Err("Cần ID Page dạng số, Page access token và nội dung.".into());
+    }
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(30)).build().map_err(|_| "Không thể khởi tạo kết nối.")?;
+    let response = client.post(format!("https://graph.facebook.com/v24.0/{page_id}/feed"))
+        .bearer_auth(token.trim()).form(&[("message", message.as_str())]).send().await
+        .map_err(|_| "Chưa xác định bài đã được đăng hay chưa. Hãy kiểm tra Page trước khi thử lại.".to_owned())?;
+    if !response.status().is_success() { return Err("Facebook từ chối yêu cầu hoặc xảy ra lỗi. Hãy kiểm tra quyền và Page trước khi thử lại.".into()); }
+    let body: serde_json::Value = response.json().await.map_err(|_| "Chưa xác định kết quả. Hãy kiểm tra Page trước khi thử lại.".to_owned())?;
+    body.get("id").and_then(|v| v.as_str()).map(str::to_owned).ok_or_else(|| "Chưa xác định kết quả. Hãy kiểm tra Page trước khi thử lại.".to_owned())
+}
+
+/// Zalo cannot place calls through its web API, so the call buttons open the installed Zalo desktop app.
+#[tauri::command]
+async fn open_zalo_app() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").args(["-a", "Zalo"]).status();
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("cmd").args(["/C", "start", "", "zalo:"]).status();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let result: std::io::Result<std::process::ExitStatus> = Err(std::io::Error::other("unsupported"));
+    match result { Ok(status) if status.success() => Ok(()), _ => Err("Không mở được ứng dụng Zalo.".into()) }
+}
+
+#[tauri::command]
+async fn open_personal_service(service: String, profile: Option<String>, calendar: Option<String>) -> Result<(), String> {
+    let profile_url;
+    let url = match service.as_str() {
+        "claude_usage" => "https://claude.ai/settings/usage",
+        "codex_usage" => "https://chatgpt.com/codex/settings/usage",
+        "google_calendar" => {
+            let query = calendar.filter(|q| q.len() <= 4096 && !q.contains(['#', '"', '\r', '\n']))
+                .ok_or("Thông tin lịch không hợp lệ.")?;
+            profile_url = format!("https://calendar.google.com/calendar/render?action=TEMPLATE&{query}");
+            profile_url.as_str()
+        }
+        "gmail" => "https://mail.google.com/",
+        "instagram" => "https://www.instagram.com/direct/inbox/",
+        "whatsapp" => "https://web.whatsapp.com/",
+        "outlook" => "https://outlook.live.com/mail/",
+        "zalo" => "https://chat.zalo.me/",
+        "messenger" => "https://www.messenger.com/",
+        "facebook" if profile.is_some() => {
+            let slug = profile.as_deref().unwrap_or_default();
+            if !messenger::valid_facebook_profile(slug) {
+                return Err("Địa chỉ hồ sơ không hợp lệ.".into());
+            }
+            profile_url = format!("https://www.facebook.com/{slug}");
+            profile_url.as_str()
+        }
+        "facebook" => "https://www.facebook.com/",
+        "facebook_groups" => "https://www.facebook.com/groups/",
+        "linkedin" => "https://www.linkedin.com/feed/",
+        _ => return Err("Dịch vụ không được hỗ trợ.".into()),
+    };
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("explorer").arg(url).spawn();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let result = std::process::Command::new("xdg-open").arg(url).spawn();
+    result.map(|_| ()).map_err(|_| "Không mở được trình duyệt. Hãy mở dịch vụ thủ công.".into())
+}
+
+const EVERAI_TTS_URL: &str = "https://www.everai.vn/api/v1/tts";
+const THUY_TIEN_VOICE_CODE: &str = "vi_female_thuytien_mn";
+
+#[derive(Deserialize)]
+struct EverAiEnvelope {
+    status: Option<u8>,
+    result: Option<EverAiJob>,
+}
+
+#[derive(Deserialize)]
+struct EverAiJob {
+    request_id: Option<String>,
+    status: Option<String>,
+    progress: Option<u8>,
+    audio_link: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TtsRequestStatus {
+    request_id: String,
+    status: String,
+    progress: Option<u8>,
+    audio_link: Option<String>,
+}
+
+fn everai_api_key() -> Result<String, String> {
+    std::env::var("EVERAI_API_KEY")
+        .ok()
+        .map(|key| key.trim().to_owned())
+        .filter(|key| !key.is_empty())
+        .ok_or_else(|| "Chưa cấu hình EVERAI_API_KEY. Thêm biến môi trường rồi khởi động lại ứng dụng.".to_owned())
+}
+
+fn parse_job(envelope: EverAiEnvelope) -> Result<EverAiJob, String> {
+    if envelope.status != Some(1) {
+        return Err("EverAI từ chối yêu cầu. Kiểm tra API key và credits trong tài khoản.".to_owned());
+    }
+    envelope.result.ok_or_else(|| "EverAI không trả về trạng thái yêu cầu.".to_owned())
+}
+
+fn status_from_job(job: EverAiJob, fallback_id: Option<String>) -> Result<TtsRequestStatus, String> {
+    let request_id = job.request_id.or(fallback_id).ok_or_else(|| "EverAI không trả về mã yêu cầu.".to_owned())?;
+    let audio_link = match job.audio_link {
+        Some(link) => Some(validate_audio_link(&link)?),
+        None => None,
+    };
+    Ok(TtsRequestStatus {
+        request_id,
+        status: job.status.unwrap_or_else(|| "new".to_owned()),
+        progress: job.progress,
+        audio_link,
+    })
+}
+
+fn validate_audio_link(link: &str) -> Result<String, String> {
+    let parsed = reqwest::Url::parse(link).map_err(|_| "EverAI trả về liên kết âm thanh không hợp lệ.".to_owned())?;
+    let host = parsed.host_str().unwrap_or_default();
+    let trusted_host = host == "everai.vn"
+        || host.ends_with(".everai.vn")
+        || host.ends_with(".everaicdn.com")
+        || host.ends_with(".r2.cloudflarestorage.com");
+    if parsed.scheme() != "https" || !trusted_host {
+        return Err("Liên kết âm thanh EverAI dùng máy chủ chưa được xác nhận.".to_owned());
+    }
+    Ok(parsed.to_string())
+}
+
+#[tauri::command]
+fn everai_tts_is_configured() -> bool {
+    everai_api_key().is_ok()
+}
+
+#[tauri::command]
+async fn everai_tts_create(
+    input_text: String,
+    voice_code: String,
+    speed_rate: f64,
+    pitch_rate: f64,
+    volume: u16,
+) -> Result<TtsRequestStatus, String> {
+    let key = everai_api_key()?;
+    let text = input_text.trim();
+    if text.is_empty() || text.chars().count() > 12_000 {
+        return Err("Kịch bản phải có từ 1 đến 12.000 ký tự.".to_owned());
+    }
+    if voice_code != THUY_TIEN_VOICE_CODE {
+        return Err("Mã giọng EverAI chưa được hỗ trợ trong workspace này.".to_owned());
+    }
+    if !(0.5..=2.0).contains(&speed_rate) || !(0.5..=2.0).contains(&pitch_rate) || !(50..=150).contains(&volume) {
+        return Err("Cài đặt giọng đọc nằm ngoài giới hạn của EverAI.".to_owned());
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|_| "Không khởi tạo được kết nối EverAI.".to_owned())?;
+    let response = client
+        .post(EVERAI_TTS_URL)
+        .bearer_auth(key)
+        .json(&json!({
+            "response_type": "indirect",
+            "input_text": text,
+            "voice_code": voice_code,
+            "audio_type": "mp3",
+            "speed_rate": speed_rate,
+            "pitch_rate": pitch_rate,
+            "volume": volume,
+        }))
+        .send()
+        .await
+        .map_err(|_| "Không kết nối được EverAI. Kịch bản vẫn được giữ trên thiết bị.".to_owned())?;
+    if !response.status().is_success() {
+        return Err(format!("EverAI từ chối yêu cầu (HTTP {}).", response.status().as_u16()));
+    }
+    let envelope = response.json::<EverAiEnvelope>().await
+        .map_err(|_| "EverAI trả về dữ liệu không đúng định dạng.".to_owned())?;
+    let job = parse_job(envelope)?;
+    status_from_job(job, None)
+}
+
+#[tauri::command]
+async fn everai_tts_get_request(request_id: String) -> Result<TtsRequestStatus, String> {
+    let key = everai_api_key()?;
+    if request_id.is_empty() || !request_id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-') {
+        return Err("Mã yêu cầu EverAI không hợp lệ.".to_owned());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|_| "Không khởi tạo được kết nối EverAI.".to_owned())?;
+    let response = client
+        .get(format!("{EVERAI_TTS_URL}/{request_id}"))
+        .bearer_auth(key)
+        .send()
+        .await
+        .map_err(|_| "Không kiểm tra được trạng thái EverAI.".to_owned())?;
+    if !response.status().is_success() {
+        return Err(format!("EverAI không trả trạng thái yêu cầu (HTTP {}).", response.status().as_u16()));
+    }
+    let envelope = response.json::<EverAiEnvelope>().await
+        .map_err(|_| "EverAI trả về trạng thái không đúng định dạng.".to_owned())?;
+    let job = parse_job(envelope)?;
+    status_from_job(job, Some(request_id))
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    env_file::load();
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .manage(zalo::ZaloWorker::default())
+        .invoke_handler(tauri::generate_handler![
+open_personal_service, open_zalo_app, facebook_publish_page,
+            sticker::sticker_png,
+            zalo::zalo_start, zalo::zalo_accounts, zalo::zalo_download_attachment, zalo::zalo_verify_direct, zalo::zalo_typing, zalo::zalo_react, zalo::zalo_send, zalo::zalo_send_file, zalo::zalo_group_history, zalo::zalo_groups_sync, zalo::zalo_cached_load, zalo::zalo_restore, zalo::zalo_forget_session, zalo::zalo_cleanup_sessions, zalo::zalo_stop,
+            mail::mail_connect, mail::mail_connect_google, mail::mail_google_env_configured, mail::mail_google_cancel, mail::mail_open_link,mail_avatar::mail_sender_avatar, mail::mail_accounts, mail::mail_google_signature, mail::mail_list, mail::mail_fetch, mail::mail_send, mail::mail_fetch_many, mail::mail_compose, mail::mail_remove,
+            messenger::messenger_connect, messenger::messenger_accounts, messenger::messenger_forget, messenger::messenger_conversations, messenger::messenger_messages, messenger::messenger_send, messenger::messenger_react, messenger::open_messenger_personal, messenger::logout_messenger, messenger::messenger_personal_profile, events::events_publish, chat_db::chat_search, notify::notifications_configure, notify::notifications_message, messenger_api::messenger_api_start, messenger_api::messenger_api_stop, messenger_api::messenger_api_status,
+            linkedin::linkedin_connect, linkedin::linkedin_connect_browser, linkedin::linkedin_accounts, linkedin::linkedin_forget, linkedin::linkedin_conversations, linkedin::linkedin_messages, linkedin::linkedin_send,
+            commands::app_ping,
+            ai_cli::ai_cli_detect,
+            ai_cli::ai_cli_start,
+            mcp::mcp_list, mcp::mcp_save, mcp::mcp_delete, mcp::mcp_set_enabled, mcp::mcp_test,
+            system_tools::system_overview, resources::resources_snapshot, resources::resources_stop,cleanup::cleanup_scan, cleanup::cleanup_run, app_icons::app_icon,
+            ai_cli::ai_cli_poll,
+            ai_cli::ai_cli_cancel,
+ai_cli::ai_anthropic_models,
+secrets::secret_status,
+secrets::secret_set, secrets::secret_manage, service_profiles::open_service_profile,
+secrets::secret_clear,
+ai_cli::ai_cli_login,
+ai_cli::ai_openai_models,
+media_gen::media_gen_configured,
+media_gen::media_gen_providers,
+media_gen::media_gen_start,
+media_gen::media_gen_poll,
+media_gen::open_gemini_window,
+video_export::video_export_available,
+video_export::video_export_start,
+video_export::video_export_poll,
+video_export::reveal_export,
+            everai_tts_is_configured,
+            everai_tts_create,
+            everai_tts_get_request,
+        ])
+        .setup(|app| { messenger::restore_personal(app.handle()); Ok(()) })
+        .run(tauri::generate_context!())
+        .expect("failed to run Lumina Veyra desktop app");
+}
+
+/// Development-only, explicit loopback Zalo web host.
+pub async fn run_zalo_web() -> Result<(), String> { zalo_web::run().await }

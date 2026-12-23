@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notifications-message"
+description = "Enables the notifications_message command without any pre-configured scope."
+commands.allow = ["notifications_message"]
+
+[[permission]]
+identifier = "deny-notifications-message"
+description = "Denies the notifications_message command without any pre-configured scope."
+commands.deny = ["notifications_message"]

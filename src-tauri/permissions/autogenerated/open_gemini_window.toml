@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-gemini-window"
+description = "Enables the open_gemini_window command without any pre-configured scope."
+commands.allow = ["open_gemini_window"]
+
+[[permission]]
+identifier = "deny-open-gemini-window"
+description = "Denies the open_gemini_window command without any pre-configured scope."
+commands.deny = ["open_gemini_window"]
