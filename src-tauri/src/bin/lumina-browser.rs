@@ -26,7 +26,7 @@ use wry::{
     NewWindowResponse, PermissionResponse, Rect, WebView, WebViewBuilder,
 };
 
-const KINDS: [&str; 3] = ["threads", "snapshot", "reaction"];
+const KINDS: [&str; 4] = ["threads", "snapshot", "reaction", "empty"];
 const MAX_DATA_CHARS: usize = 3_000_000;
 const MAX_MESSAGE_BYTES: usize = 12_000_000;
 const TOOLBAR_HEIGHT: f64 = 40.0;
@@ -245,6 +245,10 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
     if config.headless {
         use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
         event_loop.set_activation_policy(ActivationPolicy::Accessory);
+        // Cửa sổ ẩn: không cho macOS đưa tiến trình vào App Nap (đồng hồ chậm lại, trang ngừng cập nhật).
+        use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+        let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(NSActivityOptions::UserInitiated, &NSString::from_str("Đọc tin Messenger chạy nền"));
+        std::mem::forget(activity);
     }
     #[cfg(target_os = "macos")]
     if !config.headless { install_edit_menu(); }
@@ -277,6 +281,8 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
     let (navigation_hosts, window_hosts, report_hosts) = (config.hosts.clone(), config.hosts.clone(), config.hosts.clone());
     let (window_proxy, report_proxy, report_nonce) = (proxy.clone(), proxy.clone(), nonce.clone());
     let script = format!("{BRIDGE_SHIM}\n{}", config.script.replace("__NONCE__", &nonce));
+    // Cửa sổ chạy nền không hiện trên màn hình: không cho WebKit tạm dừng trang, nếu không Facebook ngừng nhận tin mới theo thời gian thực.
+    let builder = builder.with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled);
     let content_builder = builder.with_url(&config.url)
         .with_initialization_script_for_main_only(script, true)
         // Only the allowed sites may be shown; anything else (links, redirects, pop-ups) is blocked.

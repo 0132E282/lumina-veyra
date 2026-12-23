@@ -15,9 +15,10 @@
   --ink: #1d2433; --line: #e3e6ec; --raised: #f2f4f7; --soft: #f2f4f7;
 }
 :root[data-theme=dark] {
+  /* Nền gần đen: #0a0b0d nền ngoài, #101114 cột bên và bề mặt, #16171b vùng chat và khung, #1f2025 ô nhập/hover; nhấn xanh dương dịu #7ea6dc. */
   color-scheme: dark;
-  --base: #000; --surface: #000; --raised: #181818; --ink: #fff; --text: var(--ink); --muted: #c9c9c9;
-  --line: #353535; --border: var(--line); --blue-soft: #203e67; --blue-line: #4671a5; --blue: #82b4ff; --danger: #ff8787;
+  --base: #0a0b0d; --surface: #101114; --raised: #16171b; --ink: #c4c8ce; --text: var(--ink); --muted: #8a919b;
+  --line: #25262c; --border: var(--line); --blue-soft: #22252c; --blue-line: #3a3f4a; --blue: #7ea6dc; --blue-dark: #4a74b8; --danger: #f2767b; --soft: #16171b;
   background: var(--base); color: var(--ink);
 }
 
@@ -64,3 +65,330 @@
 @keyframes agent-out { to { opacity: 0; transform: translateX(28px); } }
 @keyframes agent-tab-in { from { opacity: 0; transform: translate(10px, -50%); } }
 @keyframes gif-sway { 25% { transform: translateY(-3px) rotate(2deg); } 75% { transform: translateY(-3px) rotate(-2deg); } }
+
+/* Chế độ tối: ánh xạ các màu sáng viết cứng trong .tsx (bg/text/border dạng [#hex], bg-white) sang bảng màu tối.
+   Sinh từ danh sách màu đang dùng. Nằm trong layer utilities với độ ưu tiên bằng utility thường, nên hover:/aria-/data- vẫn thắng;
+   phần tử đã tự khai báo dark:bg-/dark:text-/dark:border- thì được bỏ qua. Thêm màu mới dạng [#hex] thì cần thêm dòng tương ứng ở đây. */
+@layer utilities {
+  :where([data-theme=dark]) .bg-\[\#0068ff\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .bg-\[\#087fe5\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .bg-\[\#175cd3\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .bg-\[\#1767e7\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .bg-\[\#1964e7\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .bg-\[\#2061de\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .bg-\[\#215ed5\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .bg-\[\#2463df\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .bg-\[\#3b82f6\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .bg-\[\#b8c2d4\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#b9bfcc\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#c5cedb\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#dbe7ff\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#e0eaff\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#e2e8f0\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#e3ecff\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#e3f6ea\]:not(:where([class*="dark:bg-"])) { background-color: #12281b; }
+  :where([data-theme=dark]) .bg-\[\#e4e7ec\]:not(:where([class*="dark:bg-"])) { background-color: #1f2025; }
+  :where([data-theme=dark]) .bg-\[\#e4ecfb\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#e4f6ea\]:not(:where([class*="dark:bg-"])) { background-color: #12281b; }
+  :where([data-theme=dark]) .bg-\[\#e5e8e2\]:not(:where([class*="dark:bg-"])) { background-color: #1f2025; }
+  :where([data-theme=dark]) .bg-\[\#e5efff\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#e6ece4\]:not(:where([class*="dark:bg-"])) { background-color: #1f2025; }
+  :where([data-theme=dark]) .bg-\[\#e7f1ff\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#eaedf0\]:not(:where([class*="dark:bg-"])) { background-color: #1f2025; }
+  :where([data-theme=dark]) .bg-\[\#eaf2ff\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#eceee9\]:not(:where([class*="dark:bg-"])) { background-color: #1f2025; }
+  :where([data-theme=dark]) .bg-\[\#eceff3\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#eceff4\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#ecfdf3\]:not(:where([class*="dark:bg-"])) { background-color: #12281b; }
+  :where([data-theme=dark]) .bg-\[\#edf0f4\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#edf0f7\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#edf1f6\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#eef0f5\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#eef2f8\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#eff6ff\]:not(:where([class*="dark:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .bg-\[\#f2f4f7\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f3f4f7\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f3f5f9\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f4f5f7\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f5f7fa\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f5f8fc\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f6f7f4\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f6f7fa\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f6f9ff\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f7f6fd\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f7f8fb\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f7f8fb\]\!:not(:where([class*="dark:bg-"])) { background-color: var(--raised) !important; }
+  :where([data-theme=dark]) .bg-\[\#f7f9fc\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f8fafc\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f8fafd\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f9fafb\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#f9fbfd\]:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .bg-\[\#fafbfd\]:not(:where([class*="dark:bg-"])) { background-color: var(--surface); }
+  :where([data-theme=dark]) .bg-\[\#fde7f1\]:not(:where([class*="dark:bg-"])) { background-color: #33191c; }
+  :where([data-theme=dark]) .bg-\[\#fdeaea\]:not(:where([class*="dark:bg-"])) { background-color: #33191c; }
+  :where([data-theme=dark]) .bg-\[\#fee2e2\]:not(:where([class*="dark:bg-"])) { background-color: #33191c; }
+  :where([data-theme=dark]) .bg-\[\#fef3f2\]:not(:where([class*="dark:bg-"])) { background-color: #33191c; }
+  :where([data-theme=dark]) .bg-\[\#fef3f2\]\!:not(:where([class*="dark:bg-"])) { background-color: #33191c !important; }
+  :where([data-theme=dark]) .bg-\[\#fff1f2\]:not(:where([class*="dark:bg-"])) { background-color: #33191c; }
+  :where([data-theme=dark]) .bg-\[\#fff3d6\]:not(:where([class*="dark:bg-"])) { background-color: #33290f; }
+  :where([data-theme=dark]) .bg-\[\#fff3f3\]:not(:where([class*="dark:bg-"])) { background-color: #33191c; }
+  :where([data-theme=dark]) .bg-\[\#fff4d6\]:not(:where([class*="dark:bg-"])) { background-color: #33290f; }
+  :where([data-theme=dark]) .bg-\[\#fff8e8\]:not(:where([class*="dark:bg-"])) { background-color: #33290f; }
+  :where([data-theme=dark]) .bg-\[\#fffaeb\]:not(:where([class*="dark:bg-"])) { background-color: #33290f; }
+  :where([data-theme=dark]) .\[\&_button\:hover\]\:bg-\[\#e4e7ec\]:not(:where([class*="dark:[&_button:hover]:bg-"])) button:hover { background-color: #1f2025; }
+  :where([data-theme=dark]) .\[\&_button\:hover\]\:bg-\[\#f0f5fd\]:not(:where([class*="dark:[&_button:hover]:bg-"])) button:hover { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .\[\&_button\:hover\]\:bg-\[\#f2f4f7\]:not(:where([class*="dark:[&_button:hover]:bg-"])) button:hover { background-color: var(--raised); }
+  :where([data-theme=dark]) .\[\&_button\]\:hover\:bg-\[\#eff6ff\]:hover:not(:where([class*="dark:[&_button]:hover:bg-"])) button { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .aria-expanded\:bg-\[\#e4eaf5\][aria-expanded=true]:not(:where([class*="dark:aria-expanded:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .aria-expanded\:bg-\[\#eef0f5\][aria-expanded=true]:not(:where([class*="dark:aria-expanded:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .aria-expanded\:bg-\[\#eef1f6\][aria-expanded=true]:not(:where([class*="dark:aria-expanded:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .aria-pressed\:bg-\[\#2061de\][aria-pressed=true]:not(:where([class*="dark:aria-pressed:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .aria-pressed\:bg-\[\#e7f0ff\][aria-pressed=true]:not(:where([class*="dark:aria-pressed:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .aria-pressed\:bg-\[\#eaf2ff\][aria-pressed=true]:not(:where([class*="dark:aria-pressed:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .aria-pressed\:hover\:bg-\[\#2061de\][aria-pressed=true]:hover:not(:where([class*="dark:aria-pressed:hover:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .checked\:bg-\[\#155eef\]:checked:not(:where([class*="dark:checked:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .checked\:bg-\[\#2061de\]:checked:not(:where([class*="dark:checked:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .checked\:bg-\[\#2463eb\]:checked:not(:where([class*="dark:checked:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .disabled\:bg-\[\#dfe3ec\]:disabled:not(:where([class*="dark:disabled:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .disabled\:bg-\[\#e8ebf1\]:disabled:not(:where([class*="dark:disabled:bg-"])) { background-color: #1f2025; }
+  :where([data-theme=dark]) .disabled\:bg-\[\#f0f1ee\]:disabled:not(:where([class*="dark:disabled:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .disabled\:bg-\[\#f2f4f7\]:disabled:not(:where([class*="dark:disabled:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .disabled\:bg-\[\#fafbfc\]:disabled:not(:where([class*="dark:disabled:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .enabled\:hover\:bg-\[\#e4e7ec\]:enabled:hover:not(:where([class*="dark:enabled:hover:bg-"])) { background-color: #1f2025; }
+  :where([data-theme=dark]) .enabled\:hover\:bg-\[\#eff4ff\]:enabled:hover:not(:where([class*="dark:enabled:hover:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .enabled\:hover\:bg-\[\#eff6ff\]\!:enabled:hover:not(:where([class*="dark:enabled:hover:bg-"])) { background-color: var(--blue-soft) !important; }
+  :where([data-theme=dark]) .enabled\:hover\:bg-\[\#f2f4f7\]:enabled:hover:not(:where([class*="dark:enabled:hover:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .enabled\:hover\:bg-\[\#f2f4f7\]\!:enabled:hover:not(:where([class*="dark:enabled:hover:bg-"])) { background-color: var(--raised) !important; }
+  :where([data-theme=dark]) .enabled\:hover\:bg-\[\#f6f9ff\]:enabled:hover:not(:where([class*="dark:enabled:hover:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .focus-visible\:bg-\[\#d0d5dd\]:focus-visible:not(:where([class*="dark:focus-visible:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .focus-visible\:bg-\[\#f1f4fb\]:focus-visible:not(:where([class*="dark:focus-visible:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .focus-visible\:bg-\[\#f6f9ff\]:focus-visible:not(:where([class*="dark:focus-visible:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .hover\:bg-\[\#d0d5dd\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .hover\:bg-\[\#d1e9ff\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .hover\:bg-\[\#e4eaf5\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .hover\:bg-\[\#e7f0ff\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .hover\:bg-\[\#eaecf0\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: #1f2025; }
+  :where([data-theme=dark]) .hover\:bg-\[\#eef0f5\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .hover\:bg-\[\#eef1f6\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .hover\:bg-\[\#eff4ff\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .hover\:bg-\[\#eff6ff\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .hover\:bg-\[\#eff6ff\]\!:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--blue-soft) !important; }
+  :where([data-theme=dark]) .hover\:bg-\[\#f1f4fb\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .hover\:bg-\[\#f2f4f7\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .hover\:bg-\[\#f2f4f7\]\!:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--raised) !important; }
+  :where([data-theme=dark]) .hover\:bg-\[\#f2f6fd\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .hover\:bg-\[\#f6f9ff\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .hover\:bg-\[\#f9fafb\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .hover\:bg-\[\#fee4e2\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: #33191c; }
+  :where([data-theme=dark]) .hover\:bg-\[\#fef3f2\]:hover:not(:where([class*="dark:hover:bg-"])) { background-color: #33191c; }
+  :where([data-theme=dark]) .hover\:enabled\:bg-\[\#e9ecf2\]:hover:enabled:not(:where([class*="dark:hover:enabled:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .hover\:enabled\:bg-\[\#eeecfa\]:hover:enabled:not(:where([class*="dark:hover:enabled:bg-"])) { background-color: var(--blue-soft); }
+  :where([data-theme=dark]) .hover\:enabled\:bg-\[\#f2f4f7\]:hover:enabled:not(:where([class*="dark:hover:enabled:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .text-\[\#0068ff\]:not(:where([class*="dark:text-"])) { color: #81b2f8; }
+  :where([data-theme=dark]) .text-\[\#0068ff\]\!:not(:where([class*="dark:text-"])) { color: #81b2f8 !important; }
+  :where([data-theme=dark]) .text-\[\#067647\]:not(:where([class*="dark:text-"])) { color: #81f8c6; }
+  :where([data-theme=dark]) .text-\[\#0b5cd5\]:not(:where([class*="dark:text-"])) { color: #81b1f8; }
+  :where([data-theme=dark]) .text-\[\#101828\]:not(:where([class*="dark:text-"])) { color: var(--ink); }
+  :where([data-theme=dark]) .text-\[\#101828\]\!:not(:where([class*="dark:text-"])) { color: var(--ink) !important; }
+  :where([data-theme=dark]) .text-\[\#102343\]:not(:where([class*="dark:text-"])) { color: #81adf8; }
+  :where([data-theme=dark]) .text-\[\#12213b\]:not(:where([class*="dark:text-"])) { color: var(--ink); }
+  :where([data-theme=dark]) .text-\[\#16243a\]:not(:where([class*="dark:text-"])) { color: var(--ink); }
+  :where([data-theme=dark]) .text-\[\#16243a\]\!:not(:where([class*="dark:text-"])) { color: var(--ink) !important; }
+  :where([data-theme=dark]) .text-\[\#16488d\]\!:not(:where([class*="dark:text-"])) { color: #81b3f8 !important; }
+  :where([data-theme=dark]) .text-\[\#175cd3\]:not(:where([class*="dark:text-"])) { color: #81adf8; }
+  :where([data-theme=dark]) .text-\[\#175cd3\]\!:not(:where([class*="dark:text-"])) { color: #81adf8 !important; }
+  :where([data-theme=dark]) .text-\[\#1765dc\]:not(:where([class*="dark:text-"])) { color: #81b0f8; }
+  :where([data-theme=dark]) .text-\[\#17803d\]:not(:where([class*="dark:text-"])) { color: #81f8ac; }
+  :where([data-theme=dark]) .text-\[\#18243a\]:not(:where([class*="dark:text-"])) { color: var(--ink); }
+  :where([data-theme=dark]) .text-\[\#1a7f4b\]:not(:where([class*="dark:text-"])) { color: #81f8bb; }
+  :where([data-theme=dark]) .text-\[\#1d2433\]:not(:where([class*="dark:text-"])) { color: var(--ink); }
+  :where([data-theme=dark]) .text-\[\#1d2939\]:not(:where([class*="dark:text-"])) { color: var(--ink); }
+  :where([data-theme=dark]) .text-\[\#1d2939\]\!:not(:where([class*="dark:text-"])) { color: var(--ink) !important; }
+  :where([data-theme=dark]) .text-\[\#1d4ed8\]:not(:where([class*="dark:text-"])) { color: #81a0f8; }
+  :where([data-theme=dark]) .text-\[\#1d5fd1\]:not(:where([class*="dark:text-"])) { color: #81adf8; }
+  :where([data-theme=dark]) .text-\[\#1f7a46\]:not(:where([class*="dark:text-"])) { color: #81f8b4; }
+  :where([data-theme=dark]) .text-\[\#223650\]\!:not(:where([class*="dark:text-"])) { color: #81b5f8 !important; }
+  :where([data-theme=dark]) .text-\[\#22693a\]:not(:where([class*="dark:text-"])) { color: #81f8a9; }
+  :where([data-theme=dark]) .text-\[\#2a3140\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#2a4a9b\]:not(:where([class*="dark:text-"])) { color: #81a3f8; }
+  :where([data-theme=dark]) .text-\[\#333333\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#334155\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#344054\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#344054\]\!:not(:where([class*="dark:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .text-\[\#35455e\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#35455e\]\!:not(:where([class*="dark:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .text-\[\#364037\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#39413a\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#3c6146\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#3d4556\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#3d4556\]\!:not(:where([class*="dark:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .text-\[\#414941\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#45618b\]\!:not(:where([class*="dark:text-"])) { color: #81b1f8 !important; }
+  :where([data-theme=dark]) .text-\[\#475467\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#475467\]\!:not(:where([class*="dark:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .text-\[\#4a5160\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#4a5367\]\!:not(:where([class*="dark:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .text-\[\#526279\]\!:not(:where([class*="dark:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .text-\[\#53647c\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#53647c\]\!:not(:where([class*="dark:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .text-\[\#536681\]:not(:where([class*="dark:text-"])) { color: #81b2f8; }
+  :where([data-theme=dark]) .text-\[\#556057\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#596658\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#5b6475\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#5d6575\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#5d6575\]\!:not(:where([class*="dark:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .text-\[\#627491\]:not(:where([class*="dark:text-"])) { color: #81aff8; }
+  :where([data-theme=dark]) .text-\[\#636b63\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#655f82\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#667085\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#66799d\]:not(:where([class*="dark:text-"])) { color: #81aaf8; }
+  :where([data-theme=dark]) .text-\[\#687386\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#687386\]\!:not(:where([class*="dark:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .text-\[\#68738a\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#6b7383\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#6b7384\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#6b7a90\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#72829a\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#7541eb\]:not(:where([class*="dark:text-"])) { color: #a681f8; }
+  :where([data-theme=dark]) .text-\[\#7a3ac4\]:not(:where([class*="dark:text-"])) { color: #b881f8; }
+  :where([data-theme=dark]) .text-\[\#7a5b00\]:not(:where([class*="dark:text-"])) { color: #f8da81; }
+  :where([data-theme=dark]) .text-\[\#7a5b14\]:not(:where([class*="dark:text-"])) { color: #f8d481; }
+  :where([data-theme=dark]) .text-\[\#7b8494\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#812d35\]:not(:where([class*="dark:text-"])) { color: #f8818c; }
+  :where([data-theme=dark]) .text-\[\#858c84\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#859481\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#8a5a00\]:not(:where([class*="dark:text-"])) { color: #f8cf81; }
+  :where([data-theme=dark]) .text-\[\#8a91a0\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#8b928a\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#929790\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#93370d\]:not(:where([class*="dark:text-"])) { color: #f8a681; }
+  :where([data-theme=dark]) .text-\[\#98a2b3\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#98a2b3\]\!:not(:where([class*="dark:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .text-\[\#9b2c62\]:not(:where([class*="dark:text-"])) { color: #f881bb; }
+  :where([data-theme=dark]) .text-\[\#a52a32\]:not(:where([class*="dark:text-"])) { color: #f88189; }
+  :where([data-theme=dark]) .text-\[\#a5b39e\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#a7afaa\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#a9b4aa\]:not(:where([class*="dark:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .text-\[\#b25e00\]:not(:where([class*="dark:text-"])) { color: #f8c081; }
+  :where([data-theme=dark]) .text-\[\#b3261e\]:not(:where([class*="dark:text-"])) { color: #f88781; }
+  :where([data-theme=dark]) .text-\[\#b3261e\]\!:not(:where([class*="dark:text-"])) { color: #f88781 !important; }
+  :where([data-theme=dark]) .text-\[\#b42318\]:not(:where([class*="dark:text-"])) { color: #f88981; }
+  :where([data-theme=dark]) .text-\[\#b42318\]\!:not(:where([class*="dark:text-"])) { color: #f88981 !important; }
+  :where([data-theme=dark]) .text-\[\#b54708\]:not(:where([class*="dark:text-"])) { color: #f8ac81; }
+  :where([data-theme=dark]) .text-\[\#b91c1c\]:not(:where([class*="dark:text-"])) { color: #f88181; }
+  :where([data-theme=dark]) .text-\[\#c0392b\]:not(:where([class*="dark:text-"])) { color: #f88c81; }
+  :where([data-theme=dark]) .text-\[\#c0392b\]\!:not(:where([class*="dark:text-"])) { color: #f88c81 !important; }
+  :where([data-theme=dark]) .text-\[\#c11574\]:not(:where([class*="dark:text-"])) { color: #f881c3; }
+  :where([data-theme=dark]) .text-\[\#c93b3b\]:not(:where([class*="dark:text-"])) { color: #f88181; }
+  :where([data-theme=dark]) .text-\[\#d44a42\]:not(:where([class*="dark:text-"])) { color: #f88881; }
+  :where([data-theme=dark]) .text-\[\#d54646\]:not(:where([class*="dark:text-"])) { color: #f88181; }
+  :where([data-theme=dark]) .text-\[\#d92d20\]:not(:where([class*="dark:text-"])) { color: #f88981; }
+  :where([data-theme=dark]) .text-\[\#d92d20\]\!:not(:where([class*="dark:text-"])) { color: #f88981 !important; }
+  :where([data-theme=dark]) .text-\[\#dc4949\]:not(:where([class*="dark:text-"])) { color: #f88181; }
+  :where([data-theme=dark]) .text-\[\#e05151\]:not(:where([class*="dark:text-"])) { color: #f88181; }
+  :where([data-theme=dark]) .\[\&_a\]\:text-\[\#155eef\]:not(:where([class*="dark:[&_a]:text-"])) a { color: #81a9f8; }
+  :where([data-theme=dark]) .\[\&_a\]\:text-\[\#175cd3\]:not(:where([class*="dark:[&_a]:text-"])) a { color: #81adf8; }
+  :where([data-theme=dark]) .\[\&_b\]\:text-\[\#72829a\]:not(:where([class*="dark:[&_b]:text-"])) b { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_button\:hover\]\:text-\[\#101828\]:not(:where([class*="dark:[&_button:hover]:text-"])) button:hover { color: var(--ink); }
+  :where([data-theme=dark]) .\[\&_button\:hover\]\:text-\[\#1254bc\]:not(:where([class*="dark:[&_button:hover]:text-"])) button:hover { color: #81aff8; }
+  :where([data-theme=dark]) .\[\&_button\:last-child\:not\(\:first-child\)_svg\]\:text-\[\#d68a15\]:not(:where([class*="dark:[&_button:last-child:not(:first-child)_svg]:text-"])) button:last-child:not(:first-child) svg { color: #f8c981; }
+  :where([data-theme=dark]) .\[\&_button\]\:text-\[\#175cd3\]:not(:where([class*="dark:[&_button]:text-"])) button { color: #81adf8; }
+  :where([data-theme=dark]) .\[\&_button\]\:text-\[\#175cd3\]\!:not(:where([class*="dark:[&_button]:text-"])) button { color: #81adf8 !important; }
+  :where([data-theme=dark]) .\[\&_button\]\:text-\[\#667085\]:not(:where([class*="dark:[&_button]:text-"])) button { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_button\]\:text-\[\#b42318\]\!:not(:where([class*="dark:[&_button]:text-"])) button { color: #f88981 !important; }
+  :where([data-theme=dark]) .\[\&_dd\]\:text-\[\#101828\]:not(:where([class*="dark:[&_dd]:text-"])) dd { color: var(--ink); }
+  :where([data-theme=dark]) .\[\&_dt\]\:text-\[\#667085\]:not(:where([class*="dark:[&_dt]:text-"])) dt { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_h2\]\:text-\[\#101828\]:not(:where([class*="dark:[&_h2]:text-"])) h2 { color: var(--ink); }
+  :where([data-theme=dark]) .\[\&_h2\]\:text-\[\#35455e\]:not(:where([class*="dark:[&_h2]:text-"])) h2 { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_input\]\:text-\[\#101828\]:not(:where([class*="dark:[&_input]:text-"])) input { color: var(--ink); }
+  :where([data-theme=dark]) .\[\&_label\]\:text-\[\#344054\]:not(:where([class*="dark:[&_label]:text-"])) label { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_label\]\:text-\[\#475467\]:not(:where([class*="dark:[&_label]:text-"])) label { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_p\]\:text-\[\#475467\]:not(:where([class*="dark:[&_p]:text-"])) p { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_p\]\:text-\[\#667085\]:not(:where([class*="dark:[&_p]:text-"])) p { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_small\]\:text-\[\#53647c\]:not(:where([class*="dark:[&_small]:text-"])) small { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_small\]\:text-\[\#546580\]:not(:where([class*="dark:[&_small]:text-"])) small { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_small\]\:text-\[\#64748b\]:not(:where([class*="dark:[&_small]:text-"])) small { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_small\]\:text-\[\#667085\]:not(:where([class*="dark:[&_small]:text-"])) small { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_span\]\:text-\[\#475467\]:not(:where([class*="dark:[&_span]:text-"])) span { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_span\]\:text-\[\#667085\]:not(:where([class*="dark:[&_span]:text-"])) span { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_strong\]\:text-\[\#101828\]:not(:where([class*="dark:[&_strong]:text-"])) strong { color: var(--ink); }
+  :where([data-theme=dark]) .\[\&_strong\]\:text-\[\#344054\]:not(:where([class*="dark:[&_strong]:text-"])) strong { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_strong\]\:text-\[\#53647c\]:not(:where([class*="dark:[&_strong]:text-"])) strong { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_strong\]\:text-\[\#6b7a90\]:not(:where([class*="dark:[&_strong]:text-"])) strong { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_svg\]\:text-\[\#475467\]:not(:where([class*="dark:[&_svg]:text-"])) svg { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_svg\]\:text-\[\#667085\]:not(:where([class*="dark:[&_svg]:text-"])) svg { color: var(--muted); }
+  :where([data-theme=dark]) .\[\&_svg\]\:text-\[\#6b7383\]:not(:where([class*="dark:[&_svg]:text-"])) svg { color: var(--muted); }
+  :where([data-theme=dark]) .aria-expanded\:text-\[\#075ce5\]\![aria-expanded=true]:not(:where([class*="dark:aria-expanded:text-"])) { color: #81aff8 !important; }
+  :where([data-theme=dark]) .aria-expanded\:text-\[\#101828\][aria-expanded=true]:not(:where([class*="dark:aria-expanded:text-"])) { color: var(--ink); }
+  :where([data-theme=dark]) .aria-pressed\:text-\[\#175cd3\]\![aria-pressed=true]:not(:where([class*="dark:aria-pressed:text-"])) { color: #81adf8 !important; }
+  :where([data-theme=dark]) .disabled\:text-\[\#98a2b3\]:disabled:not(:where([class*="dark:disabled:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .disabled\:text-\[\#98a2b3\]\!:disabled:not(:where([class*="dark:disabled:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .disabled\:text-\[\#9da49b\]:disabled:not(:where([class*="dark:disabled:text-"])) { color: var(--muted); }
+  :where([data-theme=dark]) .enabled\:hover\:text-\[\#0068ff\]\!:enabled:hover:not(:where([class*="dark:enabled:hover:text-"])) { color: #81b2f8 !important; }
+  :where([data-theme=dark]) .enabled\:hover\:text-\[\#101828\]:enabled:hover:not(:where([class*="dark:enabled:hover:text-"])) { color: var(--ink); }
+  :where([data-theme=dark]) .focus-visible\:text-\[\#101828\]:focus-visible:not(:where([class*="dark:focus-visible:text-"])) { color: var(--ink); }
+  :where([data-theme=dark]) .focus-visible\:text-\[\#175cd3\]:focus-visible:not(:where([class*="dark:focus-visible:text-"])) { color: #81adf8; }
+  :where([data-theme=dark]) .focus-visible\:text-\[\#175cd3\]\!:focus-visible:not(:where([class*="dark:focus-visible:text-"])) { color: #81adf8 !important; }
+  :where([data-theme=dark]) .hover\:text-\[\#0068ff\]:hover:not(:where([class*="dark:hover:text-"])) { color: #81b2f8; }
+  :where([data-theme=dark]) .hover\:text-\[\#075ce5\]\!:hover:not(:where([class*="dark:hover:text-"])) { color: #81aff8 !important; }
+  :where([data-theme=dark]) .hover\:text-\[\#101828\]:hover:not(:where([class*="dark:hover:text-"])) { color: var(--ink); }
+  :where([data-theme=dark]) .hover\:text-\[\#175cd3\]:hover:not(:where([class*="dark:hover:text-"])) { color: #81adf8; }
+  :where([data-theme=dark]) .hover\:text-\[\#175cd3\]\!:hover:not(:where([class*="dark:hover:text-"])) { color: #81adf8 !important; }
+  :where([data-theme=dark]) .hover\:text-\[\#344054\]\!:hover:not(:where([class*="dark:hover:text-"])) { color: var(--muted) !important; }
+  :where([data-theme=dark]) .hover\:text-\[\#b42318\]:hover:not(:where([class*="dark:hover:text-"])) { color: #f88981; }
+  :where([data-theme=dark]) .hover\:enabled\:text-\[\#585199\]:hover:enabled:not(:where([class*="dark:hover:enabled:text-"])) { color: #8d81f8; }
+  :where([data-theme=dark]) .border-\[\#b2ccff\]:not(:where([class*="dark:border-"])) { border-color: var(--blue-line); }
+  :where([data-theme=dark]) .border-\[\#b4dcc1\]:not(:where([class*="dark:border-"])) { border-color: #1f5a37; }
+  :where([data-theme=dark]) .border-\[\#b7c9f2\]:not(:where([class*="dark:border-"])) { border-color: var(--blue-line); }
+  :where([data-theme=dark]) .border-\[\#b9c8f2\]:not(:where([class*="dark:border-"])) { border-color: var(--blue-line); }
+  :where([data-theme=dark]) .border-\[\#b9e3c8\]:not(:where([class*="dark:border-"])) { border-color: #1f5a37; }
+  :where([data-theme=dark]) .border-\[\#c9cfda\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#cbd5e1\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#cbd5e4\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#d0d5dd\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#d5dae3\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#d6def0\]:not(:where([class*="dark:border-"])) { border-color: var(--blue-line); }
+  :where([data-theme=dark]) .border-\[\#d6e4ff\]:not(:where([class*="dark:border-"])) { border-color: var(--blue-line); }
+  :where([data-theme=dark]) .border-\[\#d7ded5\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#dbeafe\]:not(:where([class*="dark:border-"])) { border-color: var(--blue-line); }
+  :where([data-theme=dark]) .border-\[\#dfe3dc\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#dfe4dc\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#dfe4ee\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#dfe5ee\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#dfe6ef\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#e0e6ef\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#e2e6ec\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#e3e6ec\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#e4e7ec\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#e6e4f5\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#e6eaf1\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#e6ebf3\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#ead9a0\]:not(:where([class*="dark:border-"])) { border-color: #5a4a1c; }
+  :where([data-theme=dark]) .border-\[\#eaecf0\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#ebc9c9\]:not(:where([class*="dark:border-"])) { border-color: #6b2f35; }
+  :where([data-theme=dark]) .border-\[\#efbad3\]:not(:where([class*="dark:border-"])) { border-color: #6b2f35; }
+  :where([data-theme=dark]) .border-\[\#f0d9a8\]:not(:where([class*="dark:border-"])) { border-color: #5a4a1c; }
+  :where([data-theme=dark]) .border-\[\#f1c3be\]:not(:where([class*="dark:border-"])) { border-color: #6b2f35; }
+  :where([data-theme=dark]) .border-\[\#f1c9c9\]:not(:where([class*="dark:border-"])) { border-color: #6b2f35; }
+  :where([data-theme=dark]) .border-\[\#f1d9a8\]:not(:where([class*="dark:border-"])) { border-color: #5a4a1c; }
+  :where([data-theme=dark]) .border-\[\#f2f4f7\]:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .border-\[\#fecdca\]:not(:where([class*="dark:border-"])) { border-color: #6b2f35; }
+  :where([data-theme=dark]) .border-\[\#fecdca\]\!:not(:where([class*="dark:border-"])) { border-color: #6b2f35 !important; }
+  :where([data-theme=dark]) .border-\[\#fedf89\]:not(:where([class*="dark:border-"])) { border-color: #5a4a1c; }
+  :where([data-theme=dark]) .\[\&_hr\]\:border-\[\#e4e7ec\]:not(:where([class*="dark:[&_hr]:border-"])) hr { border-color: var(--line); }
+  :where([data-theme=dark]) .\[\&_input\]\:border-\[\#cbd5e4\]:not(:where([class*="dark:[&_input]:border-"])) input { border-color: var(--line); }
+  :where([data-theme=dark]) .disabled\:border-\[\#e2e5e0\]:disabled:not(:where([class*="dark:disabled:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .disabled\:border-\[\#e8ebf1\]:disabled:not(:where([class*="dark:disabled:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .enabled\:hover\:border-\[\#9fbfff\]:enabled:hover:not(:where([class*="dark:enabled:hover:border-"])) { border-color: var(--blue-line); }
+  :where([data-theme=dark]) .focus-visible\:border-\[\#9fbfff\]:focus-visible:not(:where([class*="dark:focus-visible:border-"])) { border-color: var(--blue-line); }
+  :where([data-theme=dark]) .hover\:border-\[\#9fbfff\]:hover:not(:where([class*="dark:hover:border-"])) { border-color: var(--blue-line); }
+  :where([data-theme=dark]) .hover\:border-\[\#e4e7ec\]:hover:not(:where([class*="dark:hover:border-"])) { border-color: var(--line); }
+  :where([data-theme=dark]) .hover\:enabled\:border-\[\#a6a0d7\]:hover:enabled:not(:where([class*="dark:hover:enabled:border-"])) { border-color: var(--blue-line); }
+  :where([data-theme=dark]) .bg-\(--blue\):not(:where([class*="dark:bg-"])) { background-color: var(--blue-dark); }
+  :where([data-theme=dark]) .bg-white:not(:where([class*="dark:bg-"])) { background-color: var(--surface); }
+  :where([data-theme=dark]) .hover\:bg-white:hover:not(:where([class*="dark:bg-"])) { background-color: var(--raised); }
+  :where([data-theme=dark]) .border-white:not(:where([class*="dark:border-"])) { border-color: var(--line); }
+}
+
+/* Ẩn thanh công cụ của tin nhắn khi có hộp thoại mở hoặc hộp chọn tệp của hệ điều hành đang mở (xem shared/picker-guard.ts). */
+html[data-picking] [data-msg-tools], body:has(dialog[open]) [data-msg-tools] { opacity: 0 !important; pointer-events: none !important; }

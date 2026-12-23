@@ -59,7 +59,7 @@ function ProviderAccounts({ id }: { id: AIProvider }) {
         });
       }}>
         <label className="grid flex-[1_1_200px] gap-[7px] text-sm">API token · {name}<input autoFocus type="password" autoComplete="off" spellCheck={false} maxLength={400} value={value} onChange={event => setValue(event.target.value)} /></label>
-        <button type="submit" className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-(--blue) bg-(--blue) px-3.5 py-[9px] text-base leading-tight font-[650] text-white hover:bg-(--blue-dark) disabled:cursor-not-allowed dark:bg-[#215ed5]" disabled={locked || !value.trim()}>Lưu token</button>
+        <button type="submit" className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-(--blue) bg-(--blue) px-3.5 py-[9px] text-base leading-tight font-[650] text-white hover:bg-(--blue-dark) disabled:cursor-not-allowed dark:bg-(--blue-dark)" disabled={locked || !value.trim()}>Lưu token</button>
       </form>}
       {login && cli?.installed && <AccountRow icon={icon}
         name={cli.account?.email || (login === 'claude' ? 'Claude Code' : 'Codex')}

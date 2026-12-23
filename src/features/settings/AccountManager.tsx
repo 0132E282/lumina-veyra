@@ -7,7 +7,7 @@ const brandIcon = 'inline-flex size-[50px] flex-none items-center justify-center
 const avatarCls = 'grid size-14 flex-none place-items-center overflow-hidden rounded-full bg-[#eaf2ff] text-[22px] font-bold text-[#175cd3] [&_img]:size-full [&_img]:object-cover';
 const info = 'grid min-w-0 flex-[1_1_175px] gap-[5px] [overflow-wrap:anywhere] [&_strong]:text-[17px] [&_strong]:text-[#101828] [&_strong]:[overflow-wrap:anywhere] dark:[&_strong]:text-(--ink) [&_span]:flex [&_span]:items-center [&_span]:gap-[7px] [&_span]:text-[15px] [&_span]:text-[#475467] [&_span]:[overflow-wrap:anywhere] dark:[&_span]:text-(--ink) [&_small]:text-sm [&_small]:text-[#667085] dark:[&_small]:text-(--muted) [&_i]:size-2 [&_i]:rounded-full [&_i]:bg-[#98a2b3] [&_i.connected]:bg-[#12b76a] [&_.ai-usage]:text-sm [&_.ai-usage]:text-(--muted) dark:[&_.ai-usage]:text-(--ink)';
 // Nút chính trong thanh công cụ.
-const toolBtn = 'inline-flex min-h-11 cursor-pointer items-center justify-center gap-[7px] rounded-lg border-0 bg-(--blue) px-3.5 py-[9px] text-[16px] font-semibold text-white hover:bg-(--blue-dark) disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#215ed5] dark:hover:bg-[#215ed5]';
+const toolBtn = 'inline-flex min-h-11 cursor-pointer items-center justify-center gap-[7px] rounded-lg border-0 bg-(--blue) px-3.5 py-[9px] text-[16px] font-semibold text-white hover:bg-(--blue-dark) disabled:cursor-not-allowed disabled:opacity-50 dark:bg-(--blue-dark) dark:hover:bg-(--blue-dark)';
 export const toolbar = 'mb-3.5 flex flex-wrap items-center justify-between gap-3 [&>strong]:text-[18px] [&>strong]:leading-[1.4]';
 const createForm = 'mb-3.5 flex flex-wrap items-end gap-3 rounded-xl bg-[#f6f9ff] p-4 dark:bg-(--raised) [&_label]:grid [&_label]:flex-[1_1_200px] [&_label]:gap-[7px] [&_label]:text-sm [&_input]:min-h-[38px] [&_input]:min-w-0 [&_input]:rounded-lg [&_input]:border [&_input]:border-[#cbd5e4] [&_input]:bg-white [&_input]:p-[9px] dark:[&_input]:border-(--line) dark:[&_input]:bg-(--raised) [&_small]:basis-full [&_small]:leading-normal [&_small]:text-[#546580] dark:[&_small]:text-(--muted)';
 const empty = 'rounded-xl border border-dashed border-[#d0d5dd] px-6 py-20 text-center text-[#667085] max-[600px]:px-5 max-[600px]:py-12 dark:border-(--line) dark:bg-(--raised) [&_h2]:text-[23px] [&_h2]:leading-[1.35] [&_h2]:text-[#101828] dark:[&_h2]:text-(--ink) [&_p]:mx-auto [&_p]:my-3 [&_p]:max-w-[62ch] [&_p]:text-[17px] [&_p]:leading-[1.6] [&_p]:text-[#475467]';
@@ -29,8 +29,8 @@ function readProfiles(key: string): WebProfile[] {
   } catch { return []; }
 }
 
-export function AccountManager({ service, title, children, add, prefix, icon, addLabel = "Thêm tài khoản" }: {
-  service: string; title: string; icon?: string; children?: ReactNode; add?: ReactNode; prefix?: ReactNode; addLabel?: string;
+export function AccountManager({ service, title, children, add, prefix, icon, addLabel = "Thêm tài khoản", hideToolbar = false }: {
+  service: string; title: string; icon?: string; children?: ReactNode; add?: ReactNode; prefix?: ReactNode; addLabel?: string; /** Ẩn tiêu đề và nút thêm hồ sơ web riêng khi nơi gọi đã có một nút thêm tài khoản duy nhất (danh sách hồ sơ đã có vẫn hiện). */ hideToolbar?: boolean;
 }) {
   const key = 'veyra.web.accounts.' + service;
   const [profiles, setProfiles] = useState(() => readProfiles(key));
@@ -54,12 +54,12 @@ export function AccountManager({ service, title, children, add, prefix, icon, ad
     catch (error) { setError(typeof error === 'string' ? error : 'Không mở được cửa sổ đăng nhập.'); }
   }
   return <>
-    <div className={toolbar}><strong>Tài khoản {title}</strong>
+    {!hideToolbar && <div className={toolbar}><strong>Tài khoản {title}</strong>
       <div className={actions}>{add}
         <button type="button" className={toolBtn} disabled={!isTauri()} onClick={() => setForm(!form)}>{form ? 'Hủy' : addLabel}</button>
       </div>
-    </div>
-    {form && <form className={createForm} onSubmit={event => {
+    </div>}
+    {form && !hideToolbar && <form className={createForm} onSubmit={event => {
       event.preventDefault();
       const id = crypto.randomUUID().replaceAll('-', '');
       if (!name.trim() || !store([...profiles, { id, name: name.trim(), playwright: service === 'messenger' }])) return;

@@ -9,7 +9,7 @@ import type { MessageStatus } from '@/features/inbox/message-status.mjs';
 import { timeLabel, toMs } from '@/features/inbox/chat-time';
 
 // Nút tròn nổi cạnh bong bóng (trả lời, tải về, thêm); "!" để thắng quy tắc nút toàn cục chưa nằm trong layer.
-const toolButton = 'grid h-8 w-8 cursor-pointer place-items-center rounded-full border border-[#e4e7ec] bg-white p-0 text-[#45618b]! shadow-[0_2px_6px_#0002] enabled:hover:bg-[#eff4ff] enabled:hover:text-(--blue)! disabled:text-[#98a2b3]! focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-[#2563eb]! dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)! dark:enabled:hover:bg-(--raised) dark:enabled:hover:text-(--blue)! dark:[&_svg]:text-(--muted) [.chat-dock-window_&]:h-6 [.chat-dock-window_&]:w-6';
+const toolButton = 'grid h-8 w-8 cursor-pointer place-items-center rounded-full border border-[#e4e7ec] bg-white p-0 text-[#45618b]! shadow-[0_2px_6px_#0002] enabled:hover:bg-[#eff4ff] enabled:hover:text-(--blue)! disabled:text-[#98a2b3]! focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-[#2563eb]! dark:border-[#434651] dark:bg-[#2c2f36] dark:text-(--ink)! dark:shadow-[0_2px_8px_rgba(0,0,0,.6)] dark:enabled:hover:bg-[#383c45] dark:enabled:hover:text-(--blue)! dark:[&_svg]:text-(--ink) [.chat-dock-window_&]:h-6 [.chat-dock-window_&]:w-6';
 // Mục trong menu "Thêm"; cỡ chữ/bo góc do từng nút bổ sung.
 const menuItem = 'flex h-auto min-h-[30px] w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-2.5 py-1.5 text-left leading-[inherit]! shadow-none enabled:hover:bg-[#f2f4f7] disabled:cursor-not-allowed focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-[#2563eb]! dark:text-(--ink)! dark:enabled:hover:bg-(--raised) dark:enabled:hover:text-(--blue)! [&_svg]:flex-none [&_svg]:text-[#475467] dark:[&_svg]:text-(--muted)';
 const statusPill = 'absolute right-0 -bottom-[30px] z-[2] rounded-full px-2.5 py-0.5 text-[11px] leading-4 font-medium whitespace-nowrap ';
@@ -107,7 +107,7 @@ export function ChatBubble({ scope, pinned, onPinNote, reactionScope, message, f
     {message.delivery
       ? <span role="status" className={statusPill + pillColor}>{message.delivery === 'preview' ? 'Xem trước' : message.delivery === 'failed' ? 'Chưa xác nhận gửi' : 'Đang gửi…'}</span>
       : status && <span role="status" aria-label={status.aria} className={statusPill + pillColor}><StatusTicks icon={status.icon} /> {status.label}</span>}
-    {message.id && !message.delivery && <div ref={tools} className={'relative flex transition-opacity duration-[120ms] focus-within:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100 '
+    {message.id && !message.delivery && <div ref={tools} data-msg-tools className={'relative flex transition-opacity duration-[120ms] focus-within:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100 '
       + (open ? 'opacity-100 ' : 'opacity-0 ') + (media ? 'mb-[34px] gap-1' : 'mb-1.5 gap-1.5 [.chat-dock-window_&]:gap-0.5')}>
       <button type="button" className={toolButton} aria-label="Trả lời" title={!canReply ? 'Kết nối để trả lời' : !message.quotable ? 'Trả lời kèm trích dẫn' : 'Trả lời'} disabled={!canReply} onClick={onReply}><Icon name="reply" size={17} /></button>
       {download && <button type="button" className={toolButton} aria-label="Tải về" title="Tải về" onClick={() => void download().catch(() => showChatNotice('Không tải được tệp.'))}><Icon name="download" size={17} /></button>}

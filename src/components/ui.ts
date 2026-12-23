@@ -1,8 +1,8 @@
 // Lớp Tailwind dùng chung. Màu lấy từ biến của app nên tự đổi theo giao diện tối.
 export const ui = {
   // Nút chính/phụ của app (thay cho .button.button-primary và .chat-secondary-button). Tone = chỉ màu, dùng khi tự đặt kích thước.
-  btnPrimaryTone: "border border-(--blue) bg-(--blue) text-white hover:bg-(--blue-dark) dark:bg-[#215ed5] dark:hover:bg-[#215ed5]",
-  btnPrimary: "inline-flex min-h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-(--blue) bg-(--blue) px-4.5 text-base leading-tight font-[650] text-white hover:bg-(--blue-dark) dark:bg-[#215ed5] dark:hover:bg-[#215ed5]",
+  btnPrimaryTone: "border border-(--blue) bg-(--blue) text-white hover:bg-(--blue-dark) dark:bg-(--blue-dark) dark:hover:bg-(--blue-dark)",
+  btnPrimary: "inline-flex min-h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-(--blue) bg-(--blue) px-4.5 text-base leading-tight font-[650] text-white hover:bg-(--blue-dark) dark:bg-(--blue-dark) dark:hover:bg-(--blue-dark)",
   btnSecondaryTone: "border border-[#dfe3dc] bg-white text-[#556057] disabled:border-[#e2e5e0] disabled:bg-[#f0f1ee] disabled:text-[#9da49b] dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) dark:hover:bg-(--raised) dark:hover:text-(--blue)",
   btnSecondary: "min-h-10 cursor-pointer rounded-[5px] border border-[#dfe3dc] bg-white px-4.5 text-base leading-tight font-[650] text-[#556057] disabled:cursor-not-allowed disabled:border-[#e2e5e0] disabled:bg-[#f0f1ee] disabled:text-[#9da49b] dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) dark:hover:bg-(--raised) dark:hover:text-(--blue)",
   // Nút: ghép với "button-primary" hoặc "chat-secondary-button" của app; "!" để thắng CSS cũ không nằm trong layer.

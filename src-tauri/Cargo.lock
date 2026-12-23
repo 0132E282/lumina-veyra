@@ -2236,6 +2236,8 @@ dependencies = [
  "lumina-veyra-store",
  "mailparse",
  "muda",
+ "notify-rust",
+ "objc2-foundation",
  "png",
  "reqwest 0.12.28",
  "rustls-connector",

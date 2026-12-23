@@ -35,7 +35,7 @@ function Thumb({ file }: { file: File }) {
 
 export function StagedFilesBar({ files, onRemove }: { files: File[]; onRemove: (index: number) => void }) {
   if (!files.length) return null;
-  return <ul className="m-0 flex list-none flex-wrap gap-2 px-2.5 pt-2 pb-0" aria-label="Tệp đính kèm chờ gửi">
+  return <ul className="m-0 flex list-none flex-wrap gap-2 border-b border-b-[#eef0f4] px-4 pt-3 pb-2.5 dark:border-b-(--line)" aria-label="Tệp đính kèm chờ gửi">
     {files.map((file, index) => <li key={`${file.name}:${file.size}:${index}`} className="relative flex w-[132px] items-center gap-2 rounded-lg border border-(--line) bg-(--raised) p-1">
       <span className="size-9 flex-none overflow-hidden rounded-md bg-white"><Thumb file={file} /></span>
       <span className="min-w-0 truncate text-xs text-(--ink)" title={file.name}>{file.name || 'Tệp'}</span>

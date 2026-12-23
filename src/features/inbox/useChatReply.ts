@@ -15,9 +15,10 @@ export function useChatReply(key: string, input: RefObject<HTMLTextAreaElement |
   const text = quotedText(draft, reply?.nativeId ? null : reply);
   function start(chatMessageBase: ChatMessageBase, file?: { kind: string; filename: string }) {
     const kind = file?.kind ?? chatMessageBase.kind;
-    const label = kind === 'image' ? '[Ảnh]' : '[Tệp]';
+    const voice = kind === 'file' && (file?.filename || chatMessageBase.text) === 'voice.m4a';
+    const label = voice ? '[Thoại]' : kind === 'image' ? '[Ảnh]' : '[Tệp]';
     setSelected({ key, id: chatMessageBase.id, sender: chatMessageBase.self ? 'Bạn' : chatMessageBase.sender || 'Người gửi',
-      text: kind ? `${label} ${file?.filename || chatMessageBase.text}`.trim() : (splitQuotedText(chatMessageBase.text)?.body.trim() || chatMessageBase.text), nativeId: chatMessageBase.quotable ? chatMessageBase.id : undefined });
+      text: voice ? '[Thoại] Tin nhắn thoại' : kind ? `${label} ${file?.filename || chatMessageBase.text}`.trim() : (splitQuotedText(chatMessageBase.text)?.body.trim() || chatMessageBase.text), nativeId: chatMessageBase.quotable ? chatMessageBase.id : undefined });
     input.current?.focus();
   }
   const nativeQuote = reply?.nativeId ? { sender: reply.sender, text: reply.text } : undefined;

@@ -1,3 +1,5 @@
+import { ASK_REQUESTS } from "@/prompts";
+
 /** Việc lệnh "/…" sẽ làm: soạn phương án trả lời, trả lời câu hỏi về hội thoại, đặt lịch hoặc ghi chú. */
 export type VeyraIntent = { kind: "reply" | "ask" | "schedule" | "note"; text: string; /** Lệnh cần người dùng gõ thêm nội dung thì mới chạy. */ needsText?: boolean };
 
@@ -32,9 +34,9 @@ function parseCommand(draft: string): VeyraIntent | null {
   if (match) return { kind: "schedule", text: match[1]!.trim(), needsText: true };
   if ((match = NOTE.exec(draft))) return { kind: "note", text: match[1]!.trim() };
   if ((match = ASK.exec(draft))) return { kind: "ask", text: match[1]!.trim(), needsText: true };
-  if ((match = SUMMARY.exec(draft))) return { kind: "ask", text: ["Tóm tắt cuộc trò chuyện này thành vài ý chính.", match[1]!.trim()].filter(Boolean).join(" ") };
-  if ((match = TODO.exec(draft))) return { kind: "ask", text: ["Liệt kê các việc cần làm, hạn chót và người phụ trách được nhắc trong các tin gần đây.", match[1]!.trim()].filter(Boolean).join(" ") };
-  if ((match = WHO.exec(draft))) return { kind: "ask", text: "Có ai đang hỏi, giao việc hoặc nhắc đến tôi mà tôi chưa trả lời không? Nêu rõ ai, hỏi gì." };
+  if ((match = SUMMARY.exec(draft))) return { kind: "ask", text: [ASK_REQUESTS.summary, match[1]!.trim()].filter(Boolean).join(" ") };
+  if ((match = TODO.exec(draft))) return { kind: "ask", text: [ASK_REQUESTS.todo, match[1]!.trim()].filter(Boolean).join(" ") };
+  if ((match = WHO.exec(draft))) return { kind: "ask", text: ASK_REQUESTS.who };
   if ((match = REPLY.exec(draft))) return { kind: "reply", text: match[1]!.trim() };
   return null;
 }

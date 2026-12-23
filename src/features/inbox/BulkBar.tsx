@@ -41,7 +41,7 @@ export function BulkBar({ profiles, checked, onChange, onDone, activeId, onClose
       </label>
       <button type="button" className={`${barBtn} font-semibold text-[#d92d20] disabled:cursor-default disabled:text-(--muted) disabled:opacity-55 dark:text-[#ff8787]`} disabled={!count} aria-haspopup="dialog"
         onClick={() => confirm.current?.showModal()}>Xóa</button>
-      <button type="button" className="inline-flex min-h-[34px] cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-transparent bg-(--focus) px-2.5 text-[13px] leading-tight font-semibold text-white hover:brightness-95 dark:bg-[#215ed5]" aria-haspopup="dialog" onClick={() => setOpen(true)}>Nhãn</button>
+      <button type="button" className="inline-flex min-h-[34px] cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-transparent bg-(--focus) px-2.5 text-[13px] leading-tight font-semibold text-white hover:brightness-95 dark:bg-(--blue-dark)" aria-haspopup="dialog" onClick={() => setOpen(true)}>Nhãn</button>
     </div>
     <dialog ref={confirm} className={ui.dialog} aria-labelledby="bulk-title" aria-describedby="bulk-info">
       <h2 className="text-[17px]!" id="bulk-title">Xóa {count} hội thoại khỏi danh sách?</h2>
@@ -99,7 +99,7 @@ function LabelDialog({ profiles, checked, onCancel, onDone }: Omit<Props, 'onCha
     <footer className="flex flex-wrap justify-end gap-2 border-t border-(--border) pt-3.5">
       <button type="button" className={`${labelBtn} border-(--border) bg-(--surface) text-(--text)`} onClick={onCancel}>Hủy</button>
       {label && <button type="button" className={`${labelBtn} border-(--border) bg-(--surface) text-(--text)`} disabled={!ids.length} onClick={() => apply(false)}>Gỡ nhãn</button>}
-      <button type="button" className={`${labelBtn} border-transparent bg-(--focus) text-white dark:bg-[#215ed5]`} disabled={!ids.length || (!label && !name.trim())} onClick={() => apply(true)}>Gắn nhãn ({ids.length})</button>
+      <button type="button" className={`${labelBtn} border-transparent bg-(--focus) text-white dark:bg-(--blue-dark)`} disabled={!ids.length || (!label && !name.trim())} onClick={() => apply(true)}>Gắn nhãn ({ids.length})</button>
     </footer>
   </dialog>;
 }

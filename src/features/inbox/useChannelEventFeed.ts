@@ -12,10 +12,10 @@ import type { JsonObject } from '@/shared/json';
 type ZaloMessage = { id: string; threadId: string; group: boolean; accountId?: string; sender: string; text: string; timestamp: string; self: boolean };
 
 const publish = (event: JsonObject) => { void invoke('events_publish', { event }).catch(() => {}); };
-const notify = (accountId: string, eventId: string, sender: string, text: string) => { void invoke('notifications_message', { accountId, eventId, sender, text }).catch(() => {}); };
+const notify = (accountId: string, eventId: string, sender: string, text: string, avatar?: string) => { void invoke('notifications_message', { accountId, eventId, sender, text, ...(avatar ? { avatar } : {}) }).catch(() => {}); };
 
 // Feeds the live WebSocket (events.rs) with what the inbox already knows about every channel. Personal Messenger is published natively.
-export function useChannelEventFeed(controllers: Record<'messenger' | 'mail' | 'linkedin' | 'discord', ChannelController>, zalo: { messages: ZaloMessage[]; accountId: string | null; threadName: (message: ZaloMessage) => string }) {
+export function useChannelEventFeed(controllers: Record<'messenger' | 'mail' | 'linkedin' | 'discord', ChannelController>, zalo: { messages: ZaloMessage[]; accountId: string | null; threadName: (message: ZaloMessage) => string; threadAvatar?: (message: ZaloMessage) => string | undefined }) {
   const sent = useRef(new Map<string, string>());
   const mountedAt = useRef(Math.floor(Date.now() / 1000) * 1000);
   const [events] = useState(() => new MessageEvents());
@@ -61,7 +61,7 @@ export function useChannelEventFeed(controllers: Record<'messenger' | 'mail' | '
     const json = JSON.stringify(threads);
     if ((sent.current.get('zalo') ?? '[]') !== json) { sent.current.set('zalo', json); publish({ type: 'threads', channel: 'zalo', source: 'chats', threads }); }
     for (const { message: messageItem, eventId } of events.collect(zalo.messages, zalo.accountId ?? 'current')) {
-      if (!messageItem.self && toMs(messageItem.timestamp) >= mountedAt.current && !chatMuted('zalo:' + account(messageItem), (messageItem.group ? 'group:' : 'user:') + messageItem.threadId)) notify(`zalo:${account(messageItem)}`, eventId, messageItem.sender, messageItem.text);
+      if (!messageItem.self && toMs(messageItem.timestamp) >= mountedAt.current && !chatMuted('zalo:' + account(messageItem), (messageItem.group ? 'group:' : 'user:') + messageItem.threadId)) notify(`zalo:${account(messageItem)}`, eventId, messageItem.sender, messageItem.text, zalo.threadAvatar?.(messageItem));
       publish({ type: 'message', channel: 'zalo', accountId: account(messageItem), threadId: messageItem.threadId, sender: messageItem.sender, text: messageItem.text, at: toMs(messageItem.timestamp), self: messageItem.self });
     }
   }, [events, zalo.messages, zalo.accountId]);

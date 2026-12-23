@@ -53,8 +53,8 @@ export function Preview({ project, timeline, playheadMs, playing, onSeek, onPlay
   const current = pickClip(clips, timeline, playheadMs);
   const src = current ? urls.get(current.item.sceneId) : undefined;
 
-  const latest = useRef({ current, clips, totalMs, playing, playheadMs, muted });
-  latest.current = { current, clips, totalMs, playing, playheadMs, muted };
+  const latest = useRef({ current, clips, totalMs, playing, playheadMs, muted, src });
+  latest.current = { current, clips, totalMs, playing, playheadMs, muted, src };
 
   /** Bring the <video> in line with the composition: source time, rate, volume and play state. */
   function sync(seekThresholdSec: number) {
@@ -86,11 +86,14 @@ export function Preview({ project, timeline, playheadMs, playing, onSeek, onPlay
     const tick = (now: number) => {
       const dt = now - last;
       last = now;
-      const { current: cur, clips: all, totalMs: total } = latest.current;
+      const { current: cur, clips: all, totalMs: total, src: mediaSrc } = latest.current;
       const video = videoRef.current;
       let ms = emitted.current;
       if (cur && ms < cur.endMs) {
-        if (video && video.readyState >= 2 && !video.seeking) {
+        // Đoạn chưa có tệp video (hoặc tệp lỗi): chạy theo đồng hồ để không dừng đứng giữa chừng và các đoạn sau vẫn phát tiếp.
+        if (!mediaSrc || video?.error) {
+          ms = Math.min(cur.endMs, ms + dt);
+        } else if (video && video.readyState >= 2 && !video.seeking) {
           const srcMs = video.currentTime * 1000;
           if (srcMs >= cur.item.outMs - 1 || video.ended) {
             const next = all[all.indexOf(cur) + 1];

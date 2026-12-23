@@ -1,3 +1,4 @@
+import { VoiceMessage } from '@/features/inbox/VoiceMessage';
 import { ChatSticker } from '@/features/inbox/ChatSticker';
 import { Icon } from '@/components/Icon';
 import { ChatBubbleQuote, splitQuotedText } from '@/features/inbox/ChatBubbleQuote';
@@ -9,7 +10,8 @@ type Body = { unsupported?: boolean; text: string; kind?: 'file' | 'image'; repl
 
 // Renders what a Zalo message contains; shared by the main chat and the mini chat windows.
 export function ZaloMessageBody({ message, attachment, onDownload, onLoadVideo }: { message: Body; attachment?: ChatAttachment; onDownload: () => Promise<void>; onLoadVideo: () => Promise<string> }) {
-  if (attachment?.preview?.startsWith('data:audio/mp4;')) return <audio controls preload="metadata" aria-label="Tin nhắn thoại" src={attachment.preview} />;
+  if (attachment?.preview?.startsWith('data:audio/mp4;')) return <VoiceMessage src={attachment.preview} onDownload={onDownload} />;
+  if (attachment?.filename === 'voice.m4a' || (message.kind === 'file' && message.text === 'voice.m4a')) return <VoiceMessage load={onLoadVideo} onDownload={onDownload} />;
   if (message.text === '[Nhãn dán Zalo chưa được hỗ trợ]' && !attachment) return <p>Nhãn dán · không có ảnh trong bản lưu</p>;
   if (message.text === '[Nhãn dán]' && (message.kind === 'image' || attachment || message.unsupported))
     return <ChatSticker src={attachment?.preview} loading={attachment?.previewStatus === 'loading'} />;

@@ -97,7 +97,7 @@ function AccountNotifications({ account }: { account: string }) {
         onChange={event => void changeNotifications(event.target.checked)} />
     </label>
     {!muted && <>
-      {loadNotificationSettings().doNotDisturb && <p className={note}>Không làm phiền đang bật trên toàn ứng dụng.</p>}
+      {loadNotificationSettings().doNotDisturb && <p className={note}>Thông báo tin nhắn đang tắt (không làm phiền) trên toàn ứng dụng.</p>}
       <label className={row}>Chuông thông báo
         <Select disabled={busy} value={notice.sound === undefined ? '' : String(notice.sound)}
           onChange={event => void update({ sound: event.target.value ? event.target.value === 'true' : undefined })}>

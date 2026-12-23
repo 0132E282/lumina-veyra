@@ -1,8 +1,8 @@
 import { cancelChat, getAiState, getBrowserGoogleKey, isModelReady, modelOption, pollChat, startChat } from "@/features/ai/aiCli";
 import { googleChat } from "@/features/chat/googleChat";
 import { currentAgentContext, sanitizeContext } from "@/features/agent/agent-context";
+import { replySuggestionPrompt } from "@/prompts";
 
-const RULE = "Hãy đưa ra 3 đến 5 phương án trả lời khác nhau về giọng điệu hoặc cách diễn đạt (ví dụ ngắn gọn, thân thiện, lịch sự). Mỗi phương án nằm trên đúng một dòng riêng, bắt đầu bằng số thứ tự và dấu chấm (1., 2., ...). Chỉ viết nội dung tin nhắn sẽ gửi, không giải thích thêm.";
 const MAX_WAIT_MS = 120_000;
 
 /** Tách các dòng "1. …" thành phương án; ít hơn hai dòng thì coi như AI không trả đúng định dạng. */
@@ -44,7 +44,7 @@ export async function askModel(prompt: string, signal: AbortSignal): Promise<str
 export async function suggestReplies(request: string, signal: AbortSignal, quoted?: { sender: string; text: string } | null): Promise<string[]> {
   const ctx = currentAgentContext("inbox");
   if (!ctx) throw new Error("Chưa mở hội thoại nào để gợi ý.");
-  const prompt = `Bạn là agent gợi ý trong ứng dụng Lumina Veyra. Chỉ gợi ý, không thực hiện hành động nào thay người dùng, không dùng công cụ. Trả lời tiếng Việt trừ khi người dùng yêu cầu ngôn ngữ khác.\nMàn hình: ${ctx.title}\n\n--- Ngữ cảnh đang hiển thị ---\n${sanitizeContext(ctx.summary()) || "(không có)"}\n\n${quoted?.text.trim() ? `--- Người dùng đang trả lời riêng tin này (các phương án phải đáp lại đúng tin này) ---\n${quoted.sender || "Đối phương"}: ${sanitizeContext(quoted.text).slice(0, 800)}\n\n` : ""}Người dùng: ${request}\n\n${RULE}\n\nTrợ lý:`;
+  const prompt = replySuggestionPrompt({ title: ctx.title, context: sanitizeContext(ctx.summary()), request, quoted: quoted ? { sender: quoted.sender, text: sanitizeContext(quoted.text) } : null });
   const options = parseReplyOptions(await askModel(prompt, signal));
   if (!options.length) throw new Error("AI không trả về danh sách phương án. Thử lại.");
   return options;

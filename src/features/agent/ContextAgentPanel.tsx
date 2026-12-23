@@ -9,6 +9,7 @@ import { ModelPicker } from "@/features/chat/ModelPicker";
 import { bubbleAction } from "@/features/chat/FormatPicker";
 import { useDropPaste } from "@/components/useDropPaste";
 import { StagedFilesBar, useStagedFiles } from "@/features/inbox/StagedFiles";
+import { agentPrompt, GENERIC_QUICK_PROMPTS, REPLY_OPTIONS_RULE } from "@/prompts";
 import { onAskAgent, RETRY_STEP, sanitizeContext, setAgentSlot, setAgentStage, useActiveAgentContext, type AgentAction, type AgentStep } from "@/features/agent/agent-context";
 
 /**
@@ -33,7 +34,6 @@ function promptIcon(text: string): string {
   const t = text.toLowerCase();
   return /tóm tắt|tổng kết/.test(t) ? "🧾" : /bước tiếp|tiếp theo/.test(t) ? "➡️" : /trả lời|soạn|viết/.test(t) ? "✍️" : /dịch/.test(t) ? "🌐" : /việc|làm/.test(t) ? "✅" : /ý tưởng|gợi ý/.test(t) ? "💡" : /sửa|kiểm tra|lỗi/.test(t) ? "🔧" : "✨";
 }
-const GENERIC_PROMPTS = ["Tóm tắt nội dung đang hiển thị", "Gợi ý bước tiếp theo"];
 
 type Status = "done" | "thinking" | "error" | "cancelled";
 interface Msg { id: string; role: "user" | "assistant"; text: string; status: Status; requestId?: string; phase?: ChatPoll["phase"]; elapsedMs?: number; activity?: string | null; modelLabel?: string; at: number }
@@ -75,10 +75,6 @@ function applyPoll(message: Msg, poll: ChatPoll): Msg {
   return { ...base, status: "thinking" };
 }
 
-function buildPrompt(title: string, summary: string, history: Msg[], request: string) {
-  const lines = history.filter((message) => message.status === "done" && message.text.trim()).slice(-8).map((message) => `${message.role === "user" ? "Người dùng" : "Trợ lý"}: ${message.text.trim().slice(0, 2000)}`).join("\n\n");
-  return `Bạn là agent gợi ý trong ứng dụng Lumina Veyra. Chỉ gợi ý, không thực hiện hành động nào thay người dùng, không dùng công cụ. Trả lời tiếng Việt trừ khi người dùng yêu cầu ngôn ngữ khác. Khi được nhờ viết hoặc sửa nội dung, chỉ trả về chính nội dung đó, không lời dẫn.\nMàn hình: ${title}\n\n--- Ngữ cảnh đang hiển thị ---\n${summary || "(không có)"}\n\n--- Hội thoại ---\n${lines ? lines + "\n\n" : ""}Người dùng: ${request}\n\nTrợ lý:`;
-}
 
 // Agent chỉ đọc được văn bản: tệp văn bản/mã nguồn được chèn nội dung vào câu hỏi; ảnh và tệp nhị phân bị từ chối kèm lý do.
 const TEXT_EXT = /\.(txt|md|markdown|json|csv|tsv|log|xml|html?|css|scss|ya?ml|toml|ini|sql|sh|py|rb|php|go|rs|java|kt|swift|c|h|cpp|js|jsx|ts|tsx|vue|svelte)$/i;
@@ -225,7 +221,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
       attachments = "\n\n" + parts.join("\n\n");
     }
     if (files.length) staging.flush();
-    const full = buildPrompt(ctx.title, summary, threads[owner] ?? [], request + attachments) + (wantsOptions(request) ? OPTIONS_RULE : "");
+    const full = agentPrompt({ title: ctx.title, summary, history: threads[owner] ?? [], request: request + attachments }) + (wantsOptions(request) ? "\n\n" + REPLY_OPTIONS_RULE : "");
     const userMsg: Msg = { id: newId(), role: "user", text: request + files.map((file) => `\n📎 ${file.name}`).join(""), status: "done", at: Date.now() };
     setPrompt("");
     if (!ready && browserKey) {
@@ -267,7 +263,6 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
 
   const actions: AgentAction[] = ctx?.actions() ?? [];
   const [picked, setPicked] = useState<Record<string, number>>({});
-  const OPTIONS_RULE = "\n\nHãy đưa ra 3 đến 5 phương án trả lời khác nhau về giọng điệu hoặc cách diễn đạt (ví dụ ngắn gọn, thân thiện, lịch sự). Mỗi phương án nằm trên đúng một dòng riêng, bắt đầu bằng số thứ tự và dấu chấm (1., 2., ...). Chỉ viết nội dung tin nhắn sẽ gửi, không giải thích thêm.";
   const wantsOptions = (request: string) => actions.some((action) => action.optionsFor?.some((prompt) => request.trim() === prompt || request.trim().startsWith(prompt + ":")));
   /** Tách các dòng "1. …" thành phương án; ít hơn hai dòng thì coi như không phải danh sách phương án. */
   function optionsAt(list: Msg[], index: number): string[] {
@@ -399,7 +394,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flow, active, messages]);
-  const prompts = ctx && ctx.quickPrompts.length ? ctx.quickPrompts : GENERIC_PROMPTS;
+  const prompts = ctx && ctx.quickPrompts.length ? ctx.quickPrompts : GENERIC_QUICK_PROMPTS;
   const shown = narrow ? narrowOpen : open;
   const chips = (center: boolean) => <div className={center ? "flex w-full max-w-[330px] flex-col gap-2" : "mb-2 flex flex-wrap gap-1.5"}>{pipeline ? (flow
     ? <button type="button" className={chipClass + " border-(--blue-line)! text-(--blue)!"} onClick={() => { finishFlow("Đã dừng quy trình."); }} aria-label="Dừng quy trình">■ Bước {flow.index + 1}/{flow.steps.length}: {flow.steps[flow.index]!.label} · Dừng</button>
@@ -426,14 +421,14 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     return () => cancelAnimationFrame(frame);
   }, [shown]);
   if (!shown && !mounted) {
-    return <button type="button" className="fixed top-1/2 right-0 z-40 flex -translate-y-1/2 animate-[agent-tab-in_.2s_ease-out] cursor-pointer flex-col motion-reduce:animate-none items-center gap-1 rounded-l-[10px] border border-r-0 border-(--blue-line) bg-white px-[7px] py-2.5 text-[11px] font-semibold text-(--blue) shadow-[-2px_2px_10px_rgba(28,32,29,.1)] hover:bg-(--blue-soft) dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) dark:hover:bg-(--surface)" onClick={() => changeOpen(true)} aria-label="Mở Agent" title="Mở Agent theo ngữ cảnh"><Icon name="ai" size={18} /><span>Agent</span></button>;
+    return <button type="button" className="fixed top-1/2 right-0 z-40 flex w-3.5 -translate-y-1/2 animate-[agent-tab-in_.2s_ease-out] cursor-pointer flex-col items-center gap-1 overflow-hidden rounded-l-[10px] border border-r-0 border-(--blue-line) bg-white py-2.5 text-[11px] font-semibold text-(--blue) opacity-70 shadow-[-2px_2px_10px_rgba(28,32,29,.1)] transition-[width,opacity] duration-200 ease-out hover:w-[52px] hover:bg-(--blue-soft) hover:opacity-100 focus-visible:w-[52px] focus-visible:opacity-100 motion-reduce:animate-none motion-reduce:transition-none dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) dark:hover:bg-(--surface)" onClick={() => changeOpen(true)} aria-label="Mở Agent" title="Mở Agent theo ngữ cảnh"><Icon name="ai" size={18} /><span>Agent</span></button>;
   }
 
   return (
-    <aside className={"flex h-screen min-w-0 flex-col border-l border-(--line) bg-white motion-reduce:animate-none dark:bg-(--surface) dark:text-(--ink) " + (narrow ? (shown ? "animate-[agent-in_.22s_ease-out] " : "pointer-events-none animate-[agent-out_.2s_ease-in_forwards] ") + "fixed top-0 right-0 z-60 shadow-[-8px_0_24px_rgba(28,32,29,.16)]" : "sticky top-0 overflow-hidden transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none [&>*:not([role=separator])]:min-w-(--agent-w) " + (shown && entered ? "opacity-100" : "pointer-events-none opacity-0"))} style={narrow ? { width: Math.min(width, window.innerWidth - 64) } : ({ width: shown && entered ? width : 0, "--agent-w": width + "px" } as React.CSSProperties)} aria-label="Agent theo ngữ cảnh">
+    <aside className={"flex h-screen min-w-0 flex-col border-l border-(--line) bg-white motion-reduce:animate-none dark:bg-(--surface) dark:text-(--ink) " + (narrow ? (shown ? "animate-[agent-in_.22s_ease-out] " : "pointer-events-none animate-[agent-out_.2s_ease-in_forwards] ") + "fixed top-0 right-0 z-60 shadow-[-8px_0_24px_rgba(28,32,29,.16)]" : "sticky top-0 overflow-hidden contain-layout transition-[width,opacity] duration-200 ease-out will-change-[width] motion-reduce:transition-none [&>*:not([role=separator])]:min-w-(--agent-w) " + (shown && entered ? "opacity-100" : "pointer-events-none opacity-0"))} style={narrow ? { width: Math.min(width, window.innerWidth - 64) } : ({ width: shown && entered ? width : 0, "--agent-w": width + "px" } as React.CSSProperties)} aria-label="Agent theo ngữ cảnh">
       <div className="absolute inset-y-0 -left-1 z-2 w-2 cursor-col-resize touch-none hover:bg-(--blue-line) focus-visible:bg-(--blue-line)" role="separator" aria-orientation="vertical" aria-label="Đổi độ rộng khung Agent" tabIndex={0} onPointerDown={onGrip}
         onKeyDown={(event) => { if (event.key === "ArrowLeft") saveWidth(clampWidth(width + 24)); if (event.key === "ArrowRight") saveWidth(clampWidth(width - 24)); }} />
-      <header className="relative flex items-center gap-2.5 border-b border-(--line) py-3 pr-3 pl-3.5">
+      <header className="relative box-border flex h-[72px] flex-none items-center gap-2.5 border-b border-(--line) py-2 pr-3 pl-3.5">
         <span className="grid size-8 flex-none place-items-center rounded-[9px] bg-(--blue-soft) text-(--blue) dark:bg-[#194473] dark:text-[#9dbcf5]" aria-hidden="true"><Icon name="ai" size={18} /></span>
         <div className="flex min-w-0 flex-auto flex-col items-start gap-[3px]">
           <strong className="text-sm leading-[1.1] text-(--ink)">Agent</strong>
@@ -472,7 +467,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
                 </div>
               ) : null}
               {!options.length && (message.text || message.status === "error" || message.status === "cancelled") ? (
-                <div className={bubbleBase + " " + (message.role === "user" ? "rounded-[14px] rounded-tr-[4px] border border-(--blue-line) bg-(--blue-soft) px-3 py-2 text-(--ink) dark:border-[#2a5f9e] dark:bg-[#194473]" : message.status === "error" ? "rounded-xl border border-[#f1c9c9] bg-[#fff3f3] px-3 py-2 text-(--ink) dark:border-[#6b2f35] dark:bg-[#3a1f22] dark:text-[#ffb4b4]" : "rounded-none border-0 bg-transparent px-0 py-2 text-(--ink)")}>
+                <div className={bubbleBase + " " + (message.role === "user" ? "rounded-[14px] rounded-tr-[4px] border border-(--blue-line) bg-(--blue-soft) px-3 py-2 text-(--ink) dark:border-[#2a5f9e] dark:bg-[#194473]" : message.status === "error" ? "rounded-xl border border-[#f1c9c9] bg-[#fff3f3] px-3 py-2 text-(--ink) dark:border-[#6b2f35] dark:bg-[#3a1f22] dark:text-[#ffb4b4]" : "rounded-none border-0 bg-transparent px-0 py-2 text-(--ink) shadow-none")}>
                   {message.status === "error" ? <strong className="mb-[3px] block text-sm">AI chưa trả lời được</strong> : null}
                   {message.text ? <span className="block whitespace-pre-wrap">{message.role === "user" ? message.text : <RichMessageText text={ctx?.dataReply(message.text)?.display ?? agentReplyText(message.text)} />}</span> : null}
                   {message.status === "error" && message.activity ? <span className="block whitespace-pre-wrap">{message.activity}</span> : null}
@@ -489,14 +484,14 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
         ); })}
       </div>
       <div ref={setAgentSlot} className="flex-none empty:hidden" />
-      <form className="flex-none border-t border-(--line) bg-white px-3.5 pt-2.5 pb-3 dark:bg-(--surface) dark:text-(--ink)" onSubmit={(event: FormEvent) => { event.preventDefault(); void send(prompt); }} noValidate>
+      <form className="flex-none bg-white px-3.5 pt-2.5 pb-3 dark:bg-(--surface) dark:text-(--ink)" onSubmit={(event: FormEvent) => { event.preventDefault(); void send(prompt); }} noValidate>
         {!connected ? <div className={alertBox + " justify-items-start dark:border-(--line) dark:bg-(--raised)"} role="status"><span>Chưa kết nối AI nên Agent chưa trả lời được.</span><button type="button" className={bubbleAction} onClick={onOpenConnect}>Kết nối AI</button></div> : null}
         {attachedApps.length > 0 ? <div className={alertBox + " leading-[1.45]"} role="note"><strong>Agent đang dùng: {attachedApps.map((app) => app.name).join(", ")}</strong><span>Agent có thể đọc và ghi dữ liệu trong các ứng dụng này theo quyền của máy chủ MCP. Tắt trong Cài đặt → Kết nối nếu không muốn.</span></div> : null}
         {unsupportedApps ? <div className={alertBox + " leading-[1.45]"} role="note"><span>Có ứng dụng đang bật nhưng model này chưa hỗ trợ agent này; chọn Claude Code để dùng chúng.</span></div> : null}
         {flow?.ask ? <div className="mb-2 grid gap-2 rounded-lg border border-(--blue-line) bg-(--raised) px-3 py-2 text-[12.5px] text-(--ink)" role="status" aria-live="polite"><span>Xong bước {flow.index + 1}/{flow.steps.length}: <strong>{flow.steps[flow.index]!.label}</strong>. Tiếp tục bước <strong>{flow.steps[flow.index + 1]!.label}</strong>?{flow.steps[flow.index + 1]!.hint ? <span className="mt-1 block text-(--muted)">{flow.steps[flow.index + 1]!.hint}</span> : null}</span><div className="flex flex-wrap gap-1.5"><button type="button" className={chipClass + " border-(--blue)! bg-(--blue)! font-semibold text-white!"} disabled={!!active} onClick={continueFlow}>Tiếp tục</button><button type="button" className={chipClass} disabled={!!active || !flow.steps[flow.index]!.prompt} onClick={redoStep}>Làm lại bước này</button><button type="button" className={chipClass} onClick={() => { finishFlow("Đã dừng quy trình."); }}>Dừng</button></div></div> : null}
         {actionNote?.id === "flow" ? <p className="mx-0 mt-0 mb-2 text-[12.5px] leading-[1.45] text-(--muted)" role="status">{actionNote.text}</p> : null}
         {messages.length > 0 && flow ? chips(false) : null}
-        <div className={"rounded-[14px] border bg-white px-2 pt-2 pb-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-(--blue-line) focus-within:shadow-[0_0_0_3px_rgba(26,98,232,.1)] " + (drop.dragging ? "border-(--blue) bg-(--blue-soft) shadow-[0_0_0_3px_rgba(26,98,232,.14)]" : "border-[#d5dae3]")} {...drop.handlers}>
+        <div className={"rounded-[14px] border bg-white px-2 pt-2 pb-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-(--blue-line) focus-within:shadow-[0_0_0_3px_rgba(26,98,232,.1)] dark:bg-(--raised) " + (drop.dragging ? "border-(--blue) bg-(--blue-soft) shadow-[0_0_0_3px_rgba(26,98,232,.14)]" : "border-[#d5dae3] dark:border-(--line)")} {...drop.handlers}>
           <StagedFilesBar files={staging.staged} onRemove={staging.remove} />
           {drop.dragging ? <p className="m-0 px-1.5 pb-1 text-xs font-medium text-(--blue)" role="status">Thả tệp văn bản hoặc tin nhắn vào đây để hỏi Agent</p> : null}
           <label className="sr-only" htmlFor="ctx-agent-prompt">Nhắn tin cho Agent</label>

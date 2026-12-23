@@ -7,10 +7,11 @@ const DEFAULTS: NotificationSettings = { sound: true, doNotDisturb: false, previ
 const clock = (value: unknown, fallback: string) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : fallback;
 const minutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 
+// Giờ yên lặng đã bỏ khỏi giao diện: luôn tắt, bỏ qua giá trị cũ đã lưu để không âm thầm chặn thông báo.
 export function loadNotificationSettings(): NotificationSettings {
   try {
     const value = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { sound: value?.sound !== false, doNotDisturb: value?.doNotDisturb === true, preview: value?.preview === 'full' || value?.preview === 'hidden' ? value.preview : DEFAULTS.preview, quiet: value?.quiet === true, quietFrom: clock(value?.quietFrom, DEFAULTS.quietFrom), quietTo: clock(value?.quietTo, DEFAULTS.quietTo), bubbles: value?.bubbles !== false };
+    return { sound: value?.sound !== false, doNotDisturb: value?.doNotDisturb === true, preview: value?.preview === 'full' || value?.preview === 'hidden' ? value.preview : DEFAULTS.preview, quiet: false, quietFrom: clock(value?.quietFrom, DEFAULTS.quietFrom), quietTo: clock(value?.quietTo, DEFAULTS.quietTo), bubbles: value?.bubbles !== false };
   } catch { return DEFAULTS; }
 }
 

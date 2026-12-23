@@ -47,6 +47,3 @@ const toBase64 = (file: File) => new Promise<string>((resolve, reject) => {
 });
 export const uploadPersonalFile = async (account: string, id: string, file: File) => request<{ accepted: boolean }>(`${threadPath(id)}/files${query(account)}`, { method: 'POST', body: JSON.stringify({ name: file.name, data: await toBase64(file) }) });
 
-export type PersonalSync = { running: boolean; done: number; total: number };
-export const startPersonalSync = (account: string) => request<{ accepted: boolean; total: number }>(`/v1/messenger/personal/sync${query(account)}`, { method: 'POST' });
-export const fetchPersonalSync = (account: string) => request<PersonalSync>(`/v1/messenger/personal/sync${query(account)}`);

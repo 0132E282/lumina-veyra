@@ -1,3 +1,5 @@
+import { memo } from "react";
+
 export type IconName =
   | "undo" | "redo" | "scissors" | "zoom" | "download" | "upload" | "chevron" | "send" | "plus"
   | "search" | "panel" | "ai" | "mail" | "contacts" | "media" | "video" | "content" | "calendar" | "bolt" | "tasks" | "settings"
@@ -53,6 +55,7 @@ const PATHS: Record<IconName, string> = {
   monitor: "M5 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8 20h8M12 16v4M8 12v-2M12 12V8M16 12v-3",
 };
 
-export function Icon({ name, size = 18, className }: { name: IconName; size?: number; className?: string }) {
+// Biểu tượng chỉ phụ thuộc ba giá trị đơn giản và được vẽ rất nhiều lần (mỗi hàng danh sách, mỗi nút): memo để khỏi dựng lại cây SVG khi nơi chứa vẽ lại.
+export const Icon = memo(function Icon({ name, size = 18, className }: { name: IconName; size?: number; className?: string }) {
   return <svg className={className ? `block flex-none ${className}` : "block flex-none"} viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>;
-}
+});

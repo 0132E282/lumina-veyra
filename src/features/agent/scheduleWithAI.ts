@@ -1,11 +1,8 @@
 import { askModel } from "@/features/agent/suggestReplies";
 import { currentAgentContext, sanitizeContext } from "@/features/agent/agent-context";
+import { schedulePrompt } from "@/prompts";
 
 export type ParsedSchedule = { text: string; at: number; repeat?: "DAILY" | "WEEKLY" };
-
-const pad = (value: number) => String(value).padStart(2, "0");
-const localIso = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-const WEEKDAYS = ["Chủ nhật", "Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy"];
 
 /**
  * Nhờ AI đọc yêu cầu đặt lịch bằng tiếng Việt (ví dụ "mai 9h gọi lại khách") và trả về giờ nhắc.
@@ -15,9 +12,9 @@ export async function parseSchedule(request: string, signal: AbortSignal): Promi
   const now = new Date();
   const ctx = currentAgentContext("inbox");
   const context = ctx ? sanitizeContext(ctx.summary()) : "";
-  const prompt = `Bạn là bộ đọc yêu cầu đặt lịch nhắc hẹn trong ứng dụng Lumina Veyra. Không dùng công cụ.\\nBây giờ là ${localIso(now)} (${WEEKDAYS[now.getDay()]}), múi giờ của người dùng. Giờ không nói rõ buổi thì chọn thời điểm hợp lý sắp tới.\\n${context ? `\\n--- Ngữ cảnh hội thoại ---\\n${context}\\n` : ""}\\nYêu cầu: ${request || "(trống)"}\\n\\nChỉ trả về đúng một đối tượng JSON, không giải thích, không dùng khối mã, theo dạng: {"text":"nội dung nhắc ngắn gọn","at":"YYYY-MM-DDTHH:mm","repeat":"NONE"}. "at" là giờ địa phương trong tương lai. "repeat" chỉ là NONE, DAILY hoặc WEEKLY.`;
+  const prompt = schedulePrompt({ now, context, request });
   const raw = await askModel(prompt, signal);
-  const json = /\\{[\\s\\S]*\\}/.exec(raw)?.[0];
+  const json = /\{[\s\S]*\}/.exec(raw)?.[0];
   let data: { text?: unknown; at?: unknown; repeat?: unknown } = {};
   try { data = json ? JSON.parse(json) : {}; } catch { /* báo lỗi bên dưới */ }
   const at = typeof data.at === "string" ? new Date(data.at).getTime() : NaN;
