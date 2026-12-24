@@ -3,6 +3,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { fetchPersonalMessages, fetchPersonalThreads, sendPersonalMessage, uploadPersonalFile, type PersonalChat, type PersonalThreads } from '@/features/messenger/personalApi';
 
+const RETRY_MS = 6_000;
 const POLL_MS = 15_000; // safety net only; the native side pushes an event on every change
 const same = <Value,>(previous: Value, next: Value) => JSON.stringify(previous) === JSON.stringify(next);
 
@@ -67,12 +68,14 @@ export function usePersonalMessenger() {
 
   useEffect(() => {
     if (!loading) return;
+    // Still nothing after a few seconds: ask the page to open the conversation once more before giving up.
+    const retry = setTimeout(() => { void pullChat(loading.slot, loading.id, true); }, RETRY_MS);
     const timer = setTimeout(() => {
       setLoading(null);
       setError('Messenger chưa trả về nội dung hội thoại. Hãy kiểm tra kết nối.');
     }, POLL_MS);
-    return () => clearTimeout(timer);
-  }, [loading]);
+    return () => { clearTimeout(retry); clearTimeout(timer); };
+  }, [loading, pullChat]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -115,7 +118,7 @@ export function usePersonalMessenger() {
     await pullChat(slot, id, true);
   }, [pullChat]);
 
-  const send = useCallback(async (slot: string, id: string, text: string, typing = false) => {
+  const send = useCallback(async (slot: string, id: string, text: string, typing = false, reply?: string) => {
     const body = text.trim();
     if (!body) return false;
     const prior = chat?.slot === slot && chat.thread.id === id ? chat.messages.filter(message => message.self && message.text === body).length : 0;
@@ -124,7 +127,7 @@ export function usePersonalMessenger() {
     const shown = () => openRef.current?.slot === slot && openRef.current.id === id;
     try {
       if (!navigator.onLine) throw new Error('Mất kết nối mạng. Tin nhắn chưa gửi.');
-      await sendPersonalMessage(slot, id, body, typing);
+      await sendPersonalMessage(slot, id, body, typing, reply);
       await pullChat(slot, id);
       setOutgoing(current => current === item ? null : current);
       return true;

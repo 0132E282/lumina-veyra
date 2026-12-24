@@ -204,7 +204,7 @@ pub fn saved_profile_images(app: &AppHandle, remote_user: &str) -> HashMap<Strin
         .map(|(subject, mime, bytes)| (subject, format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))).collect()
 }
 
-const MAX_IMAGE_BYTES: usize = 400 * 1024;
+const MAX_IMAGE_BYTES: usize = 1024 * 1024;
 
 /// Legacy JSON files are keyed by thread only. Check each row against this account.
 pub fn personal_store(app: &AppHandle) -> Option<Arc<Store>> {

@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from 'react';
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
+import { createStore } from '@/store/createStore';
 import { createChannelPolling } from '@/features/inbox/channelPolling';
 import { listen } from '@tauri-apps/api/event';
 import { sortConversations, sortMessages, threadKey, type DiscordConversation, type DiscordMessage } from '@/features/discord/helpers.mjs';
@@ -29,11 +29,9 @@ const LIST_MS = 60_000; // reading the native snapshot is local and cheap
 const OPEN_MS = 8_000;
 const PERSONAL_NAME = 'Discord cá nhân';
 const DESKTOP_ONLY = 'Kết nối Discord cần ứng dụng Lumina desktop.';
-let model: Model = { accounts: [], slots: [], accountsLoaded: false, conversations: {}, messages: {}, typing: {}, members: {}, open: null, loadingKey: null, error: null };
-const subscribers = new Set<() => void>();
-function update(patch: Partial<Model>) { model = { ...model, ...patch }; subscribers.forEach((fn) => fn()); }
-const subscribe = (fn: () => void) => { subscribers.add(fn); return () => { subscribers.delete(fn); }; };
-export const useDiscord = () => useSyncExternalStore(subscribe, () => model);
+const modelStore = createStore<Model>('discord', { accounts: [], slots: [], accountsLoaded: false, conversations: {}, messages: {}, typing: {}, members: {}, open: null, loadingKey: null, error: null });
+function update(patch: Partial<Model>) { modelStore.patch(patch); }
+export const useDiscord = () => modelStore.use();
 
 function errorText<Failure>(failure: Failure): string {
   if (!isTauri()) return DESKTOP_ONLY;
@@ -43,17 +41,17 @@ function call<T>(command: string, args?: Record<string, string | boolean | null>
   if (!isTauri()) return Promise.reject(new Error(DESKTOP_ONLY));
   return tauriInvoke<T>(command, args);
 }
-const isKnown = (accountId: string) => model.accounts.some((account) => account.id === accountId);
+const isKnown = (accountId: string) => modelStore.get().accounts.some((account) => account.id === accountId);
 function failed(text: string) { update({ error: text }); }
 
 /** The cached data of accounts that are gone (signed out), as a model patch. */
 function withoutAccounts(accountIds: string[]): Partial<Model> {
   const gone = new Set(accountIds);
   const keep = <Value,>(source: Record<string, Value>) => Object.fromEntries(Object.entries(source).filter(([key]) => !gone.has(key)));
-  const messages = Object.fromEntries(Object.entries(model.messages).filter(([key]) => !gone.has(key.split(':')[0] ?? '')));
-  const typing = Object.fromEntries(Object.entries(model.typing).filter(([key]) => !gone.has(key.split(':')[0] ?? '')));
-  const members = Object.fromEntries(Object.entries(model.members).filter(([key]) => !gone.has(key.split(':')[0] ?? '')));
-  return { conversations: keep(model.conversations), messages, typing, members, ...(model.open && gone.has(model.open.accountId) ? { open: null, loadingKey: null } : {}) };
+  const messages = Object.fromEntries(Object.entries(modelStore.get().messages).filter(([key]) => !gone.has(key.split(':')[0] ?? '')));
+  const typing = Object.fromEntries(Object.entries(modelStore.get().typing).filter(([key]) => !gone.has(key.split(':')[0] ?? '')));
+  const members = Object.fromEntries(Object.entries(modelStore.get().members).filter(([key]) => !gone.has(key.split(':')[0] ?? '')));
+  return { conversations: keep(modelStore.get().conversations), messages, typing, members, ...(modelStore.get().open && gone.has(modelStore.get().open!.accountId) ? { open: null, loadingKey: null } : {}) };
 }
 
 let accountsRequested = false;
@@ -69,8 +67,8 @@ export async function loadDiscordAccounts() {
 /** Personal accounts are signed-in windows the native side owns: list the ones that are signed in now, and drop the data of the ones that left. */
 function applyPersonalAccounts(slots: DiscordSlot[]) {
   const personal = slots.filter((slot) => slot.connected).map((slot): DiscordAccount => ({ id: slot.slot, name: slot.name || PERSONAL_NAME, ...(slot.avatar ? { avatar: slot.avatar } : {}) }));
-  const previous = model.accounts;
-  const sameSlots = model.slots.length === slots.length && model.slots.every((slot, index) => slot.slot === slots[index]?.slot && slot.name === slots[index]?.name && slot.avatar === slots[index]?.avatar && slot.connected === slots[index]?.connected);
+  const previous = modelStore.get().accounts;
+  const sameSlots = modelStore.get().slots.length === slots.length && modelStore.get().slots.every((slot, index) => slot.slot === slots[index]?.slot && slot.name === slots[index]?.name && slot.avatar === slots[index]?.avatar && slot.connected === slots[index]?.connected);
   if (previous.length === personal.length && previous.every((account, index) => account.id === personal[index]?.id && account.name === personal[index]?.name && account.avatar === personal[index]?.avatar)) {
     if (!sameSlots) update({ slots });
     return;
@@ -90,10 +88,10 @@ export async function syncPersonalAccounts() {
       personalAgain = false;
       applyPersonalAccounts(await call<DiscordSlot[]>('discord_personal_accounts'));
       // Reading the native snapshot is local and cheap, so every change the page reports refreshes the lists and the open chat at once.
-      const open = model.open;
+      const open = modelStore.get().open;
       void loadGuildChannels();
       await Promise.all([
-        ...model.accounts.map((account) => refreshDiscordConversations({ manual: true, accountId: account.id })),
+        ...modelStore.get().accounts.map((account) => refreshDiscordConversations({ manual: true, accountId: account.id })),
         open && isKnown(open.accountId) ? loadMessages(open.accountId, open.conversationId, true) : Promise.resolve(),
       ]);
     } while (personalAgain);
@@ -120,7 +118,7 @@ export async function openDiscordPersonal(slot?: string): Promise<void> {
 export async function forgetDiscord(accountId: string) {
   try { await call<void>('logout_discord_personal', { slot: accountId }); }
   catch (failure) { update({ error: errorText(failure) }); return; }
-  update({ ...withoutAccounts([accountId]), slots: model.slots.filter((slot) => slot.slot !== accountId), accounts: model.accounts.filter((account) => account.id !== accountId), error: null });
+  update({ ...withoutAccounts([accountId]), slots: modelStore.get().slots.filter((slot) => slot.slot !== accountId), accounts: modelStore.get().accounts.filter((account) => account.id !== accountId), error: null });
 }
 
 // A server's channels are only read while the account's page shows that server, so each unread server is shown once, one after another.
@@ -131,13 +129,13 @@ async function loadGuildChannels() {
   if (guildsBusy) return;
   guildsBusy = true;
   try {
-    for (const account of model.accounts) {
-      if (model.open?.accountId === account.id) continue;
+    for (const account of modelStore.get().accounts) {
+      if (modelStore.get().open?.accountId === account.id) continue;
       const guilds = await call<{ id: string; loaded: boolean }[]>('discord_personal_guilds', { slot: account.id });
       let opened = false;
       for (const guild of guilds) {
         const attempt = `${account.id}:${guild.id}`;
-        if (guild.loaded || guildsTried.has(attempt) || !isKnown(account.id) || model.open?.accountId === account.id) continue;
+        if (guild.loaded || guildsTried.has(attempt) || !isKnown(account.id) || modelStore.get().open?.accountId === account.id) continue;
         guildsTried.add(attempt);
         await call<void>('discord_personal_open_guild', { slot: account.id, guildId: guild.id });
         opened = true;
@@ -156,32 +154,32 @@ export async function refreshDiscordConversations(options: { manual?: boolean; a
   try {
     const list = await call<DiscordConversation[]>('discord_personal_conversations', { slot: accountId });
     if (!isKnown(accountId)) return;
-    update({ conversations: { ...model.conversations, [accountId]: sortConversations(list) }, error: null });
+    update({ conversations: { ...modelStore.get().conversations, [accountId]: sortConversations(list) }, error: null });
   } catch (failure) { failed(errorText(failure)); }
   finally { listBusy.delete(accountId); }
 }
-export const refreshAllDiscord = (options: { manual?: boolean } = {}) => Promise.all(model.accounts.map((account) => refreshDiscordConversations({ ...options, accountId: account.id }))).then(() => undefined);
+export const refreshAllDiscord = (options: { manual?: boolean } = {}) => Promise.all(modelStore.get().accounts.map((account) => refreshDiscordConversations({ ...options, accountId: account.id }))).then(() => undefined);
 
 const messagesBusy = new Set<string>();
 async function loadMessages(accountId: string, conversationId: string, quiet: boolean, retries = 0): Promise<void> {
   const key = threadKey(accountId, conversationId);
   if (messagesBusy.has(key)) return;
   messagesBusy.add(key);
-  if (!quiet && !model.messages[key]) update({ loadingKey: key });
+  if (!quiet && !modelStore.get().messages[key]) update({ loadingKey: key });
   try {
     // The page may still be switching conversations: keep what is shown until it reports this one.
     const chat = await call<{ pending: boolean; messages: DiscordMessage[]; typing?: string; members?: { name: string; group: string; color?: string; status?: string; badge?: string; note?: string; avatar?: string | null }[] }>('discord_personal_messages', { slot: accountId, channelId: conversationId, activate: true });
     const list = chat.pending ? null : chat.messages;
     if (!isKnown(accountId)) return;
     // The page is still switching conversations: ask again shortly (while this one is open) instead of giving up with an empty list.
-    if (!list && model.open?.accountId === accountId && model.open.conversationId === conversationId && retries < 8) {
+    if (!list && modelStore.get().open?.accountId === accountId && modelStore.get().open?.conversationId === conversationId && retries < 8) {
       messagesBusy.delete(key);
       await new Promise((resolve) => setTimeout(resolve, 600));
       return loadMessages(accountId, conversationId, quiet, retries + 1);
     }
-    if (list) update({ messages: { ...model.messages, [key]: sortMessages(list) }, typing: { ...model.typing, [key]: chat.typing ?? '' }, members: { ...model.members, [key]: chat.members ?? [] }, error: null });
+    if (list) update({ messages: { ...modelStore.get().messages, [key]: sortMessages(list) }, typing: { ...modelStore.get().typing, [key]: chat.typing ?? '' }, members: { ...modelStore.get().members, [key]: chat.members ?? [] }, error: null });
   } catch (failure) { failed(errorText(failure)); }
-  finally { messagesBusy.delete(key); if (model.loadingKey === key) update({ loadingKey: null }); }
+  finally { messagesBusy.delete(key); if (modelStore.get().loadingKey === key) update({ loadingKey: null }); }
 }
 
 export async function openDiscordConversation(accountId: string, conversationId: string) {
@@ -247,18 +245,18 @@ export async function sendDiscordText(accountId: string, conversationId: string,
   sending = true;
   const key = threadKey(accountId, conversationId);
   const pendingId = `pending-${Date.now()}`;
-  const withoutPending = () => (model.messages[key] ?? []).filter((message) => message.id !== pendingId);
+  const withoutPending = () => (modelStore.get().messages[key] ?? []).filter((message) => message.id !== pendingId);
   const pending: DiscordMessage = { id: pendingId, fromId: accountId, fromName: '', self: true, text: body, createdTime: Date.now(), attachments: [] };
-  update({ error: null, messages: { ...model.messages, [key]: [...(model.messages[key] ?? []), pending] } });
+  update({ error: null, messages: { ...modelStore.get().messages, [key]: [...(modelStore.get().messages[key] ?? []), pending] } });
   try {
     await call<{ accepted: boolean }>('discord_personal_send', { slot: accountId, channelId: conversationId, text: body });
-    update({ messages: { ...model.messages, [key]: withoutPending() } });
+    update({ messages: { ...modelStore.get().messages, [key]: withoutPending() } });
     sending = false;
     void loadMessages(accountId, conversationId, true);
     return true;
   } catch (failure) {
     failed(errorText(failure));
-    update({ messages: { ...model.messages, [key]: withoutPending() } });
+    update({ messages: { ...modelStore.get().messages, [key]: withoutPending() } });
     return false;
   } finally { sending = false; }
 }
@@ -269,5 +267,5 @@ export const acquireDiscordPolling = createChannelPolling({
   listMs: LIST_MS,
   openMs: OPEN_MS,
   refreshList: refreshAllDiscord,
-  refreshOpen: function refreshOpenMessages() { const open = model.open; if (open) void loadMessages(open.accountId, open.conversationId, true); },
+  refreshOpen: function refreshOpenMessages() { const open = modelStore.get().open; if (open) void loadMessages(open.accountId, open.conversationId, true); },
 });

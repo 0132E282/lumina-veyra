@@ -1,3 +1,4 @@
+import { createStore } from '@/store/createStore';
 import { createContext } from 'react';
 import { foldName, parseMention } from '@/features/chat/ai-commands';
 import { hasMultipleSenders, messageKey, type ChannelController } from '@/features/inbox/channel';
@@ -6,20 +7,15 @@ import { isPersonalAccountId } from '@/features/messenger/helpers.mjs';
 
 export type Source = { media?: string[]; send?: (text: string) => Promise<boolean>; accountKey: string; threadKey: string; channel: ChannelController['channel'] | 'zalo'; id: string; name: string; owner: string; group: boolean; info: string; lines: string[] };
 type Sources = () => Source[];
-let current: Sources | undefined;
-const listeners = new Set<() => void>();
+const sourceStore = createStore<Sources | undefined>('aiSources', undefined);
 
 // The mounted inbox owns these references. Build the list only while using @.
 export function registerSources(get: Sources) {
-  current = get;
-  listeners.forEach(fn => fn());
-  return () => { if (current === get) { current = undefined; listeners.forEach(fn => fn()); } };
+  sourceStore.set(get);
+  return () => { if (sourceStore.get() === get) sourceStore.set(undefined); };
 }
-export const sourceSnapshot = () => current;
-export function subscribeSources(fn: () => void) {
-  listeners.add(fn);
-  return () => { listeners.delete(fn); };
-}
+export const sourceSnapshot = () => sourceStore.get();
+export const subscribeSources = (fn: () => void) => sourceStore.subscribe(fn);
 
 function append(source: Source, message: { sender: string; self: boolean; text: string }) {
   if (!message.text.trim()) return;

@@ -31,6 +31,14 @@ export function attachmentLabel(attachment) {
   return attachment.name ? `[Tệp: ${attachment.name}]` : '[Tệp]';
 }
 
+/** A file message read from the page: "[Tệp: name]", "[Tệp: name (22,97 KB)]" or the page's own sentence (older history). */
+export function fileFromText(text) {
+  const raw = /^Có một file đính kèm, tên là (.+)$/.exec(text ?? '');
+  if (raw) return { name: raw[1].trim() };
+  const match = /^\[Tệp: (.+?)(?: \((\d[\d.,]*\s?(?:B|KB|MB|GB))\))?\]$/i.exec(text ?? '');
+  return match ? { name: match[1], ...(match[2] ? { size: match[2] } : {}) } : null;
+}
+
 // Attachment URLs never reach the webview, so attachments become typed placeholders after the text.
 export function messageBody(message) {
   const labels = (message.attachments ?? []).map(attachmentLabel);

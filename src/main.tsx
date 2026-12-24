@@ -4,6 +4,8 @@ import "@/tailwind.css";
 import App from "@/App";
 import "@/features/settings/Appearance";
 import "@/shared/picker-guard";
+import { Provider } from "react-redux";
+import { store } from "@/store";
 
 class AppBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
   state = { failed: false };
@@ -31,8 +33,10 @@ class AppBoundary extends React.Component<React.PropsWithChildren, { failed: boo
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <AppBoundary>
-      <App />
-    </AppBoundary>
+    <Provider store={store}>
+      <AppBoundary>
+        <App />
+      </AppBoundary>
+    </Provider>
   </React.StrictMode>,
 );

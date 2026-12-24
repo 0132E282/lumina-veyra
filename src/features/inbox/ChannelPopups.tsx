@@ -66,10 +66,11 @@ function ChannelPopupWindow({ chat, controller, thread }: { chat: PopupChat; con
   useEffect(() => { void openThread.current(accountId, chat.threadId); }, [accountId, chat.threadId]);
 
   async function submit() {
-    const text = quote.text;
+    const replyTo = quote.reply ? messages.find((message) => message.id === quote.reply!.id)?.replyToken : undefined;
+    const text = replyTo ? draft : quote.text;
     if (!draft.trim() || bytes > 10000 || !sendable || sending) return;
     setSending(true);
-    try { if (await controller.send(accountId, chat.threadId, text)) { quote.cancel(); setDraft((current) => current === draft ? '' : current); } } finally { setSending(false); }
+    try { if (await controller.send(accountId, chat.threadId, text, undefined, undefined, replyTo)) { quote.cancel(); setDraft((current) => current === draft ? '' : current); } } finally { setSending(false); }
   }
   async function sendFiles(files: File[]) {
     if (!controller.sendFile || !sendable || sending) return;

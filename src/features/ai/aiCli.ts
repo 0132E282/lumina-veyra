@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { useSyncExternalStore } from "react";
+import { createStore } from "@/store/createStore";
 
 export type ProviderId = "claude" | "codex" | "anthropic" | "openai" | "google";
 
@@ -91,18 +91,9 @@ export function selectEffort(effort: Effort) {
   setState({ effort });
 }
 
-let state: AiState = { requests: {}, providers: [], openaiModels: [], anthropicModels: [], keyIds: {}, secretSources: {}, loggingIn: null, checked: false, checking: false, error: null, model: loadModel(), effort: loadEffort(), connectOpen: false };
-const listeners = new Set<() => void>();
+const aiStore = createStore<AiState>('ai', { requests: {}, providers: [], openaiModels: [], anthropicModels: [], keyIds: {}, secretSources: {}, loggingIn: null, checked: false, checking: false, error: null, model: loadModel(), effort: loadEffort(), connectOpen: false });
 
-function setState(next: Partial<AiState>) {
-  state = { ...state, ...next };
-  listeners.forEach((listener) => listener());
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
+function setState(next: Partial<AiState>) { aiStore.patch(next); }
 
 export function providerUsable(providers: ProviderStatus[], id: ProviderId): boolean {
   return providers.some((item) => item.id === id && item.installed && item.loggedIn !== false);
@@ -133,7 +124,7 @@ export async function refreshProviders(): Promise<void> {
     setState({ providers: [{ id: "google", label: "Google", installed: !!browserGoogleKey, version: null, loggedIn: null }], secretSources: { GEMINI_API_KEY: browserGoogleKey ? "session" : null }, checked: true, checking: false, error: null });
     return;
   }
-  if (state.checking) return;
+  if (aiStore.get().checking) return;
   setState({ checking: true });
   try {
     const providers = await invoke<ProviderStatus[]>("ai_cli_detect");
@@ -149,7 +140,7 @@ export async function refreshProviders(): Promise<void> {
     if (providers.some((item) => item.id === "anthropic" && item.installed)) {
       try { anthropicModels = await invoke<{ id: string; name: string }[]>("ai_anthropic_models"); } catch (reason) { error = typeof reason === "string" ? reason : error; }
     }
-    const model = pickDefaultModel(providers, allModelOptions(anthropicModels, openaiModels), state.model);
+    const model = pickDefaultModel(providers, allModelOptions(anthropicModels, openaiModels), aiStore.get().model);
     setState({ providers, openaiModels, anthropicModels, keyIds, secretSources, checked: true, checking: false, error, model });
   } catch {
     setState({ providers: [], checked: true, checking: false, error: "Kết nối AI chỉ chạy trong app desktop, không chạy trên trình duyệt.", model: null });
@@ -192,9 +183,9 @@ export function selectModel(id: string) {
 }
 
 /** Trạng thái AI hiện tại cho code ngoài React (không đăng ký theo dõi). */
-export function getAiState(): AiState { return state; }
+export function getAiState(): AiState { return aiStore.get(); }
 export function useAi(): AiState {
-  return useSyncExternalStore(subscribe, () => state);
+  return aiStore.use();
 }
 
 /** Biểu tượng thương hiệu của nhà cung cấp model (Claude, OpenAI/ChatGPT, Gemini). */
@@ -209,7 +200,7 @@ export function modelOption(id: string | null): ModelOption | undefined {
   const [prefix, ...rest] = id.split(":");
   const model = rest.join(":");
   if (!model) return undefined;
-  if (prefix === "anthropic") return { id, provider: "anthropic", model, label: state.anthropicModels.find((item) => item.id === model)?.name ?? model, hint: "API key" };
+  if (prefix === "anthropic") return { id, provider: "anthropic", model, label: aiStore.get().anthropicModels.find((item) => item.id === model)?.name ?? model, hint: "API key" };
   if (prefix === "openai") return { id, provider: "openai", model, label: model, hint: "API key" };
   return undefined;
 }
@@ -219,7 +210,7 @@ export function isModelReady(providers: ProviderStatus[], option: ModelOption | 
 }
 
 export function sessionKey(id: ProviderId) {
-  return id + ':' + (state.providers.find(item => item.id === id)?.account?.email ?? '');
+  return id + ':' + (aiStore.get().providers.find(item => item.id === id)?.account?.email ?? '');
 }
 
 /** CLI nhận được ứng dụng cho Agent (MCP). Đã kiểm chứng cờ `--mcp-config` của Claude Code; Codex/Gemini chưa hỗ trợ. */
@@ -232,7 +223,7 @@ export const supportsImages = (provider: ProviderId) => provider === "codex";
 export async function startChat(requestId: string, option: ModelOption, effort: Effort, prompt: string, useApps = false, images: string[] = []): Promise<void> {
   const key = sessionKey(option.provider);
   await invoke("ai_cli_start", { requestId, provider: option.provider, model: option.model, effort, prompt, useApps: useApps && supportsAgentApps(option.provider), images: images.length ? images : null });
-  setState({ requests: { ...state.requests, [key]: (state.requests[key] ?? 0) + 1 } });
+  setState({ requests: { ...aiStore.get().requests, [key]: (aiStore.get().requests[key] ?? 0) + 1 } });
 }
 export function pollChat(requestId: string): Promise<ChatPoll> {
   return invoke<ChatPoll>("ai_cli_poll", { requestId });
@@ -246,16 +237,16 @@ export function closeConnectDialog() { setState({ connectOpen: false }); }
 
 /** Mở đăng nhập (trình duyệt) cho Claude Code hoặc Codex, rồi kiểm tra lại cho tới khi xong hoặc hết 5 phút. */
 export async function loginProvider(id: ProviderId): Promise<void> {
-  if (state.loggingIn) return;
+  if (aiStore.get().loggingIn) return;
   setState({ loggingIn: id, error: null });
   try {
     await invoke("ai_cli_login", { provider: id });
     const deadline = Date.now() + 5 * 60 * 1000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 2000));
-      state = { ...state, checking: false };
+      setState({ checking: false });
       await refreshProviders();
-      if (state.providers.some((item) => item.id === id && item.loggedIn === true)) break;
+      if (aiStore.get().providers.some((item) => item.id === id && item.loggedIn === true)) break;
     }
   } catch (error) {
     setState({ error: typeof error === "string" ? error : "Không mở được màn hình đăng nhập." });

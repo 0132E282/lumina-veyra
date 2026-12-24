@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from 'react';
 import { showChatNotice } from '@/features/inbox/ChatNotice';
+import { createStore } from '@/store/createStore';
 
 /**
  * Nhắc hẹn: dữ liệu riêng của Lumina, lưu cục bộ (localStorage `veyra.reminders.v1`)
@@ -7,7 +7,6 @@ import { showChatNotice } from '@/features/inbox/ChatNotice';
  */
 export type Reminder = { id: string; scope: string; account: string; name: string; text: string; at: number; repeat?: string; done?: boolean };
 const key = 'veyra.reminders.v1';
-const listeners = new Set<() => void>();
 
 export function advance(reminder: Reminder, now: number): Reminder {
   if (reminder.done || reminder.at > now) return reminder;
@@ -24,18 +23,19 @@ function load(): Reminder[] {
     return Array.isArray(rows) ? rows.filter(item => typeof item?.scope === 'string' && Number.isFinite(item.at) && typeof item.text === 'string') : [];
   } catch { return []; }
 }
-let items = load();
-export function subscribeReminders(fn: () => void) {
-  listeners.add(fn);
-  return () => { listeners.delete(fn); };
+
+// Saga ghi localStorage sau mỗi lần đổi; ghi lỗi thì báo và hoàn tác về bản đã lưu gần nhất.
+let saved = load();
+function persist(value: Reminder[]) {
+  if (value === saved) return;
+  try { localStorage.setItem(key, JSON.stringify(value)); saved = value; }
+  catch { showChatNotice('Không lưu được nhắc hẹn.'); store.set(saved); }
 }
+const store = createStore<Reminder[]>('reminders', saved, { persist });
+
+export const subscribeReminders = store.subscribe;
 /** Danh sách nhắc hẹn của mọi scope (tham chiếu ổn định tới khi dữ liệu đổi). */
-export const getReminders = () => items;
-export function saveReminders(next: Reminder[]) {
-  try { localStorage.setItem(key, JSON.stringify(next)); }
-  catch { showChatNotice('Không lưu được nhắc hẹn.'); return false; }
-  items = next;
-  listeners.forEach(fn => fn());
-  return true;
-}
-export const useAllReminders = () => useSyncExternalStore(subscribeReminders, getReminders);
+export const getReminders = store.get;
+/** Cập nhật ngay; lưu localStorage do saga làm. */
+export function saveReminders(next: Reminder[]) { store.set(next); return true; }
+export const useAllReminders = store.use;

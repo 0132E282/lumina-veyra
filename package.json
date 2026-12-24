@@ -14,11 +14,14 @@
     "typecheck": "tsc -b",
     "desktop:build:mac": "tauri build --bundles app,dmg",
     "desktop:build:win": "tauri build --bundles nsis",
-    "zalo:web": "npm run build && cargo run --manifest-path src-tauri/Cargo.toml --bin zalo-web"
+    "zalo:web": "npm run build && cargo run --manifest-path src-tauri/Cargo.toml --bin zalo-web",
+    "format": "prettier --write src workers --ignore-unknown",
+    "format:check": "prettier --check src workers --ignore-unknown"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@react-three/fiber": "^9.8.2",
+    "@reduxjs/toolkit": "^2.17.0",
     "@tauri-apps/api": "^2.9.1",
     "dictionary-vi": "^3.0.0",
     "gifenc": "1.0.3",
@@ -26,6 +29,8 @@
     "playwright-core": "1.66.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "react-redux": "^9.3.2",
+    "redux-saga": "^1.6.0",
     "three": "^0.188.0"
   },
   "devDependencies": {
@@ -36,6 +41,7 @@
     "@types/react-dom": "^19.2.2",
     "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^5.0.4",
+    "prettier": "^3.10.3",
     "tailwindcss": "^4.3.5",
     "typescript": "~5.9.3",
     "vite": "^7.1.12"

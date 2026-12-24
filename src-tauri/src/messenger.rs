@@ -405,7 +405,7 @@ fn publish_changes(slot: &str, previous: &Option<Value>, next: &Value) {
 const PERSONAL_EVENT: &str = "messenger-personal";
 const MAX_PERSONAL_THREADS: usize = 40;
 const MAX_AVATAR_CHARS: usize = 40_000;
-const MAX_IMAGE_CHARS: usize = 450_000;
+const MAX_IMAGE_CHARS: usize = 1_250_000;
 /// Photos the page already sent (the page sends each one once), by the key it gave them.
 static IMAGE_STORE: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 const MAX_STORED_IMAGES: usize = 24;
@@ -500,12 +500,25 @@ let last = '', busy = false, rescan = false, listed = [];
   // Photos are cells without a label (or with a "Có một hình ảnh…" label) that contain a large <img>/<canvas>; the newest few are shrunk and sent.
   const MEDIA_RX = /^Có một (hình ảnh|ảnh|nhãn dán|gif|video)/i;
   const stickerLabel = /^(?:(?:Có một |Đã gửi (?:một )?)?nhãn dán|(?:sent )?(?:a )?sticker|contains a sticker|\[Nhãn dán\])/i;
+  // Stickers are an <img>/<canvas>, or a <div> that paints the picture as a CSS background (no <img> inside).
+  const bgUrl = (e) => /url\(["']?(.+?)["']?\)/.exec(getComputedStyle(e).backgroundImage || '')?.[1] || '';
   function stickerMedia(el, text) {
     if (text && !stickerLabel.test(text)) return;
+    const fits = e => e.clientWidth >= 40 && e.clientHeight >= 40 && !e.closest('a');
+    const named = e => /sticker|nhãn dán/i.test(e.alt || e.getAttribute('aria-label') || '');
     return [...el.querySelectorAll('img,canvas')].find(e =>
-      e.clientWidth >= 40 && e.clientHeight >= 40 && !e.closest('a') &&
-      !/đã xem|seen by/i.test(e.alt || '') &&
-      (text || /sticker|nhãn dán/i.test(e.alt || e.getAttribute('aria-label') || '')));
+      fits(e) && !/đã xem|seen by/i.test(e.alt || '') && (text || named(e))) ||
+      [...el.querySelectorAll('div,span')].find(e => fits(e) && bgUrl(e) && (text || named(e)));
+  }
+  // The page describes attachments in a sentence ("Có một file đính kèm, tên là a.pdf"); show them like the other channels do.
+  const FILE_RX = /^(?:Có một|Đã gửi một|Sent a|Sent an) (?:file|tệp|tập tin|attachment)[^,:]*?(?:,|:)? ?(?:tên là|named|name is)\s*(.+)$/i;
+  function attachmentText(text, el) {
+    if (stickerLabel.test(text)) return '[Nhãn dán]';
+    const file = FILE_RX.exec(text);
+    if (!file) return text;
+    // The card shows the size next to the name ("22,97 KB").
+    const size = /(?:^|\s)(\d{1,4}(?:[.,]\d{1,2})?\s?(?:KB|MB|GB|B))(?:\s|$)/i.exec((el.innerText || '').replace(/\u00a0/g, ' '))?.[1];
+    return '[Tệp: ' + file[1].trim().slice(0, 120) + (size ? ' (' + size.replace(/\s+/g, ' ') + ')' : '') + ']';
   }
   const bigMedia = (el) => [...el.querySelectorAll('img,canvas')].find((e) => e.clientWidth >= 100 && e.clientHeight >= 60 && !/đã xem/i.test(e.alt || ''));
   const shrunk = new Map();
@@ -518,15 +531,18 @@ let last = '', busy = false, rescan = false, listed = [];
   const hashOf = (text) => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + text.length.toString(36); };
   const sentImages = new Set(); // each photo is sent once; the app remembers it by key
   // Preserve the original animation when the page can read a small sticker.
+  const STICKER_MAX = 900000; // an animated sticker is sent whole; static fallback only when it is bigger
+  let animLeft = 1500000; // bytes of animated stickers still allowed in this scan (the bridge message has a size limit)
   async function stickerData(key) {
     try {
       const url = new URL(key);
       if (!['blob:', 'data:'].includes(url.protocol) &&
           !(url.protocol === 'https:' && /\.(fbcdn\.net|fbsbx\.com|facebook\.com)$/.test(url.hostname))) return '';
       const res = await fetch(key, { credentials: 'omit', signal: AbortSignal.timeout(1800) });
-      if (!res.ok || Number(res.headers.get('content-length')) > 330000) return '';
+      if (!res.ok || Number(res.headers.get('content-length')) > Math.min(STICKER_MAX, animLeft)) return '';
       const blob = await res.blob();
-      if (blob.size > 330000 || !/^image\/(gif|webp|png)$/.test(blob.type)) return '';
+      if (blob.size > Math.min(STICKER_MAX, animLeft) || !/^image\/(gif|webp|png)$/.test(blob.type)) return '';
+      animLeft -= blob.size;
       return await new Promise(resolve => {
         const reader = new FileReader();
         reader.onloadend = () => resolve(reader.result || '');
@@ -536,13 +552,13 @@ let last = '', busy = false, rescan = false, listed = [];
   }
   async function mediaData(e, sticker) {
     try {
-      if (e.tagName !== 'IMG') return { key: '', data: encodeMedia(e, e.width, e.height, sticker) };
-      const key = e.currentSrc || e.src;
+      if (e.tagName === 'CANVAS') return { key: '', data: encodeMedia(e, e.width, e.height, sticker) };
+      const key = e.tagName === 'IMG' ? e.currentSrc || e.src : bgUrl(e);
       const cacheKey = hashOf(sticker ? 'sticker:' + key : key);
       if (shrunk.has(cacheKey)) return { key: cacheKey, data: shrunk.get(cacheKey) };
       let data = sticker ? await stickerData(key) : '';
       // Photos already decoded in the page (data:/blob: URLs, which fetch() may not read) can be drawn directly.
-      if (!data && e.complete && e.naturalWidth > 0) { try { data = encodeMedia(e, e.naturalWidth, e.naturalHeight, sticker); } catch (err) { data = ''; } }
+      if (!data && e.tagName === 'IMG' && e.complete && e.naturalWidth > 0) { try { data = encodeMedia(e, e.naturalWidth, e.naturalHeight, sticker); } catch (err) { data = ''; } }
       if (!data) { const bmp = await createImageBitmap(await (await fetch(key)).blob()); data = encodeMedia(bmp, bmp.width, bmp.height, sticker); }
       shrunk.set(cacheKey, data);
       return { key: cacheKey, data };
@@ -564,10 +580,14 @@ let last = '', busy = false, rescan = false, listed = [];
   }
   const routeId = () => location.pathname.match(/\/messages\/(?:requests\/)?(?:e2ee\/)?t\/([^/?#]+)/)?.[1];
   const visible = el => el.getClientRects().length && !el.closest('[hidden],[inert],[aria-hidden="true"],[role="dialog"]') && getComputedStyle(el).visibility === 'visible';
-  const owners = new WeakMap(), reactionTargets = new Map();
+  const owners = new WeakMap(), reactionTargets = new Map(), replyTargets = new Map();
   let nextTarget = 0;
   const targetSession = Date.now().toString(36);
-  let observedId;
+  let observedId, routeSince = 0;
+  // Two conversations can share a name (the header cannot tell them apart), so such a pane is trusted only once the address
+  // has stayed on this conversation for a moment; before, a stale pane of the previous conversation could still be on screen.
+  const ambiguous = (rows, row) => rows.some(r => r.id !== row.id && r.name === row.name);
+  const settled = id => observedId === id && Date.now() - routeSince > 1500;
   function activePane(row) {
     if (routeId() !== row.id) return null;
     const panes = [...document.querySelectorAll('[role="main"]')].filter(main => {
@@ -587,11 +607,13 @@ let last = '', busy = false, rescan = false, listed = [];
     if (routeId() !== id) { soon(); return null; }
     if (observedId !== id) {
       observedId = id;
+      routeSince = Date.now();
       setTimeout(scan, 450);
       return null;
     }
     const row = rows.find(r => r.id === id);
-    if (!row || rows.some(r => r.id !== id && r.name === row.name)) return null;
+    if (!row) return null;
+    if (ambiguous(rows, row) && !settled(id)) { setTimeout(scan, 600); return null; }
     const main = activePane(row);
     if (!main) return null;
     const mid = main.getBoundingClientRect();
@@ -611,6 +633,7 @@ let last = '', busy = false, rescan = false, listed = [];
         last = { sender: msg.sender, at: msg.at };
         const sticker = stickerMedia(el, msg.text);
         if (sticker) msg.text = '[Nhãn dán]';
+        else msg.text = attachmentText(msg.text, el);
         items.push({ msg, el, sticker, media: sticker || (MEDIA_RX.test(msg.text) && bigMedia(el)) });
       } else if (!label) {
         const sticker = stickerMedia(el, '');
@@ -620,11 +643,16 @@ let last = '', busy = false, rescan = false, listed = [];
         items.push({ msg: { sender: self ? 'Bạn' : last.sender, text: sticker ? '[Nhãn dán]' : '', at: last.at, self }, el, sticker, media });
       }
     }
+    // The same sticker can appear twice (its described cell, then the bare picture cell): keep the first.
+    for (let i = items.length - 1; i > 0; i--) {
+      if (items[i].sticker && items[i - 1].sticker && !owners.get(items[i].el)?.label && owners.get(items[i - 1].el)?.label) items.splice(i, 1);
+    }
     if (!items.length && (main.querySelector('[data-scope="messages_table"]') ||
         !main.querySelector('[role="textbox"][contenteditable="true"]'))) return null;
     // The page keeps hundreds of cells in the DOM; the newest 80 are the ones to report, not the first 80.
     if (items.length > 80) items.splice(0, items.length - 80);
     let budget = 8;
+    animLeft = 1500000;
     for (let i = items.length - 1; i >= 0 && budget > 0; i--) {
       if (!items[i].media) continue;
       budget--;
@@ -640,8 +668,12 @@ let last = '', busy = false, rescan = false, listed = [];
     // Temporary diagnostics: a photo message whose picture could not be found (structure and sizes only, no content).
     const missed = [...items].reverse().find((it) => MEDIA_RX.test(it.msg.text) && !it.msg.image);
     reactionTargets.clear();
+    replyTargets.clear();
     for (const { el, msg } of items) {
       const owner = owners.get(el);
+      // Any cell (also a bare picture or sticker) can be answered with the page's own reply button.
+      msg.replyToken = owner.token;
+      replyTargets.set(owner.token, { el, owner });
       if (!owner.label) continue;
       msg.reactionToken = owner.token;
       const row = el.closest('[role="row"]') || el;
@@ -666,9 +698,35 @@ let last = '', busy = false, rescan = false, listed = [];
   }
   window.__luminaPane = id => {
     const row = listed.find(r => r.id === id);
-    return row && !listed.some(r => r.id !== id && r.name === row.name) ? activePane(row) : null;
+    return row && (!ambiguous(listed, row) || settled(id)) ? activePane(row) : null;
   };
   let reacting = false;
+  // The address a file card links to, handed to the app (which downloads it itself); the page never sends file contents.
+  window.__luminaFile = (id, token, request) => {
+    const done = url => { void window.__luminaBridge('file', NONCE, JSON.stringify({ request, url: url || '' })); };
+    const target = reactionTargets.get(token);
+    if (!target || target.owner.id !== id || owners.get(target.el) !== target.owner || !window.__luminaPane(id)?.contains(target.el)) return done('');
+    const row = target.el.closest('[role="row"]') || target.el;
+    const links = root => [...root.querySelectorAll('a[href]')].filter(a => /^https:\/\//.test(a.href) && !/\/t\/\d+/.test(a.pathname));
+    done((links(target.el)[0] || links(row)[0])?.href);
+  };
+  // Presses the page's own "Reply" button on a message, so the next message sent is a real reply (quoted by Messenger itself).
+  window.__luminaReplyTo = async (id, token) => {
+    const target = replyTargets.get(token);
+    if (!target) return;
+    const { el, owner } = target;
+    const valid = () => owner.id === id && owners.get(el) === owner && window.__luminaPane(id)?.contains(el) && visible(el);
+    if (!valid()) return;
+    const row = el.closest('[role="row"]') || el;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const label = b => (b.getAttribute('aria-label') || b.innerText || '').trim();
+    row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    for (let i = 0; i < 6 && valid(); i++) {
+      await wait(120);
+      const buttons = [...row.querySelectorAll('button,[role="button"]')].filter(b => b.getClientRects().length && !b.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"]') && /^(reply|trả lời)(?:$| to | cho )/i.test(label(b)));
+      if (buttons.length === 1) { buttons[0].click(); return; }
+    }
+  };
   window.__luminaReact = async (id, token, emoji, request) => {
     const done = ok => { void window.__luminaBridge('reaction', NONCE, JSON.stringify({request,ok})); };
     if (reacting || !navigator.onLine) return done(false);
@@ -846,7 +904,7 @@ let last = '', busy = false, rescan = false, listed = [];
       }
       const selfAvatar = portrait('self', selfUrl);
       for (const r of rows) {
-        const pane = r.id === id && !rows.some(other => other.id !== id && other.name === r.name) ? activePane(r) : null;
+        const pane = r.id === id && (!ambiguous(rows, r) || settled(id)) ? activePane(r) : null;
         r.firstRequest = firstRequest(links.get(r.id), pane);
         if (pane) {
           const profiles = new Set();
@@ -942,7 +1000,7 @@ fn parse_chat(chat: &Value) -> Option<Value> {
         let at = m.get("at").and_then(Value::as_u64).unwrap_or(now).min(now + 86_400_000);
         let icons: String = m["reactionIcons"].as_str().unwrap_or_default().chars()
             .filter(|ch| "👍❤️😂😆😮😢😡".contains(*ch)).take(10).collect();
-        Some(json!({ "senderId": m["senderId"].as_str().filter(|s| valid_thread_id(s) && s.bytes().all(|b| b.is_ascii_digit())), "reactionIcons": icons, "reactionToken": m["reactionToken"].as_str().filter(|t| valid_thread_id(t)), "sender": clean_text(m.get("sender").unwrap_or(&Value::Null), 80), "text": text, "image": image, "at": at, "self": m.get("self").and_then(Value::as_bool).unwrap_or(false) }))
+        Some(json!({ "senderId": m["senderId"].as_str().filter(|s| valid_thread_id(s) && s.bytes().all(|b| b.is_ascii_digit())), "reactionIcons": icons, "reactionToken": m["reactionToken"].as_str().filter(|t| valid_thread_id(t)), "replyToken": m["replyToken"].as_str().filter(|t| valid_thread_id(t)), "sender": clean_text(m.get("sender").unwrap_or(&Value::Null), 80), "text": text, "image": image, "at": at, "self": m.get("self").and_then(Value::as_bool).unwrap_or(false) }))
     }).collect();
     Some(json!({ "id": id, "messages": messages }))
 }
@@ -1115,13 +1173,36 @@ fn handle_page_report(app: &AppHandle, slot: &str, kind: &str, raw: &str) {
             let (Some(request), Some(ok)) = (result["request"].as_str().filter(|request| valid_thread_id(request)), result["ok"].as_bool()) else { return };
             let _ = tauri::Emitter::emit(app, "messenger-reaction", json!({ "request": request, "ok": ok }));
         }
+        "file" => {
+            let Ok(result) = serde_json::from_str::<Value>(raw) else { return };
+            let Some(request) = result["request"].as_str().filter(|request| valid_thread_id(request)).map(str::to_owned) else { return };
+            let url = result["url"].as_str().filter(|url| url.len() <= 4096).unwrap_or_default().to_owned();
+            let name = take_file_name(&request);
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let outcome = if url.is_empty() { Err("Không tìm thấy liên kết tải của tệp này trên trang Messenger.".to_owned()) } else { fetch_file(&url, &name).await };
+                let payload = match outcome {
+                    Ok(path) => json!({ "request": request, "ok": true, "path": path.to_string_lossy() }),
+                    Err(error) => json!({ "request": request, "ok": false, "error": error }),
+                };
+                let _ = tauri::Emitter::emit(&app, "messenger-file", payload);
+            });
+        }
         "threads" => apply_snapshot(app, slot, raw),
         "empty" => {
             eprintln!("[messenger] {slot}: không đọc được danh sách hội thoại từ trang Messenger ({raw}) nên không có gì để cập nhật");
             // Trang đang ở màn đăng nhập hoặc xác minh: phiên Facebook đã hết hạn hoặc bị yêu cầu xác minh lại, báo cho người dùng thay vì im lặng.
             let path = serde_json::from_str::<Value>(raw).ok().and_then(|v| v["path"].as_str().map(str::to_owned)).unwrap_or_default();
             if ["/login", "/checkpoint", "/two_step_verification", "/recover", "/device-based"].iter().any(|p| path.starts_with(p)) {
-                report_personal_error(app, slot, "Phiên Facebook của tài khoản này đã hết hạn hoặc cần xác minh. Hãy đăng nhập lại Messenger cá nhân.");
+                // Mark only this account as signed out (keeping its name and picture) and name it in the message; report once until it signs in again.
+                let first = SLOTS.get(slot).is_some_and(|state| state.snapshot.lock().is_ok_and(|mut guard| match guard.as_mut().and_then(Value::as_object_mut) {
+                    Some(snapshot) if snapshot.get("expired") != Some(&Value::Bool(true)) => { snapshot.insert("expired".to_owned(), Value::Bool(true)); true }
+                    _ => false,
+                }));
+                if first {
+                    let name = personal_snapshot(slot)["name"].as_str().filter(|name| !name.is_empty()).map(|name| format!("tài khoản “{name}”")).unwrap_or_else(|| "tài khoản này".to_owned());
+                    report_personal_error(app, slot, &format!("Phiên Facebook của {name} đã hết hạn hoặc cần xác minh. Hãy bấm “Đăng nhập bằng Trình duyệt Lumina” ở tài khoản đó."));
+                }
             }
         }
         _ => {}
@@ -1305,7 +1386,16 @@ fn legacy_history_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|dir| dir.join("messenger-personal-history").join(format!("{id}.json")))
 }
 
-fn message_key(m: &Value) -> String { format!("{}|{}|{}", m["sender"].as_str().unwrap_or(""), m["text"].as_str().unwrap_or(""), m["at"].as_u64().unwrap_or(0) / 60_000) }
+/// The same attachment can be worded three ways over time (the page's sentence, "[Tệp: name]", "[Tệp: name (size)]"); they count as one message.
+fn canon_text(text: &str) -> String {
+    if let Some(name) = text.strip_prefix("Có một file đính kèm, tên là ") { return format!("[Tệp: {}]", name.trim()); }
+    if text.starts_with("Có một nhãn dán đính kèm") { return "[Nhãn dán]".into(); }
+    if let Some(body) = text.strip_prefix("[Tệp: ").and_then(|rest| rest.strip_suffix(")]")) {
+        if let Some(at) = body.rfind(" (") { return format!("[Tệp: {}]", &body[..at]); }
+    }
+    text.to_owned()
+}
+fn message_key(m: &Value) -> String { format!("{}|{}|{}", m["sender"].as_str().unwrap_or(""), canon_text(m["text"].as_str().unwrap_or("")), m["at"].as_u64().unwrap_or(0) / 60_000) }
 
 /// Photos are not written to disk; only a flag that there was one.
 fn stored_form(m: &Value) -> Value {
@@ -1424,12 +1514,17 @@ pub fn personal_history(app: &AppHandle, user: &str, id: &str, live: &[Value], l
     for m in live {
         targets.entry(message_key(m)).and_modify(|token| *token = None).or_insert(m["reactionToken"].as_str().map(|token| (token, &m["reactionIcons"], &m["senderId"])));
     }
+    let mut reply_targets: HashMap<String, Option<&str>> = HashMap::new();
+    for m in live {
+        reply_targets.entry(message_key(m)).and_modify(|token| *token = None).or_insert(m["replyToken"].as_str());
+    }
     let mut unique = std::collections::HashSet::new();
     for m in &messages {
         let key = message_key(m);
-        if !unique.insert(key.clone()) { targets.remove(&key); }
+        if !unique.insert(key.clone()) { targets.remove(&key); reply_targets.remove(&key); }
     }
     for m in &mut messages {
+        if let Some(Some(token)) = reply_targets.get(&message_key(m)) { m["replyToken"] = json!(token); }
         if let Some(Some((token, icons, peer))) = targets.get(&message_key(m)) {
             m["reactionToken"] = json!(token);
             m["reactionIcons"] = json!(icons);
@@ -1466,7 +1561,8 @@ pub fn open_personal_thread(slot: &str, thread_id: &str) -> Result<(), String> {
       const id = '{thread_id}';
       if (location.pathname.split('/t/')[1]?.split('/')[0] !== id) {{
         const a = [...document.querySelectorAll('a[href*="/t/"]')].find(a => a.pathname.split('/t/')[1]?.split('/')[0] === id);
-        if (a) a.click();
+        // The list may not show this conversation right now (scrolled or re-sorted): open its address directly instead of doing nothing.
+        if (a) a.click(); else if (/^\d{{5,25}}$/.test(id) && location.hostname.endsWith('facebook.com')) location.assign('/messages/t/' + id + '/');
       }}
       setTimeout(() => window.__luminaScan?.(), 300);
     }})();"#);
@@ -1529,6 +1625,63 @@ pub fn messenger_react(thread_id: String, message_id: String, emoji: String, req
         .map_err(|_| "Không thể gửi cảm xúc.".to_owned())
 }
 
+// File cards: the page reports the address, the app downloads it into the user's Downloads folder (only from Facebook's own hosts).
+const FILE_HOSTS: [&str; 4] = ["fbsbx.com", "fbcdn.net", "facebook.com", "messenger.com"];
+const MAX_DOWNLOAD: usize = 25 * 1024 * 1024;
+static FILE_NAMES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn remember_file_name(request: &str, name: &str) {
+    if let Ok(mut names) = FILE_NAMES.lock() {
+        if names.len() >= 16 { names.remove(0); }
+        names.push((request.to_owned(), name.to_owned()));
+    }
+}
+fn take_file_name(request: &str) -> String {
+    FILE_NAMES.lock().ok().and_then(|mut names| names.iter().position(|(key, _)| key == request).map(|at| names.remove(at).1)).unwrap_or_default()
+}
+fn file_host_ok(url: &reqwest::Url) -> bool {
+    url.scheme() == "https" && url.host_str().is_some_and(|host| FILE_HOSTS.iter().any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}"))))
+}
+fn safe_file_name(name: &str) -> String {
+    let cleaned: String = name.chars().filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
+    let cleaned: String = cleaned.trim().trim_start_matches('.').chars().take(120).collect();
+    if cleaned.is_empty() { "tep-messenger".to_owned() } else { cleaned }
+}
+fn unique_path(dir: &std::path::Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() { return first; }
+    let (stem, extension) = match name.rsplit_once('.') { Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")), _ => (name, String::new()) };
+    (1..1000).map(|n| dir.join(format!("{stem} ({n}){extension}"))).find(|path| !path.exists()).unwrap_or(first)
+}
+async fn fetch_file(url: &str, name: &str) -> Result<PathBuf, String> {
+    let url = reqwest::Url::parse(url).map_err(|_| "Địa chỉ tệp không hợp lệ.".to_owned())?;
+    if !file_host_ok(&url) { return Err("Địa chỉ tệp không thuộc Facebook nên không được tải.".into()); }
+    let policy = reqwest::redirect::Policy::custom(|attempt| if attempt.previous().len() < 4 && file_host_ok(attempt.url()) { attempt.follow() } else { attempt.stop() });
+    let client = reqwest::Client::builder().redirect(policy).timeout(Duration::from_secs(60)).https_only(true).build().map_err(|_| "Không tạo được kết nối tải tệp.".to_owned())?;
+    let mut response = client.get(url).send().await.map_err(|_| "Không kết nối được tới Facebook để tải tệp.".to_owned())?;
+    if !response.status().is_success() { return Err(format!("Facebook không cho tải tệp này (mã {}).", response.status().as_u16())); }
+    let mut data: Vec<u8> = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "Tải tệp bị gián đoạn.".to_owned())? {
+        if data.len() + chunk.len() > MAX_DOWNLOAD { return Err("Tệp lớn hơn 25 MB nên không tải được.".into()); }
+        data.extend_from_slice(&chunk);
+    }
+    let dir = dirs::download_dir().ok_or_else(|| "Không tìm thấy thư mục Tải xuống.".to_owned())?;
+    let path = unique_path(&dir, &safe_file_name(name));
+    std::fs::write(&path, &data).map_err(|_| "Không ghi được tệp vào thư mục Tải xuống.".to_owned())?;
+    Ok(path)
+}
+
+/// Asks the open page for the address of a file card (answer arrives as the "messenger-file" event once downloaded).
+#[tauri::command]
+pub fn messenger_download_file(thread_id: String, message_id: String, request_id: String, name: String, account: Option<String>) -> Result<(), String> {
+    if !valid_thread_id(&thread_id) || !valid_thread_id(&message_id) || !valid_thread_id(&request_id) { return Err("Tệp không hợp lệ.".into()); }
+    let wanted = account.as_deref().map(|a| a.strip_prefix("personal:").unwrap_or(a)).filter(|a| *a != "personal");
+    let slot = resolve_personal(wanted).ok_or("Messenger chưa kết nối.")?;
+    if !web_profile::is_running(CHANNEL, &slot) { return Err("Messenger chưa kết nối.".into()); }
+    remember_file_name(&request_id, &name);
+    web_profile::eval(CHANNEL, &slot, &format!("window.__luminaFile?.('{thread_id}','{message_id}','{request_id}')")).map_err(|_| "Không thể lấy tệp từ trang Messenger.".to_owned())
+}
+
 pub fn personal_snapshot(slot: &str) -> Value { SLOTS.snapshot(slot).unwrap_or_else(|| json!({ "name": "", "avatar": "", "threads": [], "chat": null })) }
 
 /// Every registered account for the API and the UI: the slot, the Facebook account once known, and whether it is signed in.
@@ -1562,7 +1715,7 @@ async fn wait_for_chat(slot: &str, id: &str, text: &str, minimum: usize, seconds
 }
 
 /// Types a message into the composer of the open conversation in the personal window and presses Enter, exactly like the user would.
-pub async fn send_personal(slot: &str, thread_id: &str, text: &str, typing: bool) -> Result<(), String> {
+pub async fn send_personal(slot: &str, thread_id: &str, text: &str, typing: bool, reply: Option<&str>) -> Result<(), String> {
     if !valid_thread_id(thread_id) { return Err("Hội thoại không hợp lệ.".into()); }
     let body = text.trim();
     if body.is_empty() || body.chars().count() > MAX_TEXT_CHARS || body.chars().any(|ch| ch == '\0') { return Err("Tin nhắn không hợp lệ.".into()); }
@@ -1571,6 +1724,11 @@ pub async fn send_personal(slot: &str, thread_id: &str, text: &str, typing: bool
     open_personal_thread(slot, thread_id)?;
     let prior = wait_for_chat(slot, thread_id, body, 0, 5).await
         .ok_or_else(|| "Chưa mở được đúng hội thoại để gửi.".to_owned())?;
+    // A real reply: press the page's Reply button on that message first, so the composer holds the quote when the text is typed.
+    if let Some(token) = reply.filter(|token| valid_thread_id(token)) {
+        page_eval(slot, &format!("window.__luminaReplyTo?.('{thread_id}','{token}')"), "Không chọn được tin để trả lời.")?;
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+    }
     let delay = if typing { 3000 } else { 100 };
     let script = format!(r#"(async () => {{
   const id = '{thread_id}', text = {literal};
@@ -1663,6 +1821,35 @@ mod tests {
         assert_eq!(list[0]["unreadCount"], 2);
         let none = parse_conversations(&json!({"data":[{"id":"t_3","participants":{"data":[{"id":"900"},{"id":"7"}]}}]}), "900");
         assert!(none[0]["unreadCount"].is_null());
+    }
+
+    #[test]
+    fn downloads_only_from_facebook_hosts_and_save_under_safe_names() {
+        let ok = |url: &str| file_host_ok(&reqwest::Url::parse(url).unwrap());
+        assert!(ok("https://cdn.fbsbx.com/v/t59/a.pdf?token=1"));
+        assert!(ok("https://l.facebook.com/l.php?u=x"));
+        assert!(!ok("http://cdn.fbsbx.com/a.pdf"));
+        assert!(!ok("https://fbsbx.com.evil.example/a.pdf"));
+        assert!(!ok("https://evilfacebook.com/a.pdf"));
+        assert_eq!(safe_file_name("../../etc/passwd"), "etcpasswd");
+        assert_eq!(safe_file_name("a:b*c?.pdf"), "abc.pdf");
+        assert_eq!(safe_file_name("   "), "tep-messenger");
+        let dir = std::env::temp_dir().join(format!("lumina-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("CV.pdf"), b"x").unwrap();
+        assert_eq!(unique_path(&dir, "CV.pdf"), dir.join("CV (1).pdf"));
+        assert_eq!(unique_path(&dir, "new.pdf"), dir.join("new.pdf"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn attachment_wordings_count_as_one_message() {
+        let key = |text: &str| message_key(&json!({ "sender": "A", "text": text, "at": 120_000 }));
+        let file = key("[Tệp: CV.pdf]");
+        assert_eq!(file, key("Có một file đính kèm, tên là CV.pdf"));
+        assert_eq!(file, key("[Tệp: CV.pdf (22,97 KB)]"));
+        assert_ne!(file, key("[Tệp: Other.pdf]"));
+        assert_eq!(key("[Nhãn dán]"), key("Có một nhãn dán đính kèm, tiêu đề là Coffee"));
     }
 
     #[test]
@@ -1838,8 +2025,14 @@ mod tests {
 }
 
 fn personal_connected(snap: &Value) -> bool {
-    snap["accountId"].as_str().is_some_and(|id| !id.is_empty() && id != "0")
-        || snap["threads"].as_array().is_some_and(|list| !list.is_empty())
+    snap["expired"] != true && (snap["accountId"].as_str().is_some_and(|id| !id.is_empty() && id != "0")
+        || snap["threads"].as_array().is_some_and(|list| !list.is_empty()))
+}
+
+#[test]
+fn expired_session_is_not_connected_even_with_a_known_account() {
+    assert!(personal_connected(&json!({ "accountId": "100", "threads": [] })));
+    assert!(!personal_connected(&json!({ "accountId": "100", "threads": [{ "id": "1" }], "expired": true })));
 }
 
 #[test]

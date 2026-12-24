@@ -1,4 +1,5 @@
 import { usePersistedDrafts } from '@/features/inbox/usePersistedDrafts';
+import { showChatNotice } from '@/features/inbox/ChatNotice';
 import { useThreadAgentContext } from '@/features/agent/useThreadAgentContext';
 import { ThreadFilters, type ListFilters } from '@/features/inbox/ThreadFilters';
 import { chatScope, chatAccount } from '@/features/inbox/ChatOrganizer';
@@ -191,13 +192,15 @@ export function ChannelInbox({ filters, controller, folder: tab = 'messages', ac
   useEffect(() => { setActive?.(true); return () => setActive?.(false); }, [setActive]);
   const accountName = (id: string) => accountsById.get(id)?.name || id;
   async function submit() {
-    const text = controller.richText ? richValue.text : quote.text;
+    // A message the service can answer natively is answered with its own reply (no "↪ …" text); otherwise the quote is part of the text.
+    const replyTo = quote.reply ? conversation.find((message) => message.id === quote.reply!.id)?.replyToken : undefined;
+    const text = controller.richText ? richValue.text : replyTo ? draft : quote.text;
     const html = controller.richText ? richValue.html : undefined;
     const size = new TextEncoder().encode(text).length;
     if (!selected || !(controller.richText ? text : draft).trim() || size > 10000 || sending || !sendable) return;
     setSending(true);
     try {
-      if (await controller.send(selected.accountId, selected.threadId, text, html)) {
+      if (await controller.send(selected.accountId, selected.threadId, text, html, undefined, replyTo)) {
         quote.cancel();
         if (controller.richText) rich.current?.clear();
         else setDrafts((previous) => previous[key] === draft ? { ...previous, [key]: '' } : previous);
@@ -277,7 +280,11 @@ export function ChannelInbox({ filters, controller, folder: tab = 'messages', ac
         renderBody={(message: ChannelMessage) => <ChannelMessageBody message={message} />}
         canReply={!!sendable && !controller.richText}
         onReply={quote.start}
-        downloadOf={(message) => message.image ? () => saveImage(message.image as string) : null}
+        downloadOf={(message) => {
+          if (message.image) return () => saveImage(message.image as string);
+          const save = current && controller.fileDownload?.(current.accountId, current.id, message);
+          return save ? () => save().then((path) => showChatNotice(`Đã tải về: ${path}`), (error: unknown) => showChatNotice(error instanceof Error ? error.message : 'Không tải được tệp.')) : null;
+        }}
         copyOf={messageCopy}
         reactionsOf={(message) => current && controller.react && message.id && !message.delivery ? { emoji: QUICK_REACTIONS, pick: (emoji) => { void controller.react?.(current.accountId, current.id, message.id, emoji); } } : null}
         ownActionsOf={(message) => {

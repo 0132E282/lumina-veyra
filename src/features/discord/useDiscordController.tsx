@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import type { ChannelController, ChannelMessage, ChannelSpace, ChannelThread } from '@/features/inbox/channel';
-import { conversationPreview, conversationTitle, messageFiles, messageImage, messageImages, messageKind, messageText } from '@/features/discord/helpers.mjs';
+import { lastMessagePreview, threadKey, conversationPreview, conversationTitle, messageFiles, messageImage, messageImages, messageKind, messageText } from '@/features/discord/helpers.mjs';
 import { acquireDiscordPolling, forgetDiscord, loadDiscordAccounts, openDiscordConversation, deleteDiscordMessage, editDiscordMessage, loadDiscordPins, reactDiscordMessage, refreshAllDiscord, sendDiscordFile, sendDiscordText, useDiscord } from '@/features/discord/Discord';
 import { DiscordConnectForm } from '@/features/discord/DiscordConnectForm';
 
@@ -28,8 +28,8 @@ export function useDiscordController(): ChannelController {
   const threads = useMemo<ChannelThread[]>(() => accounts.flatMap((account) => (conversations[account.id] ?? []).map((conversation) => ({
     id: conversation.id, accountId: account.id, localAccount: localAccountKey(account.id), group: conversation.kind !== 'dm', ...(conversation.members ? { members: conversation.members } : {}),
     ...(conversation.kind === 'guild' ? { space: spaceOf(account.id, conversation.guildId), ...(conversation.category ? { section: conversation.category } : {}), ...(conversation.depth ? { depth: conversation.depth } : {}) } : {}),
-    name: conversation.kind === 'guild' ? conversation.name : conversationTitle(conversation), preview: conversation.kind === 'guild' ? '' : conversationPreview(conversation), timestamp: conversation.updatedTime, ...(conversation.unreadCount ? { unread: true } : {}), ...(conversation.kind === 'guild' && conversation.unreadCount ? { mentioned: true } : {}), ...(conversation.kind === 'guild' && conversation.guildName ? { spaceName: conversation.guildName } : {}), ...(conversation.avatar ? { avatar: conversation.avatar } : {}),
-  }))), [accounts, conversations]);
+    name: conversation.kind === 'guild' ? conversation.name : conversationTitle(conversation), preview: conversation.kind === 'guild' ? '' : lastMessagePreview(messages[threadKey(account.id, conversation.id)]) || conversationPreview(conversation), timestamp: conversation.updatedTime, ...(conversation.unreadCount ? { unread: true } : {}), ...(conversation.kind === 'guild' && conversation.unreadCount ? { mentioned: true } : {}), ...(conversation.kind === 'guild' && conversation.guildName ? { spaceName: conversation.guildName } : {}), ...(conversation.avatar ? { avatar: conversation.avatar } : {}),
+  }))), [accounts, conversations, messages]);
 
   const mapped = useMemo(() => {
     const out: Record<string, ChannelMessage[]> = {};

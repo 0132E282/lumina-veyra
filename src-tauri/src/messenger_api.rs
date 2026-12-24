@@ -240,7 +240,7 @@ async fn upload(State(api): State<Api>, headers: HeaderMap, Path(id): Path<Strin
 }
 
 #[derive(Deserialize)]
-struct SendBody { text: String, #[serde(default)] typing: bool }
+struct SendBody { text: String, #[serde(default)] typing: bool, #[serde(default)] reply: Option<String> }
 
 async fn send(State(api): State<Api>, headers: HeaderMap, Path(id): Path<String>, Query(query): Query<HashMap<String, String>>, Json(body): Json<SendBody>) -> Result<(StatusCode, Json<Value>), Reply> {
     guard(&api, &headers)?;
@@ -248,7 +248,7 @@ async fn send(State(api): State<Api>, headers: HeaderMap, Path(id): Path<String>
     let slot = account_slot(&query)?;
     if !known_thread(&slot, &id) { return Err(fail(StatusCode::NOT_FOUND, "Không có hội thoại này trong danh sách.")); }
     let _turn = api.open_lock.lock().await;
-    crate::messenger::send_personal(&slot, &id, &body.text, body.typing).await.map_err(|e| fail(StatusCode::BAD_REQUEST, &e))?;
+    crate::messenger::send_personal(&slot, &id, &body.text, body.typing, body.reply.as_deref()).await.map_err(|e| fail(StatusCode::BAD_REQUEST, &e))?;
     Ok((StatusCode::ACCEPTED, Json(json!({ "accepted": true }))))
 }
 

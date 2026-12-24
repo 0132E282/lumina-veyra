@@ -1,4 +1,5 @@
 import { Icon, type IconName } from '@/components/Icon';
+import { ui } from '@/components/ui';
 import { setMailFolder, useMail, type MailFolder } from '@/features/mail/mailStore';
 
 const FOLDERS: { id: MailFolder; label: string; icon: IconName }[] = [
@@ -9,9 +10,9 @@ const FOLDERS: { id: MailFolder; label: string; icon: IconName }[] = [
   { id: 'trash', label: 'Thùng rác', icon: 'trash' },
 ];
 
-const navBase = 'flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 px-2 py-1.5 text-left text-[13px] dark:hover:bg-(--raised) dark:hover:text-(--blue) [&_span]:truncate dark:[&_span]:text-(--muted)';
-const navIdle = ' bg-transparent text-[#475467] hover:bg-[#f2f4f7] dark:text-(--ink)';
-const navActive = ' bg-[#eaf2ff] font-semibold text-[#175cd3] dark:bg-(--blue-soft) dark:text-(--blue)';
+const navBase = `${ui.navBase} [&_span]:truncate dark:[&_span]:text-(--muted)`;
+const navIdle = ` ${ui.navIdle}`;
+const navActive = ` ${ui.navActive}`;
 
 // Folders of the mail accounts, listed under "Mail" in the inbox navigation (only once an account is connected).
 export function MailFolders() {

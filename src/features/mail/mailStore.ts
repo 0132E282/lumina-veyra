@@ -1,4 +1,9 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect } from 'react';
+import { eventChannel } from 'redux-saga';
+import { call as sagaCall, delay, race, take, takeLatest } from 'redux-saga/effects';
+import { createAction } from '@reduxjs/toolkit';
+import { createStore } from '@/store/createStore';
+import { runSaga, store } from '@/store';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { messageKey, type ChannelMessage, type ChannelThread } from '@/features/inbox/channel';
 import type { MailServers } from '@/features/mail/mailProviders';
@@ -25,21 +30,41 @@ export type MailState = {
 const LIST_LIMIT = 50;
 const THREAD_MESSAGES = 10;
 const POLL_MS = 60_000;
-const initial: MailState = { folder: 'inbox', loaded: false, busy: false, error: null, accounts: [], threads: [], messages: {}, loadingThread: null };
-
-let state = initial;
-const listeners = new Set<() => void>();
 const meta = new Map<string, ThreadMeta>();
+
+// The inbox list is kept on this device and shown at once on the next start, while the server is asked again in the background
+// (stale-while-revalidate). Avatars are left out (large); they are filled in again after the refresh.
+const CACHE_KEY = 'lumina-mail-cache-v1';
+function loadCache(): ChannelThread[] {
+  try {
+    const cached = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null') as { threads?: ChannelThread[]; meta?: [string, ThreadMeta][] } | null;
+    if (!Array.isArray(cached?.threads)) return [];
+    for (const [key, info] of cached.meta ?? []) meta.set(key, info);
+    return cached.threads;
+  } catch { return []; }
+}
+let savedThreads: ChannelThread[] | null = null;
+// Runs in a saga after every change of the mail state; writes only when the inbox list itself changed.
+function saveCache(value: MailState) {
+  if (value.folder !== 'inbox' || value.threads === savedThreads) return;
+  savedThreads = value.threads;
+  const keys = new Set(value.threads.map((thread) => messageKey(thread.accountId, thread.id)));
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ threads: value.threads.map(({ avatar: _avatar, ...thread }) => thread), meta: [...meta].filter(([key]) => keys.has(key)) }));
+  } catch { /* the cache is optional */ }
+}
+
+const initial: MailState = { folder: 'inbox', loaded: false, busy: false, error: null, accounts: [], threads: loadCache(), messages: {}, loadingThread: null };
+const mailState = createStore<MailState>('mail', initial, { persist: saveCache });
+const current = () => mailState.get();
 const bodies = new Map<string, Fetched>();
 let started = false;
-let refreshing: Promise<void> | null = null;
-let timer: ReturnType<typeof setInterval> | null = null;
+let refreshing: { folder: MailFolder; run: Promise<void> } | null = null;
 let active = false;
 
-function set(patch: Partial<MailState>) { state = { ...state, ...patch }; listeners.forEach((line) => line()); }
-function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
+function set(patch: Partial<MailState>) { mailState.patch(patch); }
 export function useMail(): MailState {
-  const snapshot = useSyncExternalStore(subscribe, () => state);
+  const snapshot = mailState.use();
   useEffect(() => { if (!started) void start(); }, []);
   return snapshot;
 }
@@ -55,7 +80,8 @@ async function start() {
   if (!isTauri()) { set({ loaded: true }); return; }
   try {
     const accounts = await call<Settings[]>('mail_accounts');
-    set({ accounts, loaded: true });
+    const known = new Set(accounts.map((settings) => settings.email));
+    set({ accounts, loaded: true, threads: current().threads.filter((thread) => known.has(thread.accountId)) });
     if (accounts.length) await refresh();
   } catch (error) { set({ loaded: true, error: message(error, 'Không đọc được danh sách tài khoản mail.') }); }
 }
@@ -70,12 +96,12 @@ function addressOf(accountId: string, threadId: string): string | undefined {
   return refs[refs.length - 1]?.fromAddress.trim().toLowerCase();
 }
 function profilePhotos() {
-  return new Map(state.accounts.map(settings => [settings.email.toLowerCase(), settings.picture]));
+  return new Map(current().accounts.map(settings => [settings.email.toLowerCase(), settings.picture]));
 }
 
 function applyAvatars() {
   const profiles = profilePhotos();
-  set({ threads: state.threads.map(thread => {
+  set({ threads: current().threads.map(thread => {
     const address = addressOf(thread.accountId, thread.id);
     const avatar = address && (profiles.get(address) || avatarOf.get(address));
     if ((avatar || undefined) === thread.avatar) return thread;
@@ -92,7 +118,7 @@ async function fillAvatars() {
   try {
     const profiles = profilePhotos();
     const pending = new Set<string>();
-    for (const thread of state.threads) {
+    for (const thread of current().threads) {
       const address = addressOf(thread.accountId, thread.id);
       if (address && !profiles.get(address) && !avatarOf.has(address)) pending.add(address);
     }
@@ -123,10 +149,11 @@ function toThread(accountId: string, thread: RawThread): ChannelThread {
 }
 
 export function refresh(): Promise<void> {
-  if (refreshing) return refreshing;
-  refreshing = (async () => {
-    const accounts = state.accounts;
-    const folder = state.folder;
+  // One refresh per folder at a time; asking for another folder starts at once (the older answer is discarded below).
+  if (refreshing && refreshing.folder === current().folder) return refreshing.run;
+  const folder = current().folder;
+  const run = (async () => {
+    const accounts = current().accounts;
     if (!accounts.length || !isTauri()) return;
     set({ busy: true });
     const threads: ChannelThread[] = [];
@@ -139,15 +166,16 @@ export function refresh(): Promise<void> {
     }));
     // Keep the previous list of an account whose refresh failed instead of blanking it.
     const failed = errors.length > 0;
-    const kept = failed ? state.threads.filter((thread) => !threads.some((node) => node.accountId === thread.accountId)) : [];
-    if (!state.accounts.length) { set({ busy: false }); return; } // removed meanwhile
-    if (state.folder !== folder) { set({ busy: false }); return; } // another folder was chosen meanwhile
+    const kept = failed ? current().threads.filter((thread) => !threads.some((node) => node.accountId === thread.accountId)) : [];
+    if (!current().accounts.length) { set({ busy: false }); return; } // removed meanwhile
+    if (current().folder !== folder) { set({ busy: false }); return; } // another folder was chosen meanwhile
     set({ busy: false, threads: [...threads, ...kept], error: errors[0] ?? null });
     applyAvatars();
     void fillAvatars();
-    await Promise.all(Object.keys(state.messages).map((key) => loadThread(key, true)));
-  })().finally(() => { refreshing = null; });
-  return refreshing;
+    await Promise.all(Object.keys(current().messages).map((key) => loadThread(key, true)));
+  })().finally(() => { if (refreshing?.run === run) refreshing = null; });
+  refreshing = { folder, run };
+  return run;
 }
 
 async function loadThread(key: string, silent: boolean) {
@@ -158,18 +186,18 @@ async function loadThread(key: string, silent: boolean) {
   if (!silent) {
     // Show what the list already knows (sender, subject, snippet) while the full message downloads, instead of a blank pane.
     const last = refs[refs.length - 1];
-    const known = state.messages[key];
-    if (last && (!known || known.length === 0) && !refs.some((ref) => bodies.has(`${accountId}:${state.folder}:${ref.uid}`))) {
+    const known = current().messages[key];
+    if (last && (!known || known.length === 0) && !refs.some((ref) => bodies.has(`${accountId}:${current().folder}:${ref.uid}`))) {
       // A snippet saved earlier can still hold a mail's style rules as text; they are not readable content.
       const snippet = info.snippet.replace(/[#.\w:,>*\s-]+\{[^{}]*\}/g, ' ').replace(/\s+/g, ' ').trim();
       const text = [info.subject, snippet].filter(Boolean).join('\n\n');
-      set({ messages: { ...state.messages, [key]: [{ id: `preview-${last.uid}`, sender: last.self ? 'Bạn' : last.fromName || last.fromAddress || 'Không rõ', text, timestamp: String(last.timestamp), self: last.self }] } });
+      set({ messages: { ...current().messages, [key]: [{ id: `preview-${last.uid}`, sender: last.self ? 'Bạn' : last.fromName || last.fromAddress || 'Không rõ', text, timestamp: String(last.timestamp), self: last.self }] } });
     }
     set({ loadingThread: key });
   }
   try {
     // One connection for every message that is not cached yet (a connection per message made long threads very slow).
-    const folder = state.folder;
+    const folder = current().folder;
     const wanted = refs.filter((ref) => !bodies.has(`${accountId}:${folder}:${ref.uid}`));
     if (wanted.length) {
       const fetched = await call<Fetched[]>('mail_fetch_many', { account: accountId, uids: wanted.map((ref) => ref.uid), folder });
@@ -178,24 +206,24 @@ async function loadThread(key: string, silent: boolean) {
       for (const ref of wanted) if (!bodies.has(`${accountId}:${folder}:${ref.uid}`)) bodies.set(`${accountId}:${folder}:${ref.uid}`, { uid: ref.uid, messageId: ref.messageId, fromName: ref.fromName, fromAddress: ref.fromAddress, to: '', subject: info.subject, timestamp: ref.timestamp, text: '[Thư quá lớn (trên 5 MB), không tải được nội dung.]', html: null, attachments: [], self: ref.self });
     }
     const list: ChannelMessage[] = refs.flatMap((ref) => {
-      const fetched = bodies.get(`${accountId}:${state.folder}:${ref.uid}`);
+      const fetched = bodies.get(`${accountId}:${current().folder}:${ref.uid}`);
       if (!fetched) return [];
       return [{ id: String(fetched.uid), sender: fetched.self ? 'Bạn' : fetched.fromName || fetched.fromAddress || 'Không rõ', text: fetched.text || (fetched.attachments.length ? `[Đính kèm: ${fetched.attachments.map((attachment) => attachment.name).join(', ')}]` : ''), timestamp: String(fetched.timestamp || ref.timestamp), self: fetched.self, mailInfo: { from: fetched.fromAddress, to: fetched.to, attachments: fetched.attachments }, ...(fetched.html ? { html: fetched.html } : {}) }];
     });
-    const sent = (state.messages[key] ?? []).filter((message) => message.id.startsWith('local-') && !list.some((line) => line.self && line.text === message.text));
-    set({ messages: { ...state.messages, [key]: [...list, ...sent] }, error: silent ? state.error : null });
-    if (state.threads.some((thread) => messageKey(thread.accountId, thread.id) === key && thread.unread)) set({ threads: state.threads.map((thread) => messageKey(thread.accountId, thread.id) === key ? { ...thread, unread: false } : thread) });
+    const sent = (current().messages[key] ?? []).filter((message) => message.id.startsWith('local-') && !list.some((line) => line.self && line.text === message.text));
+    set({ messages: { ...current().messages, [key]: [...list, ...sent] }, error: silent ? current().error : null });
+    if (current().threads.some((thread) => messageKey(thread.accountId, thread.id) === key && thread.unread)) set({ threads: current().threads.map((thread) => messageKey(thread.accountId, thread.id) === key ? { ...thread, unread: false } : thread) });
   } catch (error) {
     if (!silent) set({ error: message(error, 'Không tải được thư.') });
   } finally {
-    if (!silent && state.loadingThread === key) set({ loadingThread: null });
+    if (!silent && current().loadingThread === key) set({ loadingThread: null });
   }
 }
 
 export function openThread(accountId: string, threadId: string): Promise<void> {
   const key = messageKey(accountId, threadId);
   // Register the key first so later refreshes keep this thread up to date.
-  if (!state.messages[key]) set({ messages: { ...state.messages, [key]: [] } });
+  if (!current().messages[key]) set({ messages: { ...current().messages, [key]: [] } });
   return loadThread(key, false);
 }
 
@@ -206,7 +234,7 @@ export async function sendReply(accountId: string, threadId: string, text: strin
   const last = info.messages[info.messages.length - 1]!;
   const other = [...info.messages].reverse().find((messageRef) => !messageRef.self);
   // Reply to the last sender; when every message is ours, reuse the recipient of the last sent mail.
-  const to = other?.replyTo || other?.fromAddress || bodies.get(`${accountId}:${state.folder}:${last.uid}`)?.to || '';
+  const to = other?.replyTo || other?.fromAddress || bodies.get(`${accountId}:${current().folder}:${last.uid}`)?.to || '';
   if (!to) { set({ error: 'Không xác định được người nhận để trả lời.' }); return false; }
   try {
     const signed = withSignature(accountId, 'replies', text, html);
@@ -214,7 +242,7 @@ export async function sendReply(accountId: string, threadId: string, text: strin
   } catch (error) { set({ error: message(error, 'Không gửi được thư.') }); return false; }
   const now = Date.now();
   const sent: ChannelMessage = { id: `local-${now}`, sender: 'Bạn', text, timestamp: String(now), self: true, ...(html ? { html } : {}) };
-  set({ error: null, messages: { ...state.messages, [key]: [...(state.messages[key] ?? []), sent] }, threads: state.threads.map((thread) => messageKey(thread.accountId, thread.id) === key ? { ...thread, preview: `${info.subject} - ${text}`.slice(0, 200), timestamp: now } : thread) });
+  set({ error: null, messages: { ...current().messages, [key]: [...(current().messages[key] ?? []), sent] }, threads: current().threads.map((thread) => messageKey(thread.accountId, thread.id) === key ? { ...thread, preview: `${info.subject} - ${text}`.slice(0, 200), timestamp: now } : thread) });
   return true;
 }
 
@@ -245,10 +273,9 @@ export async function connectGoogleMail(clientId: string, clientSecret: string):
 
 /** Switches the list to another folder (inbox, drafts, sent, spam, trash) and loads it. */
 export async function setMailFolder(next: MailFolder): Promise<void> {
-  if (state.folder === next) return;
+  if (current().folder === next) return;
   meta.clear();
   set({ folder: next, threads: [], messages: {}, loadingThread: null, error: null });
-  if (refreshing) await refreshing.catch(() => undefined);
   await refresh();
 }
 
@@ -256,20 +283,32 @@ export async function removeMailAccount(accountId: string): Promise<void> {
   try { await call('mail_remove', { account: accountId }); } catch (error) { set({ error: message(error, 'Không xóa được tài khoản mail.') }); return; }
   for (const key of [...meta.keys()]) if (key.startsWith(`${accountId}:`)) meta.delete(key);
   for (const key of [...bodies.keys()]) if (key.startsWith(`${accountId}:`)) bodies.delete(key);
-  const messages = Object.fromEntries(Object.entries(state.messages).filter(([key]) => !key.startsWith(`${accountId}:`)));
-  set({ accounts: state.accounts.filter((settings) => settings.email !== accountId), threads: state.threads.filter((thread) => thread.accountId !== accountId), messages, error: null });
+  const messages = Object.fromEntries(Object.entries(current().messages).filter(([key]) => !key.startsWith(`${accountId}:`)));
+  set({ accounts: current().accounts.filter((settings) => settings.email !== accountId), threads: current().threads.filter((thread) => thread.accountId !== accountId), messages, error: null });
 }
 
-// Polling runs only while the channel is on screen and the document is visible.
-function syncTimer() {
-  const run = active && document.visibilityState === 'visible';
-  if (run && !timer) timer = setInterval(() => { void refresh(); }, POLL_MS);
-  if (!run && timer) { clearInterval(timer); timer = null; }
+// Polling is a saga: it runs only while the channel is on screen, skips ticks while the window is hidden and refreshes
+// at once when it becomes visible again. Turning it off (or on again) cancels the running loop.
+const mailActive = createAction<boolean>('mail/active');
+const visibility = () => eventChannel<DocumentVisibilityState>((emit) => {
+  const onChange = () => emit(document.visibilityState);
+  document.addEventListener('visibilitychange', onChange);
+  return () => document.removeEventListener('visibilitychange', onChange);
+});
+function* pollMail({ payload: on }: ReturnType<typeof mailActive>) {
+  if (!on) return;
+  const changes: ReturnType<typeof visibility> = yield sagaCall(visibility);
+  try {
+    if (document.visibilityState === 'visible') yield sagaCall(refresh);
+    while (true) {
+      const { tick, change }: { tick?: true; change?: DocumentVisibilityState } = yield race({ tick: delay(POLL_MS, true), change: take(changes) });
+      if (change === 'visible' || (tick && document.visibilityState === 'visible')) yield sagaCall(refresh);
+    }
+  } finally { changes.close(); }
 }
-function onVisibility() { syncTimer(); if (active && document.visibilityState === 'visible') void refresh(); }
+runSaga(function* watchMail() { yield takeLatest(mailActive.type, pollMail); });
 export function setMailActive(next: boolean) {
   if (active === next) return;
   active = next;
-  if (next) { document.addEventListener('visibilitychange', onVisibility); void refresh(); } else document.removeEventListener('visibilitychange', onVisibility);
-  syncTimer();
+  store.dispatch(mailActive(next));
 }

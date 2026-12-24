@@ -23,45 +23,58 @@ function bounded(promise, ms) {
   return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })]).finally(() => clearTimeout(timer));
 }
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-input.on('line', (line) => {
-  let request;
-  try { request = JSON.parse(line); } catch { return; }
-  if (request.action === 'connect') {
+// Mỗi lệnh từ ứng dụng (một dòng JSON trên stdin) có một hàm xử lý riêng; lệnh lạ bị bỏ qua.
+const ACTIONS = {
+  connect(request) {
     cancelConnection = startConnection(adapter, emit, (event) => process.stdout.write(JSON.stringify(event) + '\n', () => process.exit(1)));
-  } else if (request.action === 'restore') {
+  },
+  restore(request) {
     cancelConnection = startConnection(adapter, emit, (event) => process.stdout.write(JSON.stringify(event) + '\n', () => process.exit(1)), 30000, 30000, { credentials: request.credentials, accountId: request.accountId, skipGroups: request.skipGroups === true });
-  } else if (request.action === 'typing') {
+  },
+  typing(request) {
     void adapter.typing(request.threadId, request.group).catch(() => {});
-  } else if (request.action === 'react') {
+  },
+  react(request) {
     const { requestId, threadId, group, messageId, emoji } = request;
     const epoch = sessionEpoch;
     void bounded(adapter.react(threadId, group, messageId, emoji, request.quote), 8000)
       .then(() => { if (epoch === sessionEpoch) emit({ type: 'reaction', requestId, threadId, group, messageId, emoji, actor: 'self' }); })
       .catch(() => emit({ type: 'reaction_error', requestId }));
-  } else if (request.action === 'send') {
+  },
+  send(request) {
     void adapter.send(request.threadId, request.group, request.text, typeof request.quoteId === 'string' ? request.quoteId : undefined, request.quote ?? undefined)
       .then((messageId) => emit({ type: 'sent', requestId: request.requestId, messageId }))
       .catch((error) => emit({ type: 'send_error', requestId: request.requestId, code: sendErrorCode(error), message: 'Chưa xác định kết quả gửi. Kiểm tra Zalo trước khi thử lại.' }));
-  } else if (request.action === 'send_file') {
+  },
+  send_file(request) {
     void adapter.sendFile(request.threadId, request.group, request.filename, Buffer.from(request.data, 'base64'), request.width, request.height)
       .then((messageId) => emit({ type: 'sent', requestId: request.requestId, messageId }))
       .catch((error) => emit({ type: 'send_error', requestId: request.requestId, code: sendErrorCode(error), message: 'Chưa xác định kết quả gửi. Kiểm tra Zalo trước khi thử lại.' }));
-  } else if (request.action === 'group_history') {
+  },
+  group_history(request) {
     const epoch = sessionEpoch;
     void bounded(adapter.groupHistory(request.threadId), 20000)
       .then((messages) => { if (epoch === sessionEpoch) emit({ type: 'group_history', threadId: request.threadId, messages }); })
       .catch(() => { if (epoch === sessionEpoch) emit({ type: 'group_history_error', threadId: request.threadId }); });
-  } else if (request.action === 'verify_direct') {
+  },
+  verify_direct(request) {
     const epoch = sessionEpoch;
     void bounded(adapter.verifyDirect(request.threadId), 10000)
       .then((profile) => { if (epoch === sessionEpoch) { emit({ type: 'direct_verified', threadId: request.threadId }); emit({ type: 'thread_profiles', profiles: [profile] }); } })
       .catch((error) => { if (epoch === sessionEpoch) { const codes = ['DIRECT_REQUEST', 'DIRECT_SESSION', 'DIRECT_FORMAT', 'DIRECT_IDENTITY', 'DIRECT_INCOMPLETE', 'DIRECT_UNAVAILABLE', 'DIRECT_BLOCKED']; const code = codes.includes(error?.code) ? error.code : error?.message === 'timeout' ? 'DIRECT_TIMEOUT' : 'DIRECT_REQUEST'; emit({ type: 'direct_verify_error', threadId: request.threadId, code }); } });
-  } else if (request.action === 'groups_sync') {
+  },
+  groups_sync(request) {
     cancelConnection.syncGroups?.();
-  } else if (request.action === 'disconnect') {
+  },
+  disconnect(request) {
     cancelConnection();
     adapter.disconnect();
     emit({ type: 'disconnected' });
-  }
+  },
+};
+input.on('line', (line) => {
+  let request;
+  try { request = JSON.parse(line); } catch { return; }
+  if (Object.hasOwn(ACTIONS, request.action)) ACTIONS[request.action](request);
 });
 input.on('close', () => { cancelConnection(); adapter.disconnect(); process.exit(0); });

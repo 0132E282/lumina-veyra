@@ -1,4 +1,5 @@
 import { LabelPin, type LabelPins } from '@/features/inbox/ConversationLabels';
+import { ui } from '@/components/ui';
 import { useId, useRef, type ReactNode } from 'react';
 import { Icon } from '@/components/Icon';
 import { useLabels } from '@/features/inbox/labels';
@@ -7,9 +8,6 @@ const tabBase = "flex cursor-pointer items-center gap-1 bg-transparent p-0 text-
 const tab = `${tabBase} h-[42px] border-0 border-b-2 border-transparent aria-pressed:border-current aria-pressed:font-semibold aria-pressed:text-(--blue)`;
 const menuClass = "fixed inset-auto m-0 w-[min(224px,calc(100vw-16px))] overflow-auto rounded-xl border border-(--line) bg-(--surface) p-1.5 text-(--ink) shadow-[0_6px_20px_#0003] [&_button]:flex [&_button]:w-full [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-2 [&_button]:rounded-[7px] [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-2.5 [&_button]:py-[9px] [&_button]:text-left [&_button]:text-sm [&_button]:font-medium [&_button]:text-inherit [&_button]:[overflow-wrap:anywhere] [&_button:is(:hover,:focus-visible,[aria-pressed=true]):enabled]:bg-(--blue-soft) [&_button:is(:hover,:focus-visible,[aria-pressed=true]):enabled]:text-(--blue) [&_button:disabled]:cursor-default [&_button:disabled]:opacity-55 [&_button:last-child]:border-t [&_button:last-child]:border-(--line)";
 const tag = "inline-block h-3 w-4 flex-none rounded-xs [clip-path:polygon(0_0,70%_0,100%_50%,70%_100%,0_100%)]";
-const navBase = "flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 px-2 py-1.5 text-left text-[13px] dark:hover:bg-(--raised) dark:hover:text-(--blue) [&_[data-avatar]]:size-[22px] [&_[data-avatar]]:flex-none [&_[data-avatar]]:text-[11px] [&_span:not([data-avatar])]:truncate dark:[&_span]:text-(--muted)";
-const navIdle = "bg-transparent text-[#475467] hover:bg-[#f2f4f7] dark:text-(--ink)";
-const navActive = "bg-[#eaf2ff] font-semibold text-[#175cd3] dark:bg-(--blue-soft) dark:text-(--blue)";
 
 export type ListFilters = LabelPins & {
   unread: boolean;
@@ -85,11 +83,11 @@ export function LabelShortcuts({ filters }: { filters: ListFilters }) {
   const pinned = labels.filter(label => label.pinnedIn?.includes(filters.pinScope));
   if (!pinned.length) return null;
   return <div className="mt-1.5 grid gap-0.5 border-t border-[#eaecf0] pt-1.5 [&>button:first-child]:justify-between" role="group" aria-label="Lọc theo nhãn">
-    <button className={`${navBase} ${navIdle}`} onClick={filters.manage} aria-label="Quản lý nhãn">
+    <button className={`${ui.navBase} ${ui.navAvatar} [&_span:not([data-avatar])]:truncate dark:[&_span]:text-(--muted) ${ui.navIdle}`} onClick={filters.manage} aria-label="Quản lý nhãn">
       <strong>Nhãn</strong><Icon name="plus" size={16} />
     </button>
     {pinned.map(label => <button key={label.id} title={label.name}
-      className={`${navBase} ${filters.labels.has(label.id) ? navActive : navIdle}`}
+      className={`${ui.navBase} ${ui.navAvatar} [&_span:not([data-avatar])]:truncate dark:[&_span]:text-(--muted) ${filters.labels.has(label.id) ? ui.navActive : ui.navIdle}`}
       aria-pressed={filters.labels.has(label.id)} onClick={() => filters.toggle(label.id)}>
       <i className={`${tag} h-[11px]! w-3.5!`} style={{ background: label.color }} /><span>{label.name}</span>
     </button>)}

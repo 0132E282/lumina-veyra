@@ -94,7 +94,7 @@ export function ChatBubble({ scope, pinned, onPinNote, reactionScope, message, f
     {!message.self && <span className="w-9 flex-none self-end [&_[data-avatar]]:h-9! [&_[data-avatar]]:w-9! [&_[data-avatar]]:text-sm! [.chat-dock-window_&]:w-7 [.chat-dock-window_&_[data-avatar]]:h-7! [.chat-dock-window_&_[data-avatar]]:w-7! [.chat-dock-window_&_[data-avatar]]:text-xs!">{first && avatar}</span>}
     <div className={'relative max-w-[min(70%,560px)] min-w-0 rounded-lg border-0 text-[#101828] [overflow-wrap:anywhere] dark:text-(--ink) [.chat-dock-window_&]:max-w-[82%] [.chat-dock-window_&]:text-sm group-data-[search-hit]/row:outline-2 group-data-[search-hit]/row:outline-offset-2 group-data-[search-hit]/row:outline-[#175cd3] [&_p]:m-0 [&_p]:text-base [&_p]:leading-[1.45] [&_p]:whitespace-pre-wrap dark:[&_p]:text-(--ink) [&_p_svg]:inline-block [&_p_svg]:align-[-2px] '
       + (media ? 'p-0 shadow-none ' : 'px-3 pt-2.5 pb-2 shadow-[0_1px_1px_rgb(16_24_40/8%)] ') + (own && media ? 'flex flex-col items-end ' : '') + bubbleBackground}>
-      {showSender && !message.self && first && <span className="mb-0.5 block text-sm font-medium text-[#667085] dark:text-(--muted)" style={message.senderColor ? { color: message.senderColor } : undefined}>{message.sender || 'Người gửi'}{message.senderBadge && <b className="ml-1.5 rounded bg-[#5865f2] px-1 align-middle text-[10px] leading-4 font-bold text-white">{message.senderBadge}</b>}</span>}
+      {showSender && !message.self && first && <span className="mb-0.5 block text-sm font-medium text-[#667085] dark:text-[#a9afb9]" style={message.senderColor ? { color: message.senderColor } : undefined}>{message.sender || 'Người gửi'}{message.senderBadge && <b className="ml-1.5 rounded bg-[#5865f2] px-1 align-middle text-[10px] leading-4 font-bold text-white">{message.senderBadge}</b>}</span>}
       {pinned && <span className={'pointer-events-none absolute z-[1] grid place-items-center rounded-full border text-white [&_svg]:rotate-35 ' + (media
         ? 'inset-[8px_auto_auto_8px] size-[26px] border-[#ffffff50] bg-[#101828b8] backdrop-blur-[6px]'
         : 'top-[-6px] size-[22px] border-[#ffffffb3] bg-[#2463df] shadow-[0_2px_5px_#0003] ' + (own ? 'right-auto left-[-7px]' : 'right-[-7px]'))} title="Tin đã ghim"><Icon name="pin" size={15} /></span>}
@@ -102,7 +102,7 @@ export function ChatBubble({ scope, pinned, onPinNote, reactionScope, message, f
       {reactionScope && token && !message.delivery && <MessageReactions key={token} icons={message.reactionIcons} own={own} media={media} target={{ ...reactionScope, messageId: token }} />}
       {time && <time className={'text-[13px] ' + (!last ? 'hidden' : media
         ? 'mt-1.5 inline-block rounded-full bg-[rgb(102_112_133/55%)] px-2.5 py-0.5 text-left text-white dark:text-(--muted)'
-        : 'mt-1 block text-left text-[#667085] dark:text-(--muted)')}>{time}</time>}
+        : 'mt-1 block text-left text-[#667085] ' + (own ? 'dark:text-[#b4c3da]' : 'dark:text-[#9aa1ab]'))}>{time}</time>}
     </div>
     {message.delivery
       ? <span role="status" className={statusPill + pillColor}>{message.delivery === 'preview' ? 'Xem trước' : message.delivery === 'failed' ? 'Chưa xác nhận gửi' : 'Đang gửi…'}</span>

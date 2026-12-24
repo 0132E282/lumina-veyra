@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { ui } from '@/components/ui';
 import { closeConnectDialog, refreshProviders, useAi } from "@/features/ai/aiCli";
 import { ProviderKeys, secondaryButton } from "@/features/ai/ProviderKeys";
 
@@ -15,7 +16,7 @@ export function ConnectDialog() {
 
   if (!ai.connectOpen) return null;
   return (
-    <div className="fixed inset-0 z-20 grid place-items-center bg-[rgba(17,22,18,.42)] p-4" onPointerDown={(event) => { if (event.target === event.currentTarget) closeConnectDialog(); }}>
+    <div className={ui.overlay} onPointerDown={(event) => { if (event.target === event.currentTarget) closeConnectDialog(); }}>
       <section className="w-[min(100%,460px)] rounded-[14px] border border-(--line) bg-white p-[22px] shadow-[0_18px_54px_rgba(20,30,60,.24)]" role="dialog" aria-modal="true" aria-labelledby="connect-title">
         <h2 id="connect-title" className="mt-0 mb-2 text-xl text-(--ink)">Kết nối AI</h2>
 

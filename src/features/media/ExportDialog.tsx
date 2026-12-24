@@ -44,7 +44,7 @@ export function ExportDialog({ project, onClose }: { project: VideoProject; onCl
   }
 
   return (
-    <div className="fixed inset-0 z-20 grid place-items-center bg-[rgba(17,22,18,.42)] p-4" onPointerDown={(event) => { if (event.target === event.currentTarget && phase !== "running") onClose(); }}>
+    <div className={ui.overlay} onPointerDown={(event) => { if (event.target === event.currentTarget && phase !== "running") onClose(); }}>
       <section className="w-[min(100%,460px)] rounded-[14px] border border-(--line) bg-white p-[22px] shadow-[0_18px_54px_rgba(20,30,60,.24)] dark:bg-(--surface) dark:text-(--ink) [&_h2]:m-0 [&_h2]:mb-2 [&_h2]:text-xl [&_h2]:text-(--ink)" role="dialog" aria-modal="true" aria-labelledby="export-title">
         <h2 id="export-title">Xuất video</h2>
         {phase === "ready" ? (

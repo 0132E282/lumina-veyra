@@ -26,7 +26,7 @@ use wry::{
     NewWindowResponse, PermissionResponse, Rect, WebView, WebViewBuilder,
 };
 
-const KINDS: [&str; 4] = ["threads", "snapshot", "reaction", "empty"];
+const KINDS: [&str; 5] = ["threads", "snapshot", "reaction", "empty", "file"];
 const MAX_DATA_CHARS: usize = 3_000_000;
 const MAX_MESSAGE_BYTES: usize = 12_000_000;
 const TOOLBAR_HEIGHT: f64 = 40.0;
@@ -77,6 +77,8 @@ enum UserEvent {
     Load(String),
     Report { kind: String, data: String },
     Focus,
+    /// Switch a visible browser to background mode without restarting it (a restart can lose a login that is only kept for the session).
+    Hide,
     Eval(String),
     Quit,
 }
@@ -170,6 +172,14 @@ fn install_edit_menu() {
     std::mem::forget(menu);
 }
 
+/// A hidden window must not be put into App Nap by macOS (timers slow down and the page stops updating).
+#[cfg(target_os = "macos")]
+fn keep_awake() {
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(NSActivityOptions::UserInitiated, &NSString::from_str("Đọc tin chạy nền"));
+    std::mem::forget(activity);
+}
+
 fn read_commands(proxy: EventLoopProxy<UserEvent>) {
     std::thread::spawn(move || {
         for line in std::io::stdin().lines().map_while(Result::ok) {
@@ -177,6 +187,7 @@ fn read_commands(proxy: EventLoopProxy<UserEvent>) {
             let event = match command["command"].as_str() {
                 Some("close") => UserEvent::Quit,
                 Some("focus") => UserEvent::Focus,
+                Some("hide") => UserEvent::Hide,
                 Some("eval") => match command["script"].as_str() { Some(script) => UserEvent::Eval(script.to_owned()), None => continue },
                 _ => continue,
             };
@@ -245,10 +256,7 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
     if config.headless {
         use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
         event_loop.set_activation_policy(ActivationPolicy::Accessory);
-        // Cửa sổ ẩn: không cho macOS đưa tiến trình vào App Nap (đồng hồ chậm lại, trang ngừng cập nhật).
-        use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
-        let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(NSActivityOptions::UserInitiated, &NSString::from_str("Đọc tin Messenger chạy nền"));
-        std::mem::forget(activity);
+        keep_awake();
     }
     #[cfg(target_os = "macos")]
     if !config.headless { install_edit_menu(); }
@@ -301,7 +309,7 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
     let mut shown = String::new();
     let mut last_load = Instant::now();
     let mut browser = Some((toolbar, content));
-    event_loop.run(move |event, _, control_flow| {
+    event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::WaitUntil(Instant::now() + TICK);
         let Some((toolbar, content)) = browser.as_ref() else { return };
         match event {
@@ -324,6 +332,15 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
                 UserEvent::Load(url) => { let _ = content.load_url(&url); }
                 UserEvent::Report { kind, data } => emit(&json!({ "type": "data", "kind": kind, "data": data }).to_string()),
                 UserEvent::Focus => { window.set_visible(true); window.set_minimized(false); window.set_focus(); }
+                UserEvent::Hide => {
+                    window.set_visible(false);
+                    #[cfg(target_os = "macos")]
+                    {
+                        use tao::platform::macos::{ActivationPolicy, EventLoopWindowTargetExtMacOS};
+                        _target.set_activation_policy_at_runtime(ActivationPolicy::Accessory);
+                        keep_awake();
+                    }
+                }
                 // Only a page of an allowed site may be driven by the app.
                 UserEvent::Eval(script) => { if content.url().is_ok_and(|current| host_allowed(&current, &config.hosts)) { let _ = content.evaluate_script(&script); } }
                 UserEvent::Quit => { drop(browser.take()); *control_flow = ControlFlow::Exit; }

@@ -5,7 +5,7 @@ type Endpoint = { url: string; token: string };
 export type PersonalThread = { profile?: string; id: string; name: string; preview: string; ageSeconds: number; /** False when the chat list showed no time we could read. */ hasTime?: boolean; unread: boolean; replied?: boolean | null; firstRequest?: boolean; /** The window showed several people in this chat. */ group?: boolean; members?: number | null; selfUpdate?: { text: string; at: number } | null; hasAvatar: boolean; avatar?: string };
 export type PersonalAccount = { slot: string; id?: string | null; name: string; hasAvatar: boolean; connected: boolean };
 export type PersonalThreads = { account: { id?: string; slot?: string; name: string; hasAvatar: boolean; avatar?: string }; threads: PersonalThread[] };
-export type PersonalMessage = { senderId?: string; reactionToken?: string; reactionIcons?: string; sender: string; text: string; image?: string; hasImage?: boolean; at: number; self: boolean };
+export type PersonalMessage = { senderId?: string; reactionToken?: string; replyToken?: string; reactionIcons?: string; sender: string; text: string; image?: string; hasImage?: boolean; at: number; self: boolean };
 export type PersonalChat = { pending?: boolean; account?: { id?: string | null; slot: string }; thread: { id: string; name: string; preview?: string }; messages: PersonalMessage[] };
 
 let endpoint: Promise<Endpoint> | null = null;
@@ -37,7 +37,7 @@ const threadPath = (id: string) => `/v1/messenger/personal/threads/${encodeURICo
 export const fetchPersonalAccounts = () => request<{ accounts: PersonalAccount[] }>('/v1/messenger/personal/accounts').then((record) => record.accounts);
 export const fetchPersonalThreads = (account: string, avatars: boolean) => request<PersonalThreads>(`/v1/messenger/personal/threads${query(account, avatars ? { avatars: '1' } : {})}`);
 export const fetchPersonalMessages = (account: string, id: string, activate = true) => request<PersonalChat>(`${threadPath(id)}/messages${query(account, activate ? {} : { passive: '1' })}`);
-export const sendPersonalMessage = (account: string, id: string, text: string, typing = false) => request<{ accepted: boolean }>(`${threadPath(id)}/messages${query(account)}`, { method: 'POST', body: JSON.stringify({ text, typing }) });
+export const sendPersonalMessage = (account: string, id: string, text: string, typing = false, reply?: string) => request<{ accepted: boolean }>(`${threadPath(id)}/messages${query(account)}`, { method: 'POST', body: JSON.stringify({ text, typing, ...(reply ? { reply } : {}) }) });
 
 const toBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();

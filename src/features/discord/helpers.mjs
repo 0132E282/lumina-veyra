@@ -48,6 +48,14 @@ export function conversationPreview(conversation) {
   return conversation.kind === 'guild' ? `Kênh trong máy chủ ${conversation.guildName || 'Discord'}` : 'Tin nhắn trực tiếp';
 }
 
+/** Preview of the newest message already read for a conversation ("Bạn: …" for your own); '' when none was read yet. */
+export function lastMessagePreview(messages) {
+  const last = messages?.length ? messages[messages.length - 1] : undefined;
+  if (!last) return '';
+  const text = messageText(last).replace(/\s+/g, ' ').trim() || (messageImage(last) ? '[Ảnh]' : messageFiles(last).length ? '[Tệp]' : '');
+  return text ? (last.self ? 'Bạn: ' : '') + text.slice(0, 120) : '';
+}
+
 export function sortConversations(list) { return [...list].sort((left, right) => right.updatedTime - left.updatedTime); }
 export function sortMessages(list) { return [...list].sort((left, right) => left.createdTime - right.createdTime); }
 export const threadKey = (accountId, conversationId) => `${accountId}:${conversationId}`;

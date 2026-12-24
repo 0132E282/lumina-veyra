@@ -38,3 +38,11 @@ test('attachments become typed placeholders', () => {
   assert.equal(messageKind({ text: '', attachments: [{ kind: 'image', name: null }] }), 'image');
   assert.equal(messageKind({ text: 'x', attachments: [{ kind: 'image', name: null }] }), undefined);
 });
+
+test('fileFromText đọc tin tệp của trang (có hoặc không có dung lượng, và câu cũ)', async () => {
+  const { fileFromText } = await import('./helpers.mjs');
+  assert.deepEqual(fileFromText('[Tệp: CV.pdf (22,97 KB)]'), { name: 'CV.pdf', size: '22,97 KB' });
+  assert.deepEqual(fileFromText('[Tệp: cv (1).pdf]'), { name: 'cv (1).pdf' });
+  assert.deepEqual(fileFromText('Có một file đính kèm, tên là CV.pdf'), { name: 'CV.pdf' });
+  assert.equal(fileFromText('em gửi jd ạ'), null);
+});

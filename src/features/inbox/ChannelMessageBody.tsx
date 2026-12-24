@@ -5,6 +5,7 @@ import { showChatNotice } from '@/features/inbox/ChatNotice';
 import { ChatSticker } from '@/features/inbox/ChatSticker';
 import { ChatBubbleQuote, splitQuotedText } from '@/features/inbox/ChatBubbleQuote';
 import { Icon } from '@/components/Icon';
+import { FileTypeBadge } from '@/features/inbox/ConversationAssets';
 import { sanitizeEmailHtml } from '@/shared/safe-content';
 import type { ChannelMessage } from '@/features/inbox/channel';
 import { ClickableImage } from '@/features/inbox/ClickableImage';
@@ -32,11 +33,11 @@ export function ChannelMessageBody({ message: messageItem }: { message: ChannelM
     {messageItem.reply && <ChatBubbleQuote sender={messageItem.reply.sender} onJump={messageItem.reply.targetId ? () => jumpToMessage(messageItem.reply!.targetId!, messageItem.id) : undefined}>{messageItem.reply.text}</ChatBubbleQuote>}
     {quote && <ChatBubbleQuote sender={quote.sender}>{quote.quote}</ChatBubbleQuote>}
     {!messageItem.rich && pictures}
-    {(messageItem.text || (!messageItem.image && !messageItem.rich)) && (messageItem.rich
+    {(messageItem.text || (!messageItem.image && !messageItem.rich && !messageItem.files?.length)) && (messageItem.rich
       ? <div className="whitespace-pre-wrap [overflow-wrap:anywhere]"><RichMessageText text={quote?.body ?? messageItem.text} mentions={messageItem.mentions} /></div>
       : <p>{messageItem.kind && !messageItem.image && <Icon name={messageItem.kind === 'image' ? 'media' : 'paperclip'} size={15} />} {quote?.body ?? messageItem.text}</p>)}
     {messageItem.rich && pictures}
-    {messageItem.files?.map((name, index) => <div key={index} className="mt-1 flex max-w-[min(360px,100%)] items-center gap-2.5 rounded-lg border border-[#d0d5dd] bg-[#f9fafb] px-3 py-2 text-sm dark:border-(--line) dark:bg-(--raised)"><span className="grid size-8 flex-none place-items-center rounded-md bg-[#eff6ff] text-[#175cd3] dark:bg-(--blue-soft) dark:text-(--blue)" aria-hidden="true"><Icon name="paperclip" size={16} /></span><span className="min-w-0 truncate font-medium" title={name}>{name}</span></div>)}
+    {messageItem.files?.map((name, index) => <div key={index} className="mt-1 flex max-w-[min(360px,100%)] items-center gap-2.5 rounded-lg border border-[#d0d5dd] bg-[#f9fafb] px-3 py-2 text-sm dark:border-(--line) dark:bg-(--raised)"><FileTypeBadge name={name} compact /><span className="grid min-w-0"><span className="truncate font-medium" title={name}>{name}</span>{messageItem.fileSizes?.[index] && <small className="text-xs text-[#667085] dark:text-[#9aa1ab]">{messageItem.fileSizes[index]}</small>}</span></div>)}
     {!!messageItem.reactions?.length && <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5" aria-label="Biểu cảm">{messageItem.reactions.map((reaction) => <span key={reaction.emoji} className="inline-flex h-6 items-center gap-1 text-xs font-semibold text-[#667085] dark:text-(--muted)" title={`${reaction.emoji} · ${reaction.count}`}>{reaction.image ? <img src={reaction.image} alt={reaction.emoji} className="h-4 max-w-7 object-contain" /> : <span className="text-sm leading-none" aria-hidden="true">{reaction.emoji}</span>}{reaction.count}</span>)}</div>}
     {messageItem.embeds?.map((embed, index) => <div key={index} className="mt-1.5 grid max-w-[min(480px,100%)] gap-1 rounded-lg border-l-4 bg-[#f9fafb] px-3 py-2 text-sm dark:bg-(--raised)" style={{ borderLeftColor: embed.color || '#d0d5dd' }}>
       {embed.author && <span className="text-xs font-semibold">{embed.author}</span>}

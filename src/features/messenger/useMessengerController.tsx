@@ -3,10 +3,17 @@ import { parseReadReceipts } from '@/features/messenger/readReceipts';
 import { useMemo, useRef, useState } from 'react';
 import type { ChannelController, ChannelMessage, ChannelThread } from '@/features/inbox/channel';
 import { messageKey } from '@/features/inbox/channel';
-import { isPersonalAccountId, messageBody, messageKind, personalAccountId, personalOwner, previewText, replyWindow } from '@/features/messenger/helpers.mjs';
+import { downloadMessengerFile } from '@/features/messenger/personalFile';
+import { fileFromText, isPersonalAccountId, messageBody, messageKind, personalAccountId, personalOwner, previewText, replyWindow } from '@/features/messenger/helpers.mjs';
 import { MessengerConnectForm } from '@/features/messenger/MessengerConnectForm';
 import { usePersonalMessenger } from '@/features/messenger/usePersonalMessenger';
 import { forgetMessengerPage, openMessengerConversation, refreshAllConversations, sendMessengerText, setMessengerActive, useMessenger, type MessengerMessage } from '@/features/messenger/Messenger';
+
+/** A file message read from the page becomes a file card (name, and size when the page shows it). */
+function fileFields(text: string): Pick<ChannelMessage, 'files' | 'fileSizes'> {
+  const file = fileFromText(text);
+  return file ? { files: [file.name], fileSizes: [file.size ?? ''] } : {};
+}
 
 const STAMP_KEY = 'messenger-personal-stamps';
 function loadStamps(): Record<string, { sig: string; ts: number }> { try { const value = JSON.parse(localStorage.getItem(STAMP_KEY) ?? '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch { return {}; } }
@@ -86,7 +93,7 @@ export function useMessengerController(): ChannelController {
       for (const thread of entry.threads) {
         const live = chat?.thread.id === thread.id && chat.messages.length ? chat.messages : null;
         const rows: ChannelMessage[] = out[messageKey(accountId, thread.id)] = live
-          ? live.map((message, index) => ({ id: `${thread.id}-${index}`, senderId: message.senderId, reactionToken: message.reactionToken, reactionIcons: message.reactionIcons, sender: message.self ? 'Bạn' : message.sender, sticker: !!message.image && message.text === '[Nhãn dán]', text: message.image && (/^Có một /.test(message.text) || message.text === '[Nhãn dán]') ? '' : message.text, timestamp: String(message.at), self: message.self, ...(message.image ? { image: message.image, kind: 'image' as const } : {}) }))
+          ? live.map((message, index) => ({ id: `${thread.id}-${index}`, senderId: message.senderId, reactionToken: message.reactionToken, replyToken: message.replyToken, reactionIcons: message.reactionIcons, sender: message.self ? 'Bạn' : message.sender, sticker: !!message.image && message.text === '[Nhãn dán]', text: message.image && (/^Có một /.test(message.text) || message.text === '[Nhãn dán]') || fileFromText(message.text) ? '' : message.text, timestamp: String(message.at), self: message.self, ...(message.image ? { image: message.image, kind: 'image' as const } : {}), ...fileFields(message.text) }))
           : [];
         const update = pendingSelfUpdate(thread, chat);
         if (update && !(me.outgoing?.slot === entry.slot && me.outgoing.id === thread.id && me.outgoing.text.startsWith(update.text))) {
@@ -125,6 +132,8 @@ export function useMessengerController(): ChannelController {
     accounts: [...accounts.map((account) => ({ id: account.id, name: account.name, connected: !invalid[account.id], unread: (conversations[account.id] ?? []).filter((conversation) => !isAcked(account.id, pageSig(conversation))).reduce((count, conversation) => count + Math.max(conversation.unreadCount ?? 0, 0), 0) })), ...personalEntries.filter((entry) => entry.threads.length).map((entry) => ({ id: personalAccountId(entry.key), backgroundId: personalOwner(entry.account.id), unread: entry.threads.filter((thread) => thread.unread && !isAcked(ownerOf(entry), personalSig(thread))).length, name: entry.account.name || 'Messenger cá nhân', ...(entry.account.avatar ? { avatar: entry.account.avatar } : {}), connected: true }))],
     threads: [...threads, ...personalThreads], messages: mapped,
     loadingThread: me.loading && personalEntries.some((entry) => entry.slot === me.loading!.slot) ? messageKey(personalAccountId(personalEntries.find((entry) => entry.slot === me.loading!.slot)!.key), me.loading.id) : loadingMessages && selectedAccountId && openConversationId ? messageKey(selectedAccountId, openConversationId) : null,
+    fileDownload: (accountId, threadId, message) => isPersonalAccountId(accountId) && message.files?.[0] && message.reactionToken && !message.delivery
+      ? () => downloadMessengerFile(accountId, threadId, message.reactionToken!, message.files![0]!) : null,
     canSendTo: (accountId) => isPersonalAccountId(accountId) ? true : baseCanSend,
     canSend: baseCanSend,
     canSendThread: (accountId, threadId) => isPersonalAccountId(accountId) ||
@@ -146,8 +155,8 @@ export function useMessengerController(): ChannelController {
       for (const entry of personalByAccount(accountId)) ack(ownerOf(entry), entry.threads.filter((thread) => thread.unread && (!threadId || thread.id === threadId)).map(personalSig));
       for (const account of accounts) if (accountId === null || accountId === account.id) ack(account.id, (conversations[account.id] ?? []).filter((conversation) => (conversation.unreadCount ?? 0) > 0 && (!threadId || conversation.id === threadId)).map(pageSig));
     },
-    send: (accountId, threadId, text, _html, typing) => {
-      if (isPersonalAccountId(accountId)) { const entry = entryFor(accountId); return entry ? me.send(entry.slot, threadId, text, typing) : Promise.resolve(false); }
+    send: (accountId, threadId, text, _html, typing, replyTo) => {
+      if (isPersonalAccountId(accountId)) { const entry = entryFor(accountId); return entry ? me.send(entry.slot, threadId, text, typing, replyTo) : Promise.resolve(false); }
       const conversation = conversations[accountId]?.find((conversation) => conversation.id === threadId);
       return conversation ? sendMessengerText(conversation, text, accountId) : Promise.resolve(false);
     },

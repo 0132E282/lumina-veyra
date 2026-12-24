@@ -1,0 +1,13 @@
+node_modules
+dist
+build
+coverage
+package-lock.json
+src-tauri/target
+src-tauri/gen
+src-tauri/**/*.rs
+workers/**/node_modules
+docs/graphify-out
+.agents
+.claude
+.codex

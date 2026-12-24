@@ -1,4 +1,5 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
+import { createStore } from "@/store/createStore";
 
 /**
  * Registry ngữ cảnh cho khung Agent bên phải.
@@ -59,24 +60,18 @@ export interface AgentContextInput {
 export const MAX_CONTEXT_CHARS = 6000;
 
 // A place inside the Agent panel where a screen can show its own controls (the video setup). The panel sets it while it is open.
-let slot: HTMLElement | null = null;
-const slotListeners = new Set<() => void>();
-export function setAgentSlot(element: HTMLElement | null) { if (slot === element) return; slot = element; slotListeners.forEach((listener) => listener()); }
+const slotStore = createStore<HTMLElement | null>('agentSlot', null);
+export function setAgentSlot(element: HTMLElement | null) { if (slotStore.get() === element) return; slotStore.set(element); }
 // Bước của quy trình đang chạy (hoặc sắp chạy, khi chờ người dùng đồng ý); màn hình dùng nó để hiện đúng phần điều khiển của bước đó.
-let stage: string | null = null;
-const stageListeners = new Set<() => void>();
-export function setAgentStage(label: string | null) { if (stage === label) return; stage = label; stageListeners.forEach((listener) => listener()); }
-export function useAgentStage() { return useSyncExternalStore((listener) => { stageListeners.add(listener); return () => { stageListeners.delete(listener); }; }, () => stage); }
-export function useAgentSlot() { return useSyncExternalStore((listener) => { slotListeners.add(listener); return () => { slotListeners.delete(listener); }; }, () => slot); }
+const stageStore = createStore<string | null>('agentStage', null);
+export function setAgentStage(label: string | null) { if (stageStore.get() === label) return; stageStore.set(label); }
+export const useAgentStage = () => stageStore.use();
+export const useAgentSlot = () => slotStore.use();
 
 interface Entry { token: number; meta: Omit<AgentContextInput, "summary" | "actions" | "pipeline" | "dataReply">; get: () => AgentContextInput }
 
-let entries: Entry[] = [];
-let version = 0;
+const entryStore = createStore<Entry[]>('agentEntries', []);
 let seq = 0;
-const listeners = new Set<() => void>();
-const emit = () => { version += 1; listeners.forEach((listener) => listener()); };
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
 export function useAgentContext(input: AgentContextInput) {
   const latest = useRef(input);
@@ -85,15 +80,14 @@ export function useAgentContext(input: AgentContextInput) {
   useEffect(() => {
     const token = ++seq;
     const entry: Entry = { token, meta: { id: input.id, title: input.title, scope: input.scope, priority: input.priority, quickPrompts: prompts ? prompts.split("\u0001") : [] }, get: () => latest.current };
-    entries = [...entries, entry];
-    emit();
-    return () => { entries = entries.filter((item) => item.token !== token); emit(); };
+    entryStore.set([...entryStore.get(), entry]);
+    return () => { entryStore.set(entryStore.get().filter((item) => item.token !== token)); };
   }, [input.id, input.title, input.scope, input.priority, prompts]);
 }
 
 export interface ActiveAgentContext { id: string; title: string; quickPrompts: string[]; summary: () => string; actions: () => AgentAction[]; pipeline: () => AgentPipeline | undefined; dataReply: (text: string) => AgentDataReply | null }
 
-function pick(scope: string | null): Entry | undefined {
+function pick(scope: string | null, entries: Entry[] = entryStore.get()): Entry | undefined {
   const usable = entries.filter((entry) => !entry.meta.scope || entry.meta.scope === scope);
   return usable.reduce<Entry | undefined>((best, entry) => !best || (entry.meta.priority ?? 1) > (best.meta.priority ?? 1) || ((entry.meta.priority ?? 1) === (best.meta.priority ?? 1) && entry.token > best.token) ? entry : best, undefined);
 }
@@ -106,9 +100,7 @@ export function currentAgentContext(scope: string | null): { title: string; summ
 
 /** Ngữ cảnh đang áp dụng cho màn hình `scope`; đổi khi có ngữ cảnh đăng ký/gỡ. */
 export function useActiveAgentContext(scope: string | null): ActiveAgentContext | null {
-  const current = useSyncExternalStore(subscribe, () => version);
-  void current;
-  const entry = pick(scope);
+  const entry = pick(scope, entryStore.use());
   if (!entry) return null;
   return { id: entry.meta.id, title: entry.meta.title, quickPrompts: entry.meta.quickPrompts ?? [], summary: () => entry.get().summary(), actions: () => entry.get().actions ?? [], pipeline: () => entry.get().pipeline, dataReply: (text) => entry.get().dataReply?.(text) ?? null };
 }

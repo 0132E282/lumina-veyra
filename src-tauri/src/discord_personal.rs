@@ -636,6 +636,12 @@ pub fn restore(app: &AppHandle) {
 
 /// Closes the account's browser, deletes its profile folder (the login) and forgets the slot. Lumina's own choices (labels, pins, notes) stay.
 async fn remove_slot(app: &AppHandle, slot: &str) -> Result<(), String> {
+    // Forget the current snapshot before closing the browser: otherwise, when it exits, the app still sees the account as signed in and
+    // reopens it in the background, and deleting the profile right after fails ("Không xóa được phiên Discord").
+    if let Some(state) = SLOTS.get(slot) {
+        state.login_pending.store(false, Ordering::SeqCst);
+        if let Ok(mut snapshot) = state.snapshot.lock() { *snapshot = None; }
+    }
     let (cleaner, target) = (app.clone(), slot.to_owned());
     tauri::async_runtime::spawn_blocking(move || {
         web_profile::stop(CHANNEL, &target);

@@ -1,5 +1,5 @@
 // Conversation labels kept on this device only (nothing is synced to the channel provider).
-import { useSyncExternalStore } from 'react';
+import { createStore } from '../../store/createStore.ts';
 
 export type InboxLabel = { id: string; name: string; color: string; pinnedIn?: string[]; prompts?: Record<string, string> };
 type State = { labels: InboxLabel[]; assigned: Record<string, string[]> };
@@ -15,14 +15,14 @@ export function labelPrompt(label: InboxLabel, account: string) {
 }
 
 export function saveLabelPrompt(id: string, account: string, text: string) {
-  const labels = state.labels.map(label => {
+  const labels = labelStore.get().labels.map(label => {
     if (label.id !== id) return label;
     const prompts = { ...label.prompts };
     if (text.trim()) prompts[account] = text.trim().slice(0, labelPromptLimit);
     else delete prompts[account];
     return { ...label, prompts };
   });
-  commit({ ...state, labels });
+  commit({ ...labelStore.get(), labels });
 }
 
 const fixedLabels: InboxLabel[] = [
@@ -40,13 +40,13 @@ const retiredFamily = new Map([
 ]);
 
 export function moveLabel(source: string, target: string) {
-  const labels = [...state.labels];
+  const labels = [...labelStore.get().labels];
   const from = labels.findIndex(label => label.id === source);
   const to = labels.findIndex(label => label.id === target);
   if (from < 0 || to < 0 || from === to) return;
   const [item] = labels.splice(from, 1);
   labels.splice(to, 0, item!);
-  commit({ ...state, labels });
+  commit({ ...labelStore.get(), labels });
 }
 
 const nameKey = (name: string) => name.trim().normalize('NFC').toLowerCase();
@@ -100,51 +100,50 @@ function load(): State {
     return { labels, assigned };
   } catch { return { labels: restoreLabels([]), assigned: {} }; }
 }
-let state: State = load();
-const listeners = new Set<() => void>();
-function commit(next: State) {
-  state = next;
-  try { localStorage.setItem(KEY, JSON.stringify({ ...state, version: 2 })); } catch { /* Storage is optional. */ }
-  listeners.forEach((fn) => fn());
+function saveLabels(value: State) {
+  try { localStorage.setItem(KEY, JSON.stringify({ ...value, version: 2 })); } catch { /* Storage is optional. */ }
 }
-export const useLabels = () => useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => state);
+const labelStore = createStore<State>('labels', load(), { persist: saveLabels });
+const commit = (next: State) => labelStore.set(next);
+export const useLabels = () => labelStore.use();
 
 const clean = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 30);
 export function createLabel(name: string, color: string): string | null {
   const text = clean(name);
-  if (!text || state.labels.length >= MAX_LABELS || state.labels.some((label) => nameKey(label.name) === nameKey(text))) return null;
+  const { labels } = labelStore.get();
+  if (!text || labels.length >= MAX_LABELS || labels.some((label) => nameKey(label.name) === nameKey(text))) return null;
   const id = crypto.randomUUID();
   const nameLabel = fixedLabels.find(label => nameKey(label.name) === nameKey(text))?.name ?? text;
   const added = { id, name: nameLabel, color: isLabelColor(color) ? color.toLowerCase() : LABEL_COLORS[0]! };
-  commit({ ...state, labels: [...state.labels, added] });
+  commit({ ...labelStore.get(), labels: [...labels, added] });
   return id;
 }
 export function updateLabel(id: string, patch: Partial<Pick<InboxLabel, 'name' | 'color'>>) {
   const name = patch.name === undefined ? undefined : clean(patch.name);
-  if (name !== undefined && (!name || state.labels.some(label => label.id === id ? isFixedLabel(label) : nameKey(label.name) === nameKey(name)))) return;
-  commit({ ...state, labels: state.labels.map((label) => label.id === id ? { ...label, ...(name ? { name } : {}), ...(patch.color && isLabelColor(patch.color) ? { color: patch.color.toLowerCase() } : {}) } : label) });
+  if (name !== undefined && (!name || labelStore.get().labels.some(label => label.id === id ? isFixedLabel(label) : nameKey(label.name) === nameKey(name)))) return;
+  commit({ ...labelStore.get(), labels: labelStore.get().labels.map((label) => label.id === id ? { ...label, ...(name ? { name } : {}), ...(patch.color && isLabelColor(patch.color) ? { color: patch.color.toLowerCase() } : {}) } : label) });
 }
 export function deleteLabel(id: string) {
   const assigned: Record<string, string[]> = {};
-  for (const [thread, list] of Object.entries(state.assigned)) { const kept = list.filter((item) => item !== id); if (kept.length) assigned[thread] = kept; }
-  commit({ ...state, labels: state.labels.filter((label) => label.id !== id), assigned });
+  for (const [thread, list] of Object.entries(labelStore.get().assigned)) { const kept = list.filter((item) => item !== id); if (kept.length) assigned[thread] = kept; }
+  commit({ ...labelStore.get(), labels: labelStore.get().labels.filter((label) => label.id !== id), assigned });
 }
 export function toggleLabel(thread: string, labelId: string) {
-  const list = state.assigned[thread] ?? [];
+  const list = labelStore.get().assigned[thread] ?? [];
   const next = list.includes(labelId) ? list.filter((id) => id !== labelId) : [...list, labelId];
-  const assigned = { ...state.assigned };
+  const assigned = { ...labelStore.get().assigned };
   if (next.length) assigned[thread] = next; else delete assigned[thread];
-  commit({ ...state, assigned });
+  commit({ ...labelStore.get(), assigned });
 }
 /** Adds or removes one label on many conversations in one save. */
 export function setLabelOnMany(threads: string[], labelId: string, on: boolean) {
-  const assigned = { ...state.assigned };
+  const assigned = { ...labelStore.get().assigned };
   for (const thread of threads) {
     const list = assigned[thread] ?? [];
     const next = on ? (list.includes(labelId) ? list : [...list, labelId]) : list.filter((id) => id !== labelId);
     if (next.length) assigned[thread] = next; else delete assigned[thread];
   }
-  commit({ ...state, assigned });
+  commit({ ...labelStore.get(), assigned });
 }
 // One id -> label Map per labels array; every commit makes a new array, so the cache never goes stale.
 const labelIndexes = new WeakMap<InboxLabel[], Map<string, InboxLabel>>();
@@ -160,10 +159,10 @@ export const labelsOf = (current: State, thread: string) => {
 
 // Sidebar shortcuts belong to the current Lumina view, independently of label assignments.
 export function toggleLabelPin(id: string, scope: string) {
-  const labels = state.labels.map(label => {
+  const labels = labelStore.get().labels.map(label => {
     if (label.id !== id) return label;
     const pins = label.pinnedIn ?? [];
     return { ...label, pinnedIn: pins.includes(scope) ? pins.filter(key => key !== scope) : [...pins, scope] };
   });
-  commit({ ...state, labels });
+  commit({ ...labelStore.get(), labels });
 }

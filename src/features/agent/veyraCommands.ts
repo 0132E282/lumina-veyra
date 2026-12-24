@@ -19,25 +19,34 @@ const QUESTION = /^(?:có ai|co ai|ai |tóm tắt|tom tat|liệt kê|liet ke|vi�
 /** Đọc ô soạn tin: nếu bắt đầu bằng "@veyra" (tag trợ lý AI) hoặc lệnh "/…" của Veyra AI thì trả về việc cần làm, ngược lại null. */
 export function veyraIntent(draft: string): VeyraIntent | null {
   const mention = MENTION.exec(draft);
-  if (mention) {
-    const rest = mention[1]!.trim();
-    if (!rest) return { kind: "reply", text: "" };
-    return parseCommand("/" + rest) ?? (QUESTION.test(rest) || rest.endsWith("?") ? { kind: "ask", text: rest } : { kind: "reply", text: rest });
+  if (!mention) {
+    // Dấu "/" chỉ dành cho đặt lịch và ghi chú; mọi yêu cầu khác gọi trợ lý bằng @veyra.
+    const slash = parseCommand(draft);
+    return slash?.kind === "schedule" || slash?.kind === "note" ? slash : null;
   }
-  // Dấu "/" chỉ dành cho đặt lịch và ghi chú; mọi yêu cầu khác gọi trợ lý bằng @veyra.
-  const slash = parseCommand(draft);
-  return slash && (slash.kind === "schedule" || slash.kind === "note") ? slash : null;
+  const rest = mention[1]!.trim();
+  if (!rest) return { kind: "reply", text: "" };
+  const isQuestion = QUESTION.test(rest) || rest.endsWith("?");
+  return parseCommand("/" + rest) ?? { kind: isQuestion ? "ask" : "reply", text: rest };
 }
 
+// Mỗi lệnh: biểu thức nhận ra và cách tạo việc từ phần chữ gõ thêm. Thứ tự là thứ tự ưu tiên.
+const withExtra = (base: string, extra: string) => [base, extra].filter(Boolean).join(" ");
+const COMMANDS: [RegExp, (extra: string) => VeyraIntent][] = [
+  [SCHEDULE, (extra) => ({ kind: "schedule", text: extra, needsText: true })],
+  [NOTE, (extra) => ({ kind: "note", text: extra })],
+  [ASK, (extra) => ({ kind: "ask", text: extra, needsText: true })],
+  [SUMMARY, (extra) => ({ kind: "ask", text: withExtra(ASK_REQUESTS.summary, extra) })],
+  [TODO, (extra) => ({ kind: "ask", text: withExtra(ASK_REQUESTS.todo, extra) })],
+  [WHO, () => ({ kind: "ask", text: ASK_REQUESTS.who })],
+  [REPLY, (extra) => ({ kind: "reply", text: extra })],
+];
+
 function parseCommand(draft: string): VeyraIntent | null {
-  let match = SCHEDULE.exec(draft);
-  if (match) return { kind: "schedule", text: match[1]!.trim(), needsText: true };
-  if ((match = NOTE.exec(draft))) return { kind: "note", text: match[1]!.trim() };
-  if ((match = ASK.exec(draft))) return { kind: "ask", text: match[1]!.trim(), needsText: true };
-  if ((match = SUMMARY.exec(draft))) return { kind: "ask", text: [ASK_REQUESTS.summary, match[1]!.trim()].filter(Boolean).join(" ") };
-  if ((match = TODO.exec(draft))) return { kind: "ask", text: [ASK_REQUESTS.todo, match[1]!.trim()].filter(Boolean).join(" ") };
-  if ((match = WHO.exec(draft))) return { kind: "ask", text: ASK_REQUESTS.who };
-  if ((match = REPLY.exec(draft))) return { kind: "reply", text: match[1]!.trim() };
+  for (const [pattern, build] of COMMANDS) {
+    const match = pattern.exec(draft);
+    if (match) return build(match[1]!.trim());
+  }
   return null;
 }
 

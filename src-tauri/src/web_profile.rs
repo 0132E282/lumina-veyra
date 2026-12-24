@@ -243,6 +243,8 @@ pub fn stop_all() {
 pub fn ensure(app: &AppHandle, launch: &Launch, handler: Handler) -> Result<(), String> {
     match mode_of(launch.channel, launch.slot) {
         Some(current) if current == launch.mode => Ok(()),
+        // Visible -> background: hide the same window (no restart), so a login that only lives for the session is kept.
+        Some(Mode::Headed) if launch.mode == Mode::Headless && hide(launch.channel, launch.slot).is_ok() => Ok(()),
         Some(_) => { stop(launch.channel, launch.slot); start(app, launch, handler) }
         None => start(app, launch, handler),
     }
@@ -253,6 +255,13 @@ fn send(channel: &str, slot: &str, command: &Value) -> Result<(), String> {
         .get(&key_of(channel, slot)).map(|running| running.stdin.clone()).ok_or("Trình duyệt của tài khoản này chưa chạy.")?;
     let mut input = stdin.lock().map_err(|_| "Không quản lý được Trình duyệt Lumina.")?;
     writeln!(input, "{command}").map_err(|_| "Mất kết nối Trình duyệt Lumina.".to_owned())
+}
+
+/// Hides the visible browser window and keeps the process (and its page) running in the background.
+fn hide(channel: &str, slot: &str) -> Result<(), String> {
+    send(channel, slot, &json!({ "command": "hide" }))?;
+    if let Ok(mut running) = RUNNING.lock() { if let Some(entry) = running.get_mut(&key_of(channel, slot)) { entry.mode = Mode::Headless; } }
+    Ok(())
 }
 
 /// Brings the account's visible browser window to the front.

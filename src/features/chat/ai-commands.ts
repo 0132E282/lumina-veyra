@@ -1,3 +1,5 @@
+import { COMMAND_INSTRUCTIONS } from '../../prompts/commands.ts';
+
 export const commands = [
   ['/read', 'Đọc tin gần đây trên máy'],
   ['/profile', 'Xem hồ sơ liên hệ'],
@@ -13,8 +15,8 @@ export function parseCommand(input: string) {
   const name = raw === 'writing' || raw === 'wrating' || raw === 'reating' ? 'write' : raw === 'reading' ? 'read' : raw;
   const task = match ? input.trimStart().slice(match[0].length).trim() : input.trim();
   const local = name === 'read' || name === 'profile' || name === 'group';
-  const instruction = name === 'write' || name === 'message' ? 'Soạn đúng một bản nháp theo yêu cầu. Chỉ trả về nội dung để gửi, không tiêu đề, lời dẫn, Markdown hay phương án khác. Không gửi đi. Không bịa thông tin.'
-    : name === 'summary' ? 'Tóm tắt nội dung thành các ý chính. Chỉ dùng thông tin được cung cấp.' : '';
+  const instruction = name === 'write' || name === 'message' ? COMMAND_INSTRUCTIONS.write
+    : name === 'summary' ? COMMAND_INSTRUCTIONS.summary : '';
   return { name, task, local, instruction };
 }
 

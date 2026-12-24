@@ -5,6 +5,7 @@ export function sortConversations<T extends { updatedTime: number }>(list: T[]):
 export function mergeMessages(previous: MessengerMessage[], incoming: MessengerMessage[]): MessengerMessage[];
 export function replyWindow(messages: MessengerMessage[], now: number): { known: boolean; open: boolean; lastCustomerAt: number };
 export function isInvalidTokenError(text: string | null | undefined): boolean;
+export function fileFromText(text: string | undefined): { name: string; size?: string } | null;
 export function attachmentLabel(attachment: MessengerAttachment): string;
 export function previewText(snippet: string | null | undefined, unreadCount: number | null): string;
 export function threadKey(accountId: string, conversationId: string): string;

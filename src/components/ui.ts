@@ -28,5 +28,12 @@ export const ui = {
   dotOff: "size-2 rounded-full bg-[#98a2b3]",
   accountActions: "flex flex-wrap items-center gap-2",
   settingsError: "my-3 text-sm text-[#b42318]",
+  // Mục điều hướng ở thanh trái (thư mục, tài khoản, nhãn): navBase + navIdle/navActive; avatar nhỏ ghép thêm navAvatar.
+  navBase: "flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 px-2 py-1.5 text-left text-[13px] dark:hover:bg-(--raised) dark:hover:text-(--blue)",
+  navAvatar: "[&_[data-avatar]]:size-[22px] [&_[data-avatar]]:flex-none [&_[data-avatar]]:text-[11px]",
+  navIdle: "bg-transparent text-[#475467] hover:bg-[#f2f4f7] dark:text-(--ink)",
+  navActive: "bg-[#eaf2ff] font-semibold text-[#175cd3] dark:bg-(--blue-soft) dark:text-(--blue)",
+  // Lớp phủ tối của hộp thoại tự dựng (không dùng <dialog>).
+  overlay: "fixed inset-0 z-20 grid place-items-center bg-[rgba(17,22,18,.42)] p-4",
   closeX: "grid size-[30px] flex-none cursor-pointer place-items-center rounded-lg border-0 bg-transparent p-0 text-[#475467] hover:bg-[#f2f4f7] dark:text-(--muted)",
 };
