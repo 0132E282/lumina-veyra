@@ -15,9 +15,13 @@ export function createStore<T>(name: string, initial: T, options: StoreOptions<T
   const get = () => (store.getState().stores as Record<string, unknown>)[name] as T;
   return {
     get,
-    set: (next: T) => { store.dispatch(storeSet({ name, value: next })); },
+    set: (next: T) => {
+      store.dispatch(storeSet({ name, value: next }));
+    },
     /** Gộp patch vào giá trị hiện tại (chỉ cho kiểu object). */
-    patch: (changes: Partial<T>) => { store.dispatch(storeSet({ name, value: { ...get(), ...changes } })); },
+    patch: (changes: Partial<T>) => {
+      store.dispatch(storeSet({ name, value: { ...get(), ...changes } }));
+    },
     subscribe: (listener: () => void) => store.subscribe(listener),
     use: () => useSelector(get),
   };

@@ -1,5 +1,11 @@
 /** Lower case without accents, so "phuc" finds "Phúc". */
-export const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+export const fold = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
 
 export type SearchResult = {
   key: string;
@@ -18,4 +24,7 @@ export type SearchResult = {
 };
 
 /** Titles first, then message matches; newest first inside each group. */
-export const rankResults = (results: SearchResult[]) => [...results].sort((left, right) => Number(right.match === 'name') - Number(left.match === 'name') || right.timestamp - left.timestamp);
+export const rankResults = (results: SearchResult[]) =>
+  [...results].sort(
+    (left, right) => Number(right.match === 'name') - Number(left.match === 'name') || right.timestamp - left.timestamp,
+  );

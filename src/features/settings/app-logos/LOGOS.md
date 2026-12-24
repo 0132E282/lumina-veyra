@@ -4,15 +4,15 @@ Logo nhúng sẵn trong app (không tải từ mạng lúc chạy). Mỗi tệp 
 
 Nguồn: gói npm `simple-icons` v16.41.0 (https://simpleicons.org), giấy phép CC0-1.0 (phạm vi công cộng). Chỉ đổi màu tô sang trắng.
 
-| Tệp | Ứng dụng |
-| --- | --- |
-| github.svg | GitHub |
-| notion.svg | Notion |
-| sentry.svg | Sentry |
-| stripe.svg | Stripe |
-| linear.svg | Linear |
-| figma.svg | Figma |
-| hubspot.svg | HubSpot |
+| Tệp         | Ứng dụng |
+| ----------- | -------- |
+| github.svg  | GitHub   |
+| notion.svg  | Notion   |
+| sentry.svg  | Sentry   |
+| stripe.svg  | Stripe   |
+| linear.svg  | Linear   |
+| figma.svg   | Figma    |
+| hubspot.svg | HubSpot  |
 
 Canva, Slack, monday.com: simple-icons không có và chưa có nguồn công bố rõ giấy phép, nên `canva.svg`, `slack.svg`, `monday.svg` là biểu tượng trung tính do Lumina tự vẽ (vòng tròn, dấu #, ba chấm), không phải logo chính thức.
 

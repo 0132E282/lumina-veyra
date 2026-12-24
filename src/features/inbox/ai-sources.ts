@@ -1,18 +1,32 @@
-import { createStore } from '@/store/createStore';
-import { createContext } from 'react';
 import { foldName, parseMention } from '@/features/chat/ai-commands';
 import { hasMultipleSenders, messageKey, type ChannelController } from '@/features/inbox/channel';
 import type { ZaloChatMessage } from '@/features/inbox/ConversationZaloPersonalView';
 import { isPersonalAccountId } from '@/features/messenger/helpers.mjs';
+import { createStore } from '@/store/createStore';
+import { createContext } from 'react';
 
-export type Source = { media?: string[]; send?: (text: string) => Promise<boolean>; accountKey: string; threadKey: string; channel: ChannelController['channel'] | 'zalo'; id: string; name: string; owner: string; group: boolean; info: string; lines: string[] };
+export type Source = {
+  media?: string[];
+  send?: (text: string) => Promise<boolean>;
+  accountKey: string;
+  threadKey: string;
+  channel: ChannelController['channel'] | 'zalo';
+  id: string;
+  name: string;
+  owner: string;
+  group: boolean;
+  info: string;
+  lines: string[];
+};
 type Sources = () => Source[];
 const sourceStore = createStore<Sources | undefined>('aiSources', undefined);
 
 // The mounted inbox owns these references. Build the list only while using @.
 export function registerSources(get: Sources) {
   sourceStore.set(get);
-  return () => { if (sourceStore.get() === get) sourceStore.set(undefined); };
+  return () => {
+    if (sourceStore.get() === get) sourceStore.set(undefined);
+  };
 }
 export const sourceSnapshot = () => sourceStore.get();
 export const subscribeSources = (fn: () => void) => sourceStore.subscribe(fn);
@@ -24,18 +38,23 @@ function append(source: Source, message: { sender: string; self: boolean; text: 
 }
 
 type ZaloData = {
-  attachments?: Record<string,{preview?:string}>;
-  status: string; verifiedDirect: string[]; verifiedGroups: string[];
+  attachments?: Record<string, { preview?: string }>;
+  status: string;
+  verifiedDirect: string[];
+  verifiedGroups: string[];
   onSend: (thread: { threadId: string; group: boolean }, text: string) => Promise<boolean>;
-  selectedAccount: string | null; accounts: { id: string; name: string | null }[];
-  messages: ZaloChatMessage[]; groups: { id: string; name: string | null }[];
-  threadProfiles: Record<string, { name?: string }>; friends: string[] | null;
+  selectedAccount: string | null;
+  accounts: { id: string; name: string | null }[];
+  messages: ZaloChatMessage[];
+  groups: { id: string; name: string | null }[];
+  threadProfiles: Record<string, { name?: string }>;
+  friends: string[] | null;
 };
 export function inboxSources(zalo: ZaloData, channels: ChannelController[]) {
   const rows: Source[] = [];
   const account = zalo.selectedAccount;
   if (account) {
-    const owner = 'Zalo · ' + (zalo.accounts.find(item => item.id === account)?.name || account);
+    const owner = 'Zalo · ' + (zalo.accounts.find((item) => item.id === account)?.name || account);
     const verified = [new Set(zalo.verifiedDirect), new Set(zalo.verifiedGroups)] as const;
     const friends = new Set(zalo.friends);
     const byThread = new Map<string, Source>();
@@ -47,21 +66,35 @@ export function inboxSources(zalo: ZaloData, channels: ChannelController[]) {
         if (!group && name && !profile?.name) row.name = name;
         return row;
       }
-      const next: Source = { channel: 'zalo', accountKey: 'zalo:' + account, threadKey: key, id: JSON.stringify(['zalo', account, key]), owner, group,
+      const next: Source = {
+        channel: 'zalo',
+        accountKey: 'zalo:' + account,
+        threadKey: key,
+        id: JSON.stringify(['zalo', account, key]),
+        owner,
+        group,
         name: profile?.name || name || (group ? 'Nhóm ' : 'Liên hệ ') + id,
-        info: !group && friends.has(id) ? 'Bạn bè' : '', lines: [] };
+        info: !group && friends.has(id) ? 'Bạn bè' : '',
+        lines: [],
+      };
       if (zalo.status === 'Đã kết nối · thử nghiệm' && verified[group ? 1 : 0].has(id))
-        next.send = text => zalo.onSend({ threadId: id, group }, text);
+        next.send = (text) => zalo.onSend({ threadId: id, group }, text);
       byThread.set(key, next);
       return next;
     }
     for (const group of zalo.groups) get(group.id, true, group.name ?? undefined);
     for (const chatMessage of zalo.messages) {
       if (chatMessage.accountId && chatMessage.accountId !== account) continue;
-      const row = get(chatMessage.threadId, chatMessage.group, chatMessage.group || chatMessage.self ? undefined : chatMessage.sender);
+      const row = get(
+        chatMessage.threadId,
+        chatMessage.group,
+        chatMessage.group || chatMessage.self ? undefined : chatMessage.sender,
+      );
       const preview = zalo.attachments?.[row.threadKey + ':' + chatMessage.id]?.preview;
-      if (preview && !chatMessage.accountId && zalo.status === 'Đã kết nối · thử nghiệm') (row.media ??= []).push(preview);
-      if (chatMessage.group && !chatMessage.self && chatMessage.senderId && chatMessage.sender) get(chatMessage.senderId, false, chatMessage.sender);
+      if (preview && !chatMessage.accountId && zalo.status === 'Đã kết nối · thử nghiệm')
+        (row.media ??= []).push(preview);
+      if (chatMessage.group && !chatMessage.self && chatMessage.senderId && chatMessage.sender)
+        get(chatMessage.senderId, false, chatMessage.sender);
       if (!chatMessage.kind && !chatMessage.unsupported) append(row, chatMessage);
     }
     for (const [key, profile] of Object.entries(zalo.threadProfiles)) {
@@ -70,24 +103,39 @@ export function inboxSources(zalo: ZaloData, channels: ChannelController[]) {
     rows.push(...byThread.values());
   }
   for (const controller of channels) {
-    const owners = new Map(controller.accounts.map(account => [account.id, account]));
+    const owners = new Map(controller.accounts.map((account) => [account.id, account]));
     for (const thread of controller.threads) {
       const account = owners.get(thread.accountId);
       if (!account || (isPersonalAccountId(account.id) && !account.backgroundId)) continue;
       const messages = controller.messages[messageKey(account.id, thread.id)] ?? [];
-      const row: Source = { channel: controller.channel, accountKey: account.backgroundId || controller.channel + ':' + account.id, threadKey: thread.id, id: JSON.stringify([controller.channel, account.backgroundId || account.id, thread.id]),
-        owner: controller.label + ' · ' + (controller.channel === 'mail' ? account.id : account.name || account.id), name: thread.name,
-        group: thread.mail ? thread.mail.senders.length > 1 : thread.group ?? hasMultipleSenders(messages),
-        info: thread.mail ? [thread.mail.subject, ...thread.mail.senders].filter(Boolean).join(' · ') : '', lines: [] };
-      if (controller.channel === 'messenger' && account.connected && (controller.canSendThread?.(account.id, thread.id) ?? controller.canSendTo?.(account.id) ?? controller.canSend))
-        row.send = text => controller.send(account.id, thread.id, text);
+      const row: Source = {
+        channel: controller.channel,
+        accountKey: account.backgroundId || controller.channel + ':' + account.id,
+        threadKey: thread.id,
+        id: JSON.stringify([controller.channel, account.backgroundId || account.id, thread.id]),
+        owner: controller.label + ' · ' + (controller.channel === 'mail' ? account.id : account.name || account.id),
+        name: thread.name,
+        group: thread.mail ? thread.mail.senders.length > 1 : (thread.group ?? hasMultipleSenders(messages)),
+        info: thread.mail ? [thread.mail.subject, ...thread.mail.senders].filter(Boolean).join(' · ') : '',
+        lines: [],
+      };
+      if (
+        controller.channel === 'messenger' &&
+        account.connected &&
+        (controller.canSendThread?.(account.id, thread.id) ?? controller.canSendTo?.(account.id) ?? controller.canSend)
+      )
+        row.send = (text) => controller.send(account.id, thread.id, text);
       if (controller.channel !== 'mail' && account.connected) {
         for (const message of messages) if (message.image) (row.media ??= []).push(message.image);
       }
-      for (const message of messages) if (!message.kind && !message.delivery) {
-        if (controller.channel === 'mail') row.lines.push((message.id.startsWith('preview-') ? 'Xem trước · ' : '') + message.sender + ' · ' + message.text);
-        else append(row, message);
-      }
+      for (const message of messages)
+        if (!message.kind && !message.delivery) {
+          if (controller.channel === 'mail')
+            row.lines.push(
+              (message.id.startsWith('preview-') ? 'Xem trước · ' : '') + message.sender + ' · ' + message.text,
+            );
+          else append(row, message);
+        }
       if (!messages.length && thread.preview) row.lines.push('Xem trước · ' + thread.preview.slice(0, 600));
       rows.push(row);
     }
@@ -98,9 +146,15 @@ export function inboxSources(zalo: ZaloData, channels: ChannelController[]) {
 export type AIStart = { name: string; sourceId: string; draft: string };
 export const OpenAIChat = createContext<((request: AIStart) => void) | null>(null);
 
-export function findSources(rows: Source[], mention: NonNullable<ReturnType<typeof parseMention>>, command?: string, accountKey?: string) {
+export function findSources(
+  rows: Source[],
+  mention: NonNullable<ReturnType<typeof parseMention>>,
+  command?: string,
+  accountKey?: string,
+) {
   const { query, channel } = mention;
-  const first: Source[] = [], rest: Source[] = [];
+  const first: Source[] = [],
+    rest: Source[] = [];
   for (const row of rows) {
     if ((accountKey && row.accountKey !== accountKey) || (channel && channel !== row.channel)) continue;
     if (command === 'message' && !row.send) continue;

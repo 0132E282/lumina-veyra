@@ -30,6 +30,8 @@ export async function shareContent(content: Content): Promise<string> {
     await copyImage(content.src);
     return 'Đã sao chép ảnh để bạn dán vào cuộc trò chuyện khác.';
   } catch (error) {
-    return error instanceof DOMException && error.name === 'AbortError' ? '' : 'Không chia sẻ được. Hãy kiểm tra quyền chia sẻ và sao chép.';
+    return error instanceof DOMException && error.name === 'AbortError'
+      ? ''
+      : 'Không chia sẻ được. Hãy kiểm tra quyền chia sẻ và sao chép.';
   }
 }

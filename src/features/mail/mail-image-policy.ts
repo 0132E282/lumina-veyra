@@ -10,8 +10,10 @@ type Store = Record<string, string[]>;
 function read(): Store {
   try {
     const parsed: JsonValue = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Store : {};
-  } catch { return {}; }
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Store) : {};
+  } catch {
+    return {};
+  }
 }
 
 const norm = (value: string) => value.trim().toLowerCase();
@@ -22,11 +24,16 @@ export function remoteImagesAllowed(account: string, sender: string): boolean {
 }
 
 export function allowRemoteImagesFrom(account: string, sender: string): void {
-  const accountKey = norm(account), who = norm(sender);
+  const accountKey = norm(account),
+    who = norm(sender);
   if (!accountKey || !who) return;
   const store = read();
   const list = store[accountKey] ?? [];
   if (list.includes(who)) return;
   store[accountKey] = [...list, who].slice(-500);
-  try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* storage full or unavailable: the choice then only lasts for this view */ }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(store));
+  } catch {
+    /* storage full or unavailable: the choice then only lasts for this view */
+  }
 }

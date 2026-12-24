@@ -10,29 +10,45 @@ function load(namespace: string): Drafts {
   try {
     const value = JSON.parse(localStorage.getItem(KEY + namespace) ?? '{}');
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-    return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !!entry[1].trim()));
-  } catch { return {}; }
+    return Object.fromEntries(
+      Object.entries(value).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string' && !!entry[1].trim(),
+      ),
+    );
+  } catch {
+    return {};
+  }
 }
 
 /** Như `useState` cho bản nháp theo hội thoại, nhưng giữ lại sau khi đóng app và tách riêng theo `namespace` (kênh + tài khoản). */
 export function usePersistedDrafts(namespace: string): [Drafts, Dispatch<SetStateAction<Drafts>>] {
   const [state, setState] = useState(() => ({ namespace, drafts: load(namespace) }));
-  useEffect(() => { setState((previous) => previous.namespace === namespace ? previous : { namespace, drafts: load(namespace) }); }, [namespace]);
-  const drafts = state.namespace === namespace ? state.drafts : {};
-  const setDrafts = useCallback<Dispatch<SetStateAction<Drafts>>>((action) => {
-    setState((previous) => {
-      const base = previous.namespace === namespace ? previous.drafts : load(namespace);
-      return { namespace, drafts: typeof action === 'function' ? action(base) : action };
-    });
+  useEffect(() => {
+    setState((previous) => (previous.namespace === namespace ? previous : { namespace, drafts: load(namespace) }));
   }, [namespace]);
+  const drafts = state.namespace === namespace ? state.drafts : {};
+  const setDrafts = useCallback<Dispatch<SetStateAction<Drafts>>>(
+    (action) => {
+      setState((previous) => {
+        const base = previous.namespace === namespace ? previous.drafts : load(namespace);
+        return { namespace, drafts: typeof action === 'function' ? action(base) : action };
+      });
+    },
+    [namespace],
+  );
   useEffect(() => {
     if (state.namespace !== namespace) return;
     const timer = window.setTimeout(() => {
-      const entries = Object.entries(state.drafts).filter(([, text]) => text.trim()).slice(-MAX_THREADS).map(([thread, text]) => [thread, text.slice(0, MAX_LENGTH)]);
+      const entries = Object.entries(state.drafts)
+        .filter(([, text]) => text.trim())
+        .slice(-MAX_THREADS)
+        .map(([thread, text]) => [thread, text.slice(0, MAX_LENGTH)]);
       try {
         if (entries.length) localStorage.setItem(KEY + namespace, JSON.stringify(Object.fromEntries(entries)));
         else localStorage.removeItem(KEY + namespace);
-      } catch { /* Bản nháp chỉ là tiện ích; bỏ qua khi không lưu được. */ }
+      } catch {
+        /* Bản nháp chỉ là tiện ích; bỏ qua khi không lưu được. */
+      }
     }, 400);
     return () => window.clearTimeout(timer);
   }, [state, namespace]);

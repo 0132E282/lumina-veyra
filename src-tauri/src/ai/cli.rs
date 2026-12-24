@@ -474,11 +474,11 @@ fn prune_finished(map: &mut HashMap<String, Arc<Job>>) {
 }
 
 fn openai_key() -> Option<String> {
-    crate::secrets::get("OPENAI_API_KEY")
+    crate::storage::secrets::get("OPENAI_API_KEY")
 }
 
 fn anthropic_key() -> Option<String> {
-    crate::secrets::get("ANTHROPIC_API_KEY")
+    crate::storage::secrets::get("ANTHROPIC_API_KEY")
 }
 
 fn valid_anthropic_model(model: &str) -> bool {
@@ -500,7 +500,7 @@ async fn run_anthropic(job: Arc<Job>, key: String, model: String, prompt: String
         let client = reqwest::Client::builder().timeout(RUN_TIMEOUT).build().map_err(|_| "Không tạo được kết nối mạng.".to_owned())?;
         let body = serde_json::json!({"model": model, "max_tokens": 8192, "messages": [{"role": "user", "content": prompt}]});
         let mut keys = vec![key];
-        for next in crate::secrets::get_all("ANTHROPIC_API_KEY") {
+        for next in crate::storage::secrets::get_all("ANTHROPIC_API_KEY") {
             if !keys.contains(&next) { keys.push(next); }
         }
         let mut response = None;
@@ -600,7 +600,7 @@ async fn run_openai(job: Arc<Job>, key: String, model: String, effort: Option<St
     let result: Result<String, String> = async {
         let client = reqwest::Client::builder().timeout(RUN_TIMEOUT).build().map_err(|_| "Không tạo được kết nối mạng.".to_owned())?;
         let mut keys = vec![key];
-        for next in crate::secrets::get_all("OPENAI_API_KEY") { if !keys.contains(&next) { keys.push(next); } }
+        for next in crate::storage::secrets::get_all("OPENAI_API_KEY") { if !keys.contains(&next) { keys.push(next); } }
         let send = |key: String, with_reasoning: bool| {
             let mut body = serde_json::json!({"model": model, "input": prompt, "store": false});
             if let (true, Some(level)) = (with_reasoning, effort.as_deref()) {
@@ -760,7 +760,7 @@ pub fn ai_cli_login(provider: String) -> Result<(), String> {
 /// Danh sách nhà cung cấp: CLI chính chủ dùng gói đã đăng ký (Claude Code, Codex) và API key.
 #[tauri::command]
 pub fn ai_cli_detect() -> Vec<ProviderStatus> {
-    let status = |id: &'static str, label: &'static str, name: &str| ProviderStatus { id, label, installed: crate::secrets::get(name).is_some(), version: None, logged_in: None, account: None };
+    let status = |id: &'static str, label: &'static str, name: &str| ProviderStatus { id, label, installed: crate::storage::secrets::get(name).is_some(), version: None, logged_in: None, account: None };
     let cli = |provider: Provider, label: &'static str| {
         let binary = find_binary(provider);
         let version = binary.as_deref().and_then(read_version);
@@ -854,7 +854,7 @@ pub fn ai_cli_start(app: tauri::AppHandle, request_id: String, provider: String,
     if use_apps == Some(true) {
         if provider == Provider::Claude {
             if !valid_request_id(&request_id) { return Err("Mã yêu cầu AI không hợp lệ.".to_owned()); }
-            if let Some(prepared) = crate::mcp::prepare_claude(&app, &request_id)? {
+            if let Some(prepared) = crate::ai::mcp::prepare_claude(&app, &request_id)? {
                 args.extend(prepared.args);
                 temp_config = Some(prepared.file);
             }

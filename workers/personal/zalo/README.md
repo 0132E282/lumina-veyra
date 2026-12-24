@@ -5,6 +5,7 @@ Rust and exchanges messages over stdio. QR, messaging and listener behavior have
 tested with an account; release packaging is not implemented.
 
 Gates before enabling or claiming support (all unmet):
+
 1. Dependency/license/support review of the chosen approach, recorded in this folder.
 2. A test account explicitly permitted for this spike, with a separate profile/session store per account.
 3. Verified capabilities (auth, read, send, history coverage, reconnect, expiry/logout) on that account.

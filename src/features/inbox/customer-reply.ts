@@ -29,11 +29,7 @@ export function requestedAddress(prompt: string): Address | undefined {
 }
 
 // Use explicit titles, never infer a person's gender from a bare name or a photo.
-export function customerAddress(
-  gender: Gender | undefined,
-  name: string,
-  nickname: string,
-): Address | undefined {
+export function customerAddress(gender: Gender | undefined, name: string, nickname: string): Address | undefined {
   if (gender === 'male') return 'anh';
   if (gender === 'female') return 'chị';
   const titles = [name, nickname].map(
@@ -90,8 +86,7 @@ export function checkedCustomerReply(
       if (extra !== undefined || !text || /[{}]/u.test(text) || (answer && answer !== text)) return;
       const words: string[] = normalize(template).match(/\p{L}+/gu) ?? [];
       if (['anh', 'chị'].some((word) => word !== address && word !== self && words.includes(word))) return;
-      if (/không (biết|rõ|chắc|đủ thông tin)|thiếu thông tin|chưa (biết|rõ|có thông tin)/iu.test(text))
-        return;
+      if (/không (biết|rõ|chắc|đủ thông tin)|thiếu thông tin|chưa (biết|rõ|có thông tin)/iu.test(text)) return;
       answer = text;
     }
   }

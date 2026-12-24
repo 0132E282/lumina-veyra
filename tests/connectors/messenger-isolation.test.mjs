@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
-const source = readFileSync(new URL('../../src-tauri/src/messenger.rs', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../../src-tauri/src/messenger/mod.rs', import.meta.url), 'utf8');
 const scanner = source.slice(source.indexOf('  const stickerLabel ='), source.indexOf('  const bigMedia =')) + source.slice(source.indexOf('  const routeId ='), source.indexOf('  window.__luminaPane ='));
 const rows = [{ id: '12', name: 'Alpha' }, { id: '123', name: 'Beta' }];
 

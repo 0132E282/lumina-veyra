@@ -18,7 +18,13 @@ export interface CoverageView {
   unavailable: boolean;
 }
 
-export function InboxPage({ rows, coverage, onSelect, onLoadMore, hasMore }: {
+export function InboxPage({
+  rows,
+  coverage,
+  onSelect,
+  onLoadMore,
+  hasMore,
+}: {
   rows: InboxRowView[];
   coverage: CoverageView[];
   onSelect: (id: string) => void;
@@ -27,23 +33,36 @@ export function InboxPage({ rows, coverage, onSelect, onLoadMore, hasMore }: {
 }) {
   return (
     <section aria-label="Hộp thư hợp nhất">
-      {coverage.filter((coverageView) => coverageView.unavailable || coverageView.stale || coverageView.partialHistory).map((coverageView) => (
-        <p key={coverageView.accountId} role="status">
-          {coverageView.accountId}: {coverageView.unavailable ? `không khả dụng (${coverageView.accountState})` : coverageView.stale ? "dữ liệu có thể đã cũ" : "đang tải lịch sử, có thể thiếu thư cũ"}
-        </p>
-      ))}
-      {rows.length === 0 ? <p>Chưa có hội thoại. Hộp thư chỉ hiển thị dữ liệu đã đồng bộ từ tài khoản thật.</p> : (
+      {coverage
+        .filter((coverageView) => coverageView.unavailable || coverageView.stale || coverageView.partialHistory)
+        .map((coverageView) => (
+          <p key={coverageView.accountId} role="status">
+            {coverageView.accountId}:{' '}
+            {coverageView.unavailable
+              ? `không khả dụng (${coverageView.accountState})`
+              : coverageView.stale
+                ? 'dữ liệu có thể đã cũ'
+                : 'đang tải lịch sử, có thể thiếu thư cũ'}
+          </p>
+        ))}
+      {rows.length === 0 ? (
+        <p>Chưa có hội thoại. Hộp thư chỉ hiển thị dữ liệu đã đồng bộ từ tài khoản thật.</p>
+      ) : (
         <ul>
           {rows.map((row) => (
             <li key={row.id}>
               <button type="button" onClick={() => onSelect(row.id)}>
-                {row.subject ?? "(không có tiêu đề)"} · chưa đọc: {row.unreadCount === null ? "?" : row.unreadCount}
+                {row.subject ?? '(không có tiêu đề)'} · chưa đọc: {row.unreadCount === null ? '?' : row.unreadCount}
               </button>
             </li>
           ))}
         </ul>
       )}
-      {hasMore && onLoadMore ? <button type="button" onClick={onLoadMore}>Tải thêm</button> : null}
+      {hasMore && onLoadMore ? (
+        <button type="button" onClick={onLoadMore}>
+          Tải thêm
+        </button>
+      ) : null}
     </section>
   );
 }

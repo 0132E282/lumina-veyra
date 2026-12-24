@@ -3,7 +3,7 @@
  * nhân vật và bối cảnh dùng đúng các nhãn đó và mỗi mục có một "DÒNG DÁN" ngắn;
  * bước chia video và bước dựng chép nguyên các dòng dán vào mô tả từng cảnh để hình ảnh nhất quán giữa các video.
  */
-export const PASTE_MARK = "DÒNG DÁN:";
+export const PASTE_MARK = 'DÒNG DÁN:';
 
 export function scriptPrompt(idea: string, extra: string): string {
   return `Viết KỊCH BẢN cho video theo ý tưởng: ${idea}${extra}
@@ -60,9 +60,19 @@ ${script.slice(0, 5000)}`;
 
 /** Các "DÒNG DÁN" trong hồ sơ; không có thì lấy phần đầu hồ sơ. */
 export function pasteLines(profile: string | undefined, fallbackChars = 600): string {
-  if (!profile) return "";
-  const lines = profile.split("\n").map((line) => line.trim()).filter((line) => line.toUpperCase().includes(PASTE_MARK)).map((line) => line.slice(line.toUpperCase().indexOf(PASTE_MARK) + PASTE_MARK.length).replace(/^\*+\s*/, "").trim()).filter(Boolean);
-  return lines.length ? lines.join(" ").slice(0, 1200) : profile.slice(0, fallbackChars);
+  if (!profile) return '';
+  const lines = profile
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.toUpperCase().includes(PASTE_MARK))
+    .map((line) =>
+      line
+        .slice(line.toUpperCase().indexOf(PASTE_MARK) + PASTE_MARK.length)
+        .replace(/^\*+\s*/, '')
+        .trim(),
+    )
+    .filter(Boolean);
+  return lines.length ? lines.join(' ').slice(0, 1200) : profile.slice(0, fallbackChars);
 }
 
 export const SPLIT_RULE = `Mô tả của MỖI video phải: (1) nêu nhãn bối cảnh và nhãn nhân vật có mặt; (2) chép NGUYÊN VĂN "${PASTE_MARK}" của chúng; (3) mô tả một hành động chính theo đúng cảnh trong kịch bản. Không đổi tên, không đổi ngoại hình giữa các video.`;

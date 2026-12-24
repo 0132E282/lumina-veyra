@@ -1,9 +1,20 @@
 export const REPLY_WINDOW_MS: number;
 export type MessengerAttachment = { kind: 'image' | 'file' | 'other'; name: string | null };
-export type MessengerMessage = { id: string; fromId: string; fromName: string; self: boolean; text: string; createdTime: number; attachments: MessengerAttachment[] };
+export type MessengerMessage = {
+  id: string;
+  fromId: string;
+  fromName: string;
+  self: boolean;
+  text: string;
+  createdTime: number;
+  attachments: MessengerAttachment[];
+};
 export function sortConversations<T extends { updatedTime: number }>(list: T[]): T[];
 export function mergeMessages(previous: MessengerMessage[], incoming: MessengerMessage[]): MessengerMessage[];
-export function replyWindow(messages: MessengerMessage[], now: number): { known: boolean; open: boolean; lastCustomerAt: number };
+export function replyWindow(
+  messages: MessengerMessage[],
+  now: number,
+): { known: boolean; open: boolean; lastCustomerAt: number };
 export function isInvalidTokenError(text: string | null | undefined): boolean;
 export function fileFromText(text: string | undefined): { name: string; size?: string } | null;
 export function attachmentLabel(attachment: MessengerAttachment): string;

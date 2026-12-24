@@ -1,24 +1,42 @@
-import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@/features/zalo/transport';
+import { listen } from '@tauri-apps/api/event';
 
 export const emojis = ['👍', '❤️', '😂', '😮', '😢', '😡'] as const;
 export type ReactionScope = { channel: 'messenger' | 'zalo'; account: string; threadId: string; group: boolean };
 export type ReactionTarget = ReactionScope & { messageId: string };
-type ReactionEvent = { type: string; requestId?: string; actor?: string; emoji?: string; messageId?: string; threadId?: string; group?: boolean };
+type ReactionEvent = {
+  type: string;
+  requestId?: string;
+  actor?: string;
+  emoji?: string;
+  messageId?: string;
+  threadId?: string;
+  group?: boolean;
+};
 const waiting = new Map<string, (ok: boolean) => void>();
 const reactions = new Map<string, Map<string, string>>();
 const listeners = new Map<string, Set<() => void>>();
-export const reactionKey = (reactionTarget: ReactionTarget) => JSON.stringify([reactionTarget.channel, reactionTarget.account, reactionTarget.group, reactionTarget.threadId, reactionTarget.messageId]);
+export const reactionKey = (reactionTarget: ReactionTarget) =>
+  JSON.stringify([
+    reactionTarget.channel,
+    reactionTarget.account,
+    reactionTarget.group,
+    reactionTarget.threadId,
+    reactionTarget.messageId,
+  ]);
 export const readReactions = (key: string) => reactions.get(key);
 export function subscribeReactions(key: string, fn: () => void) {
   const set = listeners.get(key) ?? new Set();
   listeners.set(key, set);
   set.add(fn);
-  return () => { set.delete(fn); if (!set.size) listeners.delete(key); };
+  return () => {
+    set.delete(fn);
+    if (!set.size) listeners.delete(key);
+  };
 }
 
 function update(target: ReactionTarget, actor: string, emoji: string) {
-  if (emoji && !emojis.some(text => text === emoji)) return;
+  if (emoji && !emojis.some((text) => text === emoji)) return;
   const key = reactionKey(target);
   const next = new Map(reactions.get(key));
   if (emoji) next.set(actor, emoji);
@@ -26,7 +44,7 @@ function update(target: ReactionTarget, actor: string, emoji: string) {
   if (next.size) reactions.set(key, next);
   else reactions.delete(key);
   if (reactions.size > 2000) reactions.delete(reactions.keys().next().value!);
-  listeners.get(key)?.forEach(fn => fn());
+  listeners.get(key)?.forEach((fn) => fn());
 }
 
 export function receiveReaction(account: string, event: ReactionEvent) {
@@ -39,13 +57,19 @@ export function receiveReaction(account: string, event: ReactionEvent) {
 
 export async function react(target: ReactionTarget, emoji: string) {
   const requestId = crypto.randomUUID();
-  const unlisten = target.channel === 'messenger'
-    ? await listen<{ request: string; ok: boolean }>('messenger-reaction', ({ payload }) => waiting.get(payload.request)?.(payload.ok))
-    : undefined;
+  const unlisten =
+    target.channel === 'messenger'
+      ? await listen<{ request: string; ok: boolean }>('messenger-reaction', ({ payload }) =>
+          waiting.get(payload.request)?.(payload.ok),
+        )
+      : undefined;
   try {
-    const ok = await new Promise<boolean>(resolve => {
+    const ok = await new Promise<boolean>((resolve) => {
       const timeout = setTimeout(() => resolve(false), 10000);
-      const finish = (result: boolean) => { clearTimeout(timeout); resolve(result); };
+      const finish = (result: boolean) => {
+        clearTimeout(timeout);
+        resolve(result);
+      };
       waiting.set(requestId, finish);
       void invoke(target.channel + '_react', { ...target, emoji, requestId }).catch(() => finish(false));
     });

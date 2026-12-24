@@ -1,42 +1,25 @@
-mod zalo_web;
-pub mod ai_cli;
-mod mcp;
+pub mod ai;
+mod discord;
+pub mod media;
+pub mod storage;
 mod app_icons;
 mod cleanup;
 mod system_tools;
 mod resources;
-pub mod media_gen;
-pub mod project_store;
-pub mod remotion_gen;
-pub mod secrets;
-pub mod video_export;
 pub mod boundaries;
 mod commands;
 pub mod ipc;
 pub mod lifecycle;
 pub mod notifications;
-mod discord_personal;
 mod slot_registry;
 mod linkedin;
-mod linkedin_vault;
 mod mail;
-mod mail_avatar;
-mod secret_store;
 mod service_profiles;
 mod web_profile;
-mod sticker;
-mod mail_google;
-mod chat_db;
-mod env_file;
 mod events;
 mod notify;
 mod messenger;
-mod messenger_api;
-mod messenger_vault;
 mod zalo;
-mod zalo_cache;
-mod zalo_quotes;
-mod zalo_vault;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -271,63 +254,63 @@ async fn everai_tts_get_request(request_id: String) -> Result<TtsRequestStatus, 
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    env_file::load();
+    storage::env::load();
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(zalo::ZaloWorkers::default())
         .invoke_handler(tauri::generate_handler![
 open_personal_service, open_zalo_app, open_external_link, facebook_publish_page,
-            sticker::sticker_png,
+            media::sticker::sticker_png,
             zalo::zalo_start, zalo::zalo_restore_background, zalo::zalo_accounts, zalo::zalo_download_attachment, zalo::zalo_verify_direct, zalo::zalo_typing, zalo::zalo_react, zalo::zalo_send, zalo::zalo_send_file, zalo::zalo_group_history, zalo::zalo_groups_sync, zalo::zalo_cached_load, zalo::zalo_restore, zalo::zalo_forget_session, zalo::zalo_cleanup_sessions, zalo::zalo_stop,
-            mail::mail_connect, mail::mail_connect_google, mail::mail_google_env_configured, mail::mail_google_cancel, mail::mail_open_link,mail_avatar::mail_sender_avatar, mail::mail_accounts, mail::mail_google_signature, mail::mail_list, mail::mail_fetch, mail::mail_send, mail::mail_fetch_many, mail::mail_compose, mail::mail_remove,
-            messenger::messenger_connect, messenger::messenger_accounts, messenger::messenger_forget, messenger::messenger_conversations, messenger::messenger_messages, messenger::messenger_send, messenger::messenger_react, messenger::messenger_download_file, messenger::open_messenger_personal, messenger::logout_messenger, messenger::messenger_personal_accounts, events::events_publish, chat_db::chat_search, notify::notifications_configure, notify::notifications_message, messenger_api::messenger_api_start, messenger_api::messenger_api_stop, messenger_api::messenger_api_status,
-            discord_personal::open_discord_personal, discord_personal::discord_personal_accounts, discord_personal::discord_personal_conversations, discord_personal::discord_personal_guilds, discord_personal::discord_personal_open_guild, discord_personal::discord_personal_messages, discord_personal::discord_personal_send, discord_personal::discord_personal_send_file, discord_personal::discord_personal_pins, discord_personal::discord_personal_edit, discord_personal::discord_personal_delete, discord_personal::discord_personal_react, discord_personal::logout_discord_personal,
+            mail::mail_connect, mail::mail_connect_google, mail::mail_google_env_configured, mail::mail_google_cancel, mail::mail_open_link,mail::avatar::mail_sender_avatar, mail::mail_accounts, mail::mail_google_signature, mail::mail_list, mail::mail_fetch, mail::mail_send, mail::mail_fetch_many, mail::mail_compose, mail::mail_remove,
+            messenger::messenger_connect, messenger::messenger_accounts, messenger::messenger_forget, messenger::messenger_conversations, messenger::messenger_messages, messenger::messenger_send, messenger::messenger_react, messenger::messenger_download_file, messenger::open_messenger_personal, messenger::logout_messenger, messenger::messenger_personal_accounts, events::events_publish, storage::chat::chat_search, notify::notifications_configure, notify::notifications_message, messenger::api::messenger_api_start, messenger::api::messenger_api_stop, messenger::api::messenger_api_status,
+            discord::personal::open_discord_personal, discord::personal::discord_personal_accounts, discord::personal::discord_personal_conversations, discord::personal::discord_personal_guilds, discord::personal::discord_personal_open_guild, discord::personal::discord_personal_messages, discord::personal::discord_personal_send, discord::personal::discord_personal_send_file, discord::personal::discord_personal_pins, discord::personal::discord_personal_edit, discord::personal::discord_personal_delete, discord::personal::discord_personal_react, discord::personal::logout_discord_personal,
             linkedin::linkedin_connect, linkedin::linkedin_connect_browser, linkedin::linkedin_accounts, linkedin::linkedin_forget, linkedin::linkedin_conversations, linkedin::linkedin_messages, linkedin::linkedin_send,
             commands::app_ping,
-            ai_cli::ai_cli_detect,
-            ai_cli::ai_cli_start,
-            mcp::mcp_list, mcp::mcp_save, mcp::mcp_delete, mcp::mcp_set_enabled, mcp::mcp_test,
+            ai::cli::ai_cli_detect,
+            ai::cli::ai_cli_start,
+            ai::mcp::mcp_list, ai::mcp::mcp_save, ai::mcp::mcp_delete, ai::mcp::mcp_set_enabled, ai::mcp::mcp_test,
             system_tools::system_overview, resources::resources_snapshot, resources::resources_stop,cleanup::cleanup_scan, cleanup::cleanup_run, app_icons::app_icon,
-            ai_cli::ai_cli_poll,
-            ai_cli::ai_cli_cancel,
-ai_cli::ai_anthropic_models,
-secrets::secret_status,
-secrets::secret_set, secrets::secret_manage, service_profiles::open_service_profile,
-secrets::secret_clear,
-ai_cli::ai_cli_login,
-ai_cli::ai_openai_models,
-media_gen::media_gen_configured,
-media_gen::media_gen_providers,
-media_gen::media_gen_start,
-media_gen::media_gen_poll,
-remotion_gen::remotion_gen_providers,
-remotion_gen::remotion_gen_start,
-remotion_gen::remotion_gen_poll,
-project_store::project_store_list,
-project_store::project_store_save,
-project_store::project_store_blob_put,
-project_store::project_store_blob_get,
-project_store::project_store_remove,
-project_store::app_state_get,
-project_store::app_state_put,
-project_store::storage_location_get,
-project_store::storage_location_pick,
-project_store::storage_location_set,
-project_store::storage_location_suggestions,
-media_gen::open_gemini_window,
-video_export::video_export_available,
-video_export::video_export_start,
-video_export::video_export_poll,
-video_export::reveal_export,
+            ai::cli::ai_cli_poll,
+            ai::cli::ai_cli_cancel,
+ai::cli::ai_anthropic_models,
+storage::secrets::secret_status,
+storage::secrets::secret_set, storage::secrets::secret_manage, service_profiles::open_service_profile,
+storage::secrets::secret_clear,
+ai::cli::ai_cli_login,
+ai::cli::ai_openai_models,
+media::generate::media_gen_configured,
+media::generate::media_gen_providers,
+media::generate::media_gen_start,
+media::generate::media_gen_poll,
+media::remotion::remotion_gen_providers,
+media::remotion::remotion_gen_start,
+media::remotion::remotion_gen_poll,
+storage::project::project_store_list,
+storage::project::project_store_save,
+storage::project::project_store_blob_put,
+storage::project::project_store_blob_get,
+storage::project::project_store_remove,
+storage::project::app_state_get,
+storage::project::app_state_put,
+storage::project::storage_location_get,
+storage::project::storage_location_pick,
+storage::project::storage_location_set,
+storage::project::storage_location_suggestions,
+media::generate::open_gemini_window,
+media::video::video_export_available,
+media::video::video_export_start,
+media::video::video_export_poll,
+media::video::reveal_export,
             everai_tts_is_configured,
             everai_tts_create,
             everai_tts_get_request,
         ])
-        .setup(|app| { #[cfg(all(target_os = "macos", debug_assertions))] { if let Ok(id) = std::env::var("__CFBundleIdentifier") { if !id.is_empty() { let _ = notify_rust::set_application(&id); } } } { use tauri_plugin_notification::NotificationExt; let _ = app.notification().request_permission(); } messenger::restore_personal(app.handle()); discord_personal::restore(app.handle()); Ok(()) })
+        .setup(|app| { #[cfg(all(target_os = "macos", debug_assertions))] { if let Ok(id) = std::env::var("__CFBundleIdentifier") { if !id.is_empty() { let _ = notify_rust::set_application(&id); } } } { use tauri_plugin_notification::NotificationExt; let _ = app.notification().request_permission(); } messenger::restore_personal(app.handle()); discord::personal::restore(app.handle()); Ok(()) })
         .build(tauri::generate_context!())
         .expect("failed to build Lumina Veyra desktop app")
         .run(|_, event| { if matches!(event, tauri::RunEvent::Exit) { web_profile::stop_all(); } });
 }
 
 /// Development-only, explicit loopback Zalo web host.
-pub async fn run_zalo_web() -> Result<(), String> { zalo_web::run().await }
+pub async fn run_zalo_web() -> Result<(), String> { zalo::web::run().await }

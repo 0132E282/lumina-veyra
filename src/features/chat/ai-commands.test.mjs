@@ -15,7 +15,11 @@ test('local commands and writing aliases', () => {
 
 import { parseMention } from './ai-commands.ts';
 test('mentions preserve the second @ in a full email address', () => {
-  assert.deepEqual(parseMention('/read @email minh@example.org'), { start: 6, channel: 'mail', query: 'minh@example.org' });
+  assert.deepEqual(parseMention('/read @email minh@example.org'), {
+    start: 6,
+    channel: 'mail',
+    query: 'minh@example.org',
+  });
   assert.equal(parseMention('minh@example.org'), undefined);
   assert.equal(parseMention('@message Anh').channel, 'messenger');
   assert.equal(parseMention('@zalo Nhóm').query, 'nhom');

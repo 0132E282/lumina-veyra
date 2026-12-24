@@ -1,11 +1,24 @@
-import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
-import { createStore } from '@/store/createStore';
-import { isSessionExpiredError, sortConversations, sortMessages, threadKey, type LinkedInMessage } from '@/features/linkedin/helpers.mjs';
 import { createChannelPolling } from '@/features/inbox/channelPolling';
+import {
+  isSessionExpiredError,
+  sortConversations,
+  sortMessages,
+  threadKey,
+  type LinkedInMessage,
+} from '@/features/linkedin/helpers.mjs';
 import type { JsonObject } from '@/shared/json';
+import { createStore } from '@/store/createStore';
+import { isTauri, invoke as tauriInvoke } from '@tauri-apps/api/core';
 
 export type LinkedInAccount = { id: string; name: string };
-export type LinkedInConversation = { id: string; participantId: string; participantName: string; snippet: string; updatedTime: number; unread: boolean };
+export type LinkedInConversation = {
+  id: string;
+  participantId: string;
+  participantName: string;
+  snippet: string;
+  updatedTime: number;
+  unread: boolean;
+};
 export type { LinkedInMessage };
 
 type Model = {
@@ -24,32 +37,66 @@ type Model = {
 const LIST_MS = 30_000;
 const OPEN_MS = 10_000;
 const DESKTOP_ONLY = 'Kết nối LinkedIn cần ứng dụng Lumina desktop.';
-const modelStore = createStore<Model>('linkedin', { accounts: [], accountsLoaded: false, conversations: {}, messages: {}, open: null, loadingKey: null, connecting: false, error: null, expired: {} });
-function update(patch: Partial<Model>) { modelStore.patch(patch); }
+const modelStore = createStore<Model>('linkedin', {
+  accounts: [],
+  accountsLoaded: false,
+  conversations: {},
+  messages: {},
+  open: null,
+  loadingKey: null,
+  connecting: false,
+  error: null,
+  expired: {},
+});
+function update(patch: Partial<Model>) {
+  modelStore.patch(patch);
+}
 export const useLinkedIn = () => modelStore.use();
 
 function errorText<Thrown>(failure: Thrown): string {
-  return !isTauri() ? DESKTOP_ONLY : typeof failure === 'string' ? failure : failure instanceof Error ? failure.message : 'Không thể sử dụng LinkedIn.';
+  return !isTauri()
+    ? DESKTOP_ONLY
+    : typeof failure === 'string'
+      ? failure
+      : failure instanceof Error
+        ? failure.message
+        : 'Không thể sử dụng LinkedIn.';
 }
 function call<T>(command: string, args?: JsonObject): Promise<T> {
   if (!isTauri()) return Promise.reject(new Error(DESKTOP_ONLY));
   return tauriInvoke<T>(command, args);
 }
-const markExpired = (accountId: string, text: string) => { if (isSessionExpiredError(text)) update({ expired: { ...modelStore.get().expired, [accountId]: true } }); };
-function clearExpired(accountId: string) { if (modelStore.get().expired[accountId]) { const { [accountId]: _r, ...rest } = modelStore.get().expired; update({ expired: rest }); } }
+const markExpired = (accountId: string, text: string) => {
+  if (isSessionExpiredError(text)) update({ expired: { ...modelStore.get().expired, [accountId]: true } });
+};
+function clearExpired(accountId: string) {
+  if (modelStore.get().expired[accountId]) {
+    const { [accountId]: _r, ...rest } = modelStore.get().expired;
+    update({ expired: rest });
+  }
+}
 
 let accountsRequested = false;
 export async function loadLinkedInAccounts() {
   if (accountsRequested) return;
   accountsRequested = true;
-  if (!isTauri()) { update({ accountsLoaded: true }); return; }
-  try { update({ accounts: await call<LinkedInAccount[]>('linkedin_accounts'), accountsLoaded: true }); }
-  catch (error) { accountsRequested = false; update({ accountsLoaded: true, error: errorText(error) }); }
+  if (!isTauri()) {
+    update({ accountsLoaded: true });
+    return;
+  }
+  try {
+    update({ accounts: await call<LinkedInAccount[]>('linkedin_accounts'), accountsLoaded: true });
+  } catch (error) {
+    accountsRequested = false;
+    update({ accountsLoaded: true, error: errorText(error) });
+  }
 }
 
 /** The cookies only live in this call's arguments; they are never put in the store or logged. */
 export function connectLinkedIn(liAt: string, jsessionid: string): Promise<boolean> {
-  return connectWith(() => call<LinkedInAccount>('linkedin_connect', { liAt: liAt.trim(), jsessionid: jsessionid.trim() }));
+  return connectWith(() =>
+    call<LinkedInAccount>('linkedin_connect', { liAt: liAt.trim(), jsessionid: jsessionid.trim() }),
+  );
 }
 
 /** Signs in on linkedin.com in a native window; the app reads the session cookies itself, so nothing is pasted. */
@@ -63,20 +110,43 @@ async function connectWith(connect: () => Promise<LinkedInAccount>): Promise<boo
   try {
     const account = await connect();
     const { [account.id]: _stale, ...expired } = modelStore.get().expired;
-    update({ accounts: [...modelStore.get().accounts.filter((item) => item.id !== account.id), { id: account.id, name: account.name }], connecting: false, expired });
+    update({
+      accounts: [
+        ...modelStore.get().accounts.filter((item) => item.id !== account.id),
+        { id: account.id, name: account.name },
+      ],
+      connecting: false,
+      expired,
+    });
     void refreshLinkedInConversations({ accountId: account.id, manual: true });
     return true;
-  } catch (error) { update({ connecting: false }); throw new Error(errorText(error)); }
+  } catch (error) {
+    update({ connecting: false });
+    throw new Error(errorText(error));
+  }
 }
 
 export async function forgetLinkedIn(accountId: string) {
-  try { await call<void>('linkedin_forget', { accountId }); }
-  catch (error) { update({ error: errorText(error) }); return; }
+  try {
+    await call<void>('linkedin_forget', { accountId });
+  } catch (error) {
+    update({ error: errorText(error) });
+    return;
+  }
   const { [accountId]: _c, ...conversations } = modelStore.get().conversations;
   const { [accountId]: _e, ...expired } = modelStore.get().expired;
   const prefix = `${accountId}:`;
-  const messages = Object.fromEntries(Object.entries(modelStore.get().messages).filter(([key]) => !key.startsWith(prefix)));
-  update({ accounts: modelStore.get().accounts.filter((account) => account.id !== accountId), conversations, messages, expired, error: null, ...(modelStore.get().open?.accountId === accountId ? { open: null, loadingKey: null } : {}) });
+  const messages = Object.fromEntries(
+    Object.entries(modelStore.get().messages).filter(([key]) => !key.startsWith(prefix)),
+  );
+  update({
+    accounts: modelStore.get().accounts.filter((account) => account.id !== accountId),
+    conversations,
+    messages,
+    expired,
+    error: null,
+    ...(modelStore.get().open?.accountId === accountId ? { open: null, loadingKey: null } : {}),
+  });
 }
 
 const listBusy = new Set<string>();
@@ -94,9 +164,14 @@ export async function refreshLinkedInConversations(options: { manual?: boolean; 
     const text = errorText(error);
     markExpired(accountId, text);
     update({ error: text });
-  } finally { listBusy.delete(accountId); }
+  } finally {
+    listBusy.delete(accountId);
+  }
 }
-export const refreshAllLinkedIn = (options: { manual?: boolean } = {}) => Promise.all(modelStore.get().accounts.map((account) => refreshLinkedInConversations({ ...options, accountId: account.id }))).then(() => undefined);
+export const refreshAllLinkedIn = (options: { manual?: boolean } = {}) =>
+  Promise.all(
+    modelStore.get().accounts.map((account) => refreshLinkedInConversations({ ...options, accountId: account.id })),
+  ).then(() => undefined);
 
 const messagesBusy = new Set<string>();
 async function loadMessages(accountId: string, conversationId: string, quiet: boolean, manual = false) {
@@ -113,7 +188,10 @@ async function loadMessages(accountId: string, conversationId: string, quiet: bo
     const text = errorText(error);
     markExpired(accountId, text);
     update({ error: text });
-  } finally { messagesBusy.delete(key); if (modelStore.get().loadingKey === key) update({ loadingKey: null }); }
+  } finally {
+    messagesBusy.delete(key);
+    if (modelStore.get().loadingKey === key) update({ loadingKey: null });
+  }
 }
 
 export async function openLinkedInConversation(accountId: string, conversationId: string) {
@@ -129,8 +207,19 @@ export async function sendLinkedInText(accountId: string, conversationId: string
   const key = threadKey(accountId, conversationId);
   const pendingId = `pending-${Date.now()}`;
   const withoutPending = () => (modelStore.get().messages[key] ?? []).filter((message) => message.id !== pendingId);
-  const pending: LinkedInMessage = { id: pendingId, fromId: accountId, fromName: '', self: true, text: body, createdTime: Date.now(), attachments: [] };
-  update({ error: null, messages: { ...modelStore.get().messages, [key]: [...(modelStore.get().messages[key] ?? []), pending] } });
+  const pending: LinkedInMessage = {
+    id: pendingId,
+    fromId: accountId,
+    fromName: '',
+    self: true,
+    text: body,
+    createdTime: Date.now(),
+    attachments: [],
+  };
+  update({
+    error: null,
+    messages: { ...modelStore.get().messages, [key]: [...(modelStore.get().messages[key] ?? []), pending] },
+  });
   try {
     await call<{ messageId: string }>('linkedin_send', { accountId, conversationId, text: body });
     update({ messages: { ...modelStore.get().messages, [key]: withoutPending() } });
@@ -143,7 +232,9 @@ export async function sendLinkedInText(accountId: string, conversationId: string
     markExpired(accountId, text);
     update({ error: text, messages: { ...modelStore.get().messages, [key]: withoutPending() } });
     return false;
-  } finally { sending = false; }
+  } finally {
+    sending = false;
+  }
 }
 
 // Polling runs only while at least one controller consumer is mounted (reference counted). Overlap is prevented by the busy sets.
@@ -152,5 +243,8 @@ export const acquireLinkedInPolling = createChannelPolling({
   listMs: LIST_MS,
   openMs: OPEN_MS,
   refreshList: refreshAllLinkedIn,
-  refreshOpen: function refreshOpenMessages() { const option = modelStore.get().open; if (option) void loadMessages(option.accountId, option.conversationId, true); },
+  refreshOpen: function refreshOpenMessages() {
+    const option = modelStore.get().open;
+    if (option) void loadMessages(option.accountId, option.conversationId, true);
+  },
 });

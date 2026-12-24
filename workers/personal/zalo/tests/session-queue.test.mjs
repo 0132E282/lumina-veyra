@@ -6,13 +6,25 @@ test('close while starting prevents stale start and serializes the next retry', 
   const queue = createSessionQueue();
   const calls = [];
   let release;
-  const gate = new Promise((resolve) => { release = resolve; });
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
   const first = queue.next();
-  queue.enqueue(async () => { calls.push('stop-old'); await gate; if (queue.current(first)) calls.push('start-old'); });
+  queue.enqueue(async () => {
+    calls.push('stop-old');
+    await gate;
+    if (queue.current(first)) calls.push('start-old');
+  });
   const close = queue.next();
-  queue.enqueue(async () => { calls.push('stop-close'); if (queue.current(close)) calls.push('closed'); });
+  queue.enqueue(async () => {
+    calls.push('stop-close');
+    if (queue.current(close)) calls.push('closed');
+  });
   const retry = queue.next();
-  const done = queue.enqueue(async () => { calls.push('stop-retry'); if (queue.current(retry)) calls.push('start-retry'); });
+  const done = queue.enqueue(async () => {
+    calls.push('stop-retry');
+    if (queue.current(retry)) calls.push('start-retry');
+  });
   release();
   await done;
   assert.deepEqual(calls, ['stop-old', 'stop-close', 'stop-retry', 'start-retry']);

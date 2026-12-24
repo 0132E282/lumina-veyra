@@ -1,11 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  fetchPersonalMessages,
+  fetchPersonalThreads,
+  sendPersonalMessage,
+  uploadPersonalFile,
+  type PersonalChat,
+  type PersonalThreads,
+} from '@/features/messenger/personalApi';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { fetchPersonalMessages, fetchPersonalThreads, sendPersonalMessage, uploadPersonalFile, type PersonalChat, type PersonalThreads } from '@/features/messenger/personalApi';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const RETRY_MS = 6_000;
 const POLL_MS = 15_000; // safety net only; the native side pushes an event on every change
-const same = <Value,>(previous: Value, next: Value) => JSON.stringify(previous) === JSON.stringify(next);
+const same = <Value>(previous: Value, next: Value) => JSON.stringify(previous) === JSON.stringify(next);
 
 /** A signed-in or pending personal account as the native side reports it. One slot owns one window and one cookie store. */
 export type PersonalSlot = { slot: string; id?: string | null; name: string; avatar?: string; connected: boolean };
@@ -33,16 +40,29 @@ export function usePersonalMessenger() {
       let next = await fetchPersonalThreads(slot, false);
       if (version !== session.current) return;
       const cache = avatars.current;
-      if ((next.account.hasAvatar && !cache.has(`${slot}|self`)) || next.threads.some((thread) => thread.hasAvatar && !cache.has(`${slot}|${thread.id}`))) {
+      if (
+        (next.account.hasAvatar && !cache.has(`${slot}|self`)) ||
+        next.threads.some((thread) => thread.hasAvatar && !cache.has(`${slot}|${thread.id}`))
+      ) {
         const full = await fetchPersonalThreads(slot, true);
         if (version !== session.current) return;
         if (full.account.avatar) cache.set(`${slot}|self`, full.account.avatar);
         for (const thread of full.threads) if (thread.avatar) cache.set(`${slot}|${thread.id}`, thread.avatar);
         next = full;
       }
-      const merged: SlotList = { account: { ...next.account, avatar: cache.get(`${slot}|self`) }, threads: next.threads.map((thread) => ({ ...thread, avatar: cache.get(`${slot}|${thread.id}`) })), seen: Date.now() };
-      setLists((prev) => (prev[slot] && same({ ...prev[slot], seen: 0 }, { ...merged, seen: 0 }) ? { ...prev, [slot]: { ...prev[slot]!, seen: merged.seen } } : { ...prev, [slot]: merged }));
-    } catch { /* 503 until the Messenger window is open and signed in */ }
+      const merged: SlotList = {
+        account: { ...next.account, avatar: cache.get(`${slot}|self`) },
+        threads: next.threads.map((thread) => ({ ...thread, avatar: cache.get(`${slot}|${thread.id}`) })),
+        seen: Date.now(),
+      };
+      setLists((prev) =>
+        prev[slot] && same({ ...prev[slot], seen: 0 }, { ...merged, seen: 0 })
+          ? { ...prev, [slot]: { ...prev[slot]!, seen: merged.seen } }
+          : { ...prev, [slot]: merged },
+      );
+    } catch {
+      /* 503 until the Messenger window is open and signed in */
+    }
   }, []);
 
   const requestId = useRef(0);
@@ -55,8 +75,14 @@ export function usePersonalMessenger() {
       if (request !== requestId.current || next.thread.id !== id) return;
       // The native window can still be switching threads. Keep any history already shown.
       if (next.pending && !next.messages.length) return;
-      setChat(prev => same(prev, { ...next, slot }) ? prev : { ...next, slot });
-      setOutgoing(item => item?.slot === slot && item.id === id && next.messages.filter(message => message.self && message.text === item.text).length > item.prior ? null : item);
+      setChat((prev) => (same(prev, { ...next, slot }) ? prev : { ...next, slot }));
+      setOutgoing((item) =>
+        item?.slot === slot &&
+        item.id === id &&
+        next.messages.filter((message) => message.self && message.text === item.text).length > item.prior
+          ? null
+          : item,
+      );
       setLoading(null);
       setError(null);
     } catch (failure) {
@@ -69,83 +95,141 @@ export function usePersonalMessenger() {
   useEffect(() => {
     if (!loading) return;
     // Still nothing after a few seconds: ask the page to open the conversation once more before giving up.
-    const retry = setTimeout(() => { void pullChat(loading.slot, loading.id, true); }, RETRY_MS);
+    const retry = setTimeout(() => {
+      void pullChat(loading.slot, loading.id, true);
+    }, RETRY_MS);
     const timer = setTimeout(() => {
       setLoading(null);
       setError('Messenger chưa trả về nội dung hội thoại. Hãy kiểm tra kết nối.');
     }, POLL_MS);
-    return () => { clearTimeout(retry); clearTimeout(timer); };
+    return () => {
+      clearTimeout(retry);
+      clearTimeout(timer);
+    };
   }, [loading, pullChat]);
 
   useEffect(() => {
     if (!isTauri()) return;
-    let alive = true, busy = false, again = false;
+    let alive = true,
+      busy = false,
+      again = false;
     const refresh = async () => {
-      if (busy) { again = true; return; }
+      if (busy) {
+        again = true;
+        return;
+      }
       busy = true;
       try {
         const known = await invoke<PersonalSlot[]>('messenger_personal_accounts').catch(() => [] as PersonalSlot[]);
         if (!alive) return;
         setSlots((prev) => (same(prev, known) ? prev : known));
         const open = openRef.current;
-        await Promise.all([...known.filter((entry) => entry.connected).map((entry) => pullList(entry.slot)), open && known.some((entry) => entry.slot === open.slot) ? pullChat(open.slot, open.id) : Promise.resolve()]);
-      } finally { busy = false; }
-      if (again && alive) { again = false; void refresh(); }
+        await Promise.all([
+          ...known.filter((entry) => entry.connected).map((entry) => pullList(entry.slot)),
+          open && known.some((entry) => entry.slot === open.slot) ? pullChat(open.slot, open.id) : Promise.resolve(),
+        ]);
+      } finally {
+        busy = false;
+      }
+      if (again && alive) {
+        again = false;
+        void refresh();
+      }
     };
     void refresh();
-    const timer = setInterval(() => { if (!document.hidden) void refresh(); }, POLL_MS);
-    const unlisten = listen('messenger-personal', () => { void refresh(); });
-    const failed = listen<{ message?: string }>('messenger-personal-error', (event) => { setError(event.payload?.message ?? 'Không thêm được tài khoản Messenger.'); void refresh(); });
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, POLL_MS);
+    const unlisten = listen('messenger-personal', () => {
+      void refresh();
+    });
+    const failed = listen<{ message?: string }>('messenger-personal-error', (event) => {
+      setError(event.payload?.message ?? 'Không thêm được tài khoản Messenger.');
+      void refresh();
+    });
     const logout = listen<{ slot?: string }>('messenger-logout', (event) => {
       const slot = event.payload?.slot;
       session.current++;
       requestId.current++;
-      for (const key of [...avatars.current.keys()]) if (!slot || key.startsWith(`${slot}|`)) avatars.current.delete(key);
-      if (!slot || openRef.current?.slot === slot) { openRef.current = null; setChat(null); setLoading(null); setError(null); }
+      for (const key of [...avatars.current.keys()])
+        if (!slot || key.startsWith(`${slot}|`)) avatars.current.delete(key);
+      if (!slot || openRef.current?.slot === slot) {
+        openRef.current = null;
+        setChat(null);
+        setLoading(null);
+        setError(null);
+      }
       setOutgoing((item) => (!slot || item?.slot === slot ? null : item));
-      setLists((prev) => { if (!slot) return {}; const { [slot]: _gone, ...rest } = prev; return rest; });
+      setLists((prev) => {
+        if (!slot) return {};
+        const { [slot]: _gone, ...rest } = prev;
+        return rest;
+      });
       setSlots((prev) => (slot ? prev.filter((entry) => entry.slot !== slot) : []));
       void refresh();
     });
-    return () => { alive = false; void logout.then(off => off()); void failed.then(off => off()); clearInterval(timer); void unlisten.then((off) => off()); };
+    return () => {
+      alive = false;
+      void logout.then((off) => off());
+      void failed.then((off) => off());
+      clearInterval(timer);
+      void unlisten.then((off) => off());
+    };
   }, [pullList, pullChat]);
 
-  const open = useCallback(async (slot: string, id: string) => {
-    openRef.current = { slot, id };
-    setChat(prev => prev?.slot === slot && prev.thread.id === id ? prev : null);
-    setError(null);
-    setLoading({ slot, id });
-    await pullChat(slot, id, true);
-  }, [pullChat]);
-
-  const send = useCallback(async (slot: string, id: string, text: string, typing = false, reply?: string) => {
-    const body = text.trim();
-    if (!body) return false;
-    const prior = chat?.slot === slot && chat.thread.id === id ? chat.messages.filter(message => message.self && message.text === body).length : 0;
-    const item: Outgoing = { slot, id, text: body, at: Date.now(), prior, failed: false };
-    setOutgoing(item);
-    const shown = () => openRef.current?.slot === slot && openRef.current.id === id;
-    try {
-      if (!navigator.onLine) throw new Error('Mất kết nối mạng. Tin nhắn chưa gửi.');
-      await sendPersonalMessage(slot, id, body, typing, reply);
-      await pullChat(slot, id);
-      setOutgoing(current => current === item ? null : current);
-      return true;
-    } catch (failure) {
-      setOutgoing(current => current === item ? { ...item, failed: true } : current);
-      if (shown()) setError(failure instanceof Error ? failure.message : 'Không gửi được tin nhắn.');
-      return false;
-    }
-  }, [chat, pullChat]);
-
-  const sendFile = useCallback(async (slot: string, id: string, file: File) => {
-    try {
-      await uploadPersonalFile(slot, id, file);
-      setTimeout(() => { void pullChat(slot, id); }, 4000);
+  const open = useCallback(
+    async (slot: string, id: string) => {
+      openRef.current = { slot, id };
+      setChat((prev) => (prev?.slot === slot && prev.thread.id === id ? prev : null));
       setError(null);
-      return true;
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Không gửi được tệp.'); return false; }
-  }, [pullChat]);
+      setLoading({ slot, id });
+      await pullChat(slot, id, true);
+    },
+    [pullChat],
+  );
+
+  const send = useCallback(
+    async (slot: string, id: string, text: string, typing = false, reply?: string) => {
+      const body = text.trim();
+      if (!body) return false;
+      const prior =
+        chat?.slot === slot && chat.thread.id === id
+          ? chat.messages.filter((message) => message.self && message.text === body).length
+          : 0;
+      const item: Outgoing = { slot, id, text: body, at: Date.now(), prior, failed: false };
+      setOutgoing(item);
+      const shown = () => openRef.current?.slot === slot && openRef.current.id === id;
+      try {
+        if (!navigator.onLine) throw new Error('Mất kết nối mạng. Tin nhắn chưa gửi.');
+        await sendPersonalMessage(slot, id, body, typing, reply);
+        await pullChat(slot, id);
+        setOutgoing((current) => (current === item ? null : current));
+        return true;
+      } catch (failure) {
+        setOutgoing((current) => (current === item ? { ...item, failed: true } : current));
+        if (shown()) setError(failure instanceof Error ? failure.message : 'Không gửi được tin nhắn.');
+        return false;
+      }
+    },
+    [chat, pullChat],
+  );
+
+  const sendFile = useCallback(
+    async (slot: string, id: string, file: File) => {
+      try {
+        await uploadPersonalFile(slot, id, file);
+        setTimeout(() => {
+          void pullChat(slot, id);
+        }, 4000);
+        setError(null);
+        return true;
+      } catch (failure) {
+        setError(failure instanceof Error ? failure.message : 'Không gửi được tệp.');
+        return false;
+      }
+    },
+    [pullChat],
+  );
 
   const refresh = useCallback(async () => {
     if (!isTauri()) return;

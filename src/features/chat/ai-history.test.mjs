@@ -20,7 +20,13 @@ test('xóa cuộc khác giữ nguyên lựa chọn; id lạ không đổi gì', 
 test('tìm theo tiêu đề và nội dung lượt đầu', () => {
   const list = [chat('a', 'Viết bài Zalo'), chat('b', 'Hello', 'Kế hoạch tuần')];
   assert.equal(searchChats(list, '  ').length, 2);
-  assert.deepEqual(searchChats(list, 'zalo').map(c => c.id), ['a']);
-  assert.deepEqual(searchChats(list, 'KẾ HOẠCH').map(c => c.id), ['b']);
+  assert.deepEqual(
+    searchChats(list, 'zalo').map((c) => c.id),
+    ['a'],
+  );
+  assert.deepEqual(
+    searchChats(list, 'KẾ HOẠCH').map((c) => c.id),
+    ['b'],
+  );
   assert.equal(searchChats(list, 'zzz').length, 0);
 });

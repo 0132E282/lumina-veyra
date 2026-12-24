@@ -18,7 +18,20 @@ const navActive = ` ${ui.navActive}`;
 export function MailFolders() {
   const { folder, accounts } = useMail();
   if (accounts.length === 0) return null; // no mail account, no folders to show
-  return <div className="mt-1.5 grid gap-0.5 border-t border-[#eaecf0] pt-1.5" role="group" aria-label="Thư mục thư">
-    {FOLDERS.map((item) => <button type="button" key={item.id} className={navBase + (folder === item.id ? navActive : navIdle)} aria-pressed={folder === item.id} onClick={() => void setMailFolder(item.id)}><Icon name={item.icon} size={16} /><span>{item.label}</span></button>)}
-  </div>;
+  return (
+    <div className="mt-1.5 grid gap-0.5 border-t border-[#eaecf0] pt-1.5" role="group" aria-label="Thư mục thư">
+      {FOLDERS.map((item) => (
+        <button
+          type="button"
+          key={item.id}
+          className={navBase + (folder === item.id ? navActive : navIdle)}
+          aria-pressed={folder === item.id}
+          onClick={() => void setMailFolder(item.id)}
+        >
+          <Icon name={item.icon} size={16} />
+          <span>{item.label}</span>
+        </button>
+      ))}
+    </div>
+  );
 }

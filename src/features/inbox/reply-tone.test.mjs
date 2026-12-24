@@ -25,7 +25,13 @@ test('Gia đình dựa trên vai vế, không đoán khi thiếu dữ liệu', (
 });
 
 test('Nhãn vai vế được ưu tiên hơn nhãn gia đình chung', () => {
-  for (const [role, pronoun] of [['Cha mẹ', 'con'], ['Anh chị', 'em'], ['Em trai', 'anh'], ['Em gái', 'chị'], ['Ông bà', 'cháu']]) {
+  for (const [role, pronoun] of [
+    ['Cha mẹ', 'con'],
+    ['Anh chị', 'em'],
+    ['Em trai', 'anh'],
+    ['Em gái', 'chị'],
+    ['Ông bà', 'cháu'],
+  ]) {
     const tone = replyTone(['Gia đình', role, 'Bạn bè']);
     assert.notEqual(tone, replyTone(['Gia đình']));
     assert.ok(tone.includes('“' + pronoun + '”'));

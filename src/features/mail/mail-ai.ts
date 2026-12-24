@@ -2,11 +2,21 @@
 const KEY = 'mail-ai-reply';
 
 function readAll(): Record<string, boolean> {
-  try { const value = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch { return {}; }
+  try {
+    const value = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
 }
 export const isAiReplyEnabled = (account: string): boolean => readAll()[account.toLowerCase()] === true;
 export function setAiReplyEnabled(account: string, on: boolean) {
   const all = readAll();
-  if (on) all[account.toLowerCase()] = true; else delete all[account.toLowerCase()];
-  try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* Storage is optional. */ }
+  if (on) all[account.toLowerCase()] = true;
+  else delete all[account.toLowerCase()];
+  try {
+    localStorage.setItem(KEY, JSON.stringify(all));
+  } catch {
+    /* Storage is optional. */
+  }
 }

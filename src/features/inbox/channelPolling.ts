@@ -14,8 +14,13 @@ type ChannelPollingOptions = {
 export function createChannelPolling({ listMs, openMs, refreshList, refreshOpen }: ChannelPollingOptions) {
   let consumers = 0;
   let timers: ReturnType<typeof setInterval>[] = [];
-  const whenVisible = (run: () => void | Promise<unknown>) => () => { if (!document.hidden) void run(); };
-  function stop() { timers.forEach(clearInterval); timers = []; }
+  const whenVisible = (run: () => void | Promise<unknown>) => () => {
+    if (!document.hidden) void run();
+  };
+  function stop() {
+    timers.forEach(clearInterval);
+    timers = [];
+  }
   function start() {
     stop();
     void refreshList();

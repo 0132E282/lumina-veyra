@@ -1,19 +1,24 @@
-import { useLayoutEffect } from 'react';
-import { createStore } from '@/store/createStore';
 import type { ThreadPref } from '@/features/inbox/channel';
 import { showChatNotice } from '@/features/inbox/ChatNotice';
+import { createStore } from '@/store/createStore';
+import { useLayoutEffect } from 'react';
 
 const key = 'lumina-inbox-thread-prefs';
 function load(): Record<string, ThreadPref> {
   try {
     const value = JSON.parse(localStorage.getItem(key) ?? '{}');
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  } catch { return {}; }
+  } catch {
+    return {};
+  }
 }
 // Ghi localStorage do saga chạy sau mỗi lần đổi (xem createStore).
 function savePrefs(value: Record<string, ThreadPref>) {
-  try { localStorage.setItem(key, JSON.stringify(value)); }
-  catch { showChatNotice('Không lưu được tùy chọn hội thoại trên máy.'); }
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    showChatNotice('Không lưu được tùy chọn hội thoại trên máy.');
+  }
 }
 const prefStore = createStore('threadPrefs', load(), { persist: savePrefs });
 export const useThreadPreferences = () => prefStore.use();

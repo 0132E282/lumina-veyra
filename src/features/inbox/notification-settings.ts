@@ -1,23 +1,54 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 
 /** Quiet hours: no desktop notifications between `quietFrom` and `quietTo` ("HH:MM", local time; may cross midnight). `bubbles`: show a small chat bubble at the screen corner for a new message. */
-export type NotificationSettings = { sound: boolean; doNotDisturb: boolean; preview: 'sender' | 'full' | 'hidden'; quiet: boolean; quietFrom: string; quietTo: string; bubbles: boolean };
+export type NotificationSettings = {
+  sound: boolean;
+  doNotDisturb: boolean;
+  preview: 'sender' | 'full' | 'hidden';
+  quiet: boolean;
+  quietFrom: string;
+  quietTo: string;
+  bubbles: boolean;
+};
 const KEY = 'lumina-notification-settings';
-const DEFAULTS: NotificationSettings = { sound: true, doNotDisturb: false, preview: 'sender', quiet: false, quietFrom: '22:00', quietTo: '07:00', bubbles: true };
-const clock = (value: unknown, fallback: string) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : fallback;
+const DEFAULTS: NotificationSettings = {
+  sound: true,
+  doNotDisturb: false,
+  preview: 'sender',
+  quiet: false,
+  quietFrom: '22:00',
+  quietTo: '07:00',
+  bubbles: true,
+};
+const clock = (value: unknown, fallback: string) =>
+  typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : fallback;
 const minutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 
 // Giờ yên lặng đã bỏ khỏi giao diện: luôn tắt, bỏ qua giá trị cũ đã lưu để không âm thầm chặn thông báo.
 export function loadNotificationSettings(): NotificationSettings {
   try {
     const value = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { sound: value?.sound !== false, doNotDisturb: value?.doNotDisturb === true, preview: value?.preview === 'full' || value?.preview === 'hidden' ? value.preview : DEFAULTS.preview, quiet: false, quietFrom: clock(value?.quietFrom, DEFAULTS.quietFrom), quietTo: clock(value?.quietTo, DEFAULTS.quietTo), bubbles: value?.bubbles !== false };
-  } catch { return DEFAULTS; }
+    return {
+      sound: value?.sound !== false,
+      doNotDisturb: value?.doNotDisturb === true,
+      preview: value?.preview === 'full' || value?.preview === 'hidden' ? value.preview : DEFAULTS.preview,
+      quiet: false,
+      quietFrom: clock(value?.quietFrom, DEFAULTS.quietFrom),
+      quietTo: clock(value?.quietTo, DEFAULTS.quietTo),
+      bubbles: value?.bubbles !== false,
+    };
+  } catch {
+    return DEFAULTS;
+  }
 }
 
 /** Saves the choice and hands it to the native side, which decides what a notification may show. */
 export function applyNotificationSettings(settings: NotificationSettings) {
-  try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* Storage is optional. */ }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(settings));
+  } catch {
+    /* Storage is optional. */
+  }
   void configure(settings).catch(() => {});
 }
 
@@ -27,7 +58,9 @@ function loadMutes(): Map<string, number> {
   try {
     const entries = Object.entries<number>(JSON.parse(localStorage.getItem(muteKey) ?? '{}'));
     return new Map(entries.filter(([, end]) => Number.isSafeInteger(end) && (end === 0 || end > Date.now())));
-  } catch { return new Map(); }
+  } catch {
+    return new Map();
+  }
 }
 let mutes = loadMutes();
 
@@ -37,7 +70,9 @@ export function muteUntil(scope: string) {
 }
 
 export function chatMuted(account: string, thread: string) {
-  return muteUntil(JSON.stringify([account])) !== undefined || muteUntil(JSON.stringify([account, thread])) !== undefined;
+  return (
+    muteUntil(JSON.stringify([account])) !== undefined || muteUntil(JSON.stringify([account, thread])) !== undefined
+  );
 }
 
 // Lumina overrides keyed by channel:account. Missing fields use the shared defaults.
@@ -46,14 +81,21 @@ const accountKey = 'lumina.notifications.accounts.v1';
 function overrides(): Record<string, AccountNotice> {
   try {
     const value = JSON.parse(localStorage.getItem(accountKey) ?? '{}');
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => {
-      const { sound, preview } = (item ?? {}) as AccountNotice;
-      return [key, {
-        sound: typeof sound === 'boolean' ? sound : undefined,
-        preview: preview === 'hidden' || preview === 'sender' || preview === 'full' ? preview : undefined,
-      }];
-    }));
-  } catch { return {}; }
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => {
+        const { sound, preview } = (item ?? {}) as AccountNotice;
+        return [
+          key,
+          {
+            sound: typeof sound === 'boolean' ? sound : undefined,
+            preview: preview === 'hidden' || preview === 'sender' || preview === 'full' ? preview : undefined,
+          },
+        ];
+      }),
+    );
+  } catch {
+    return {};
+  }
 }
 export function accountNotice(account: string): AccountNotice {
   return overrides()[account] ?? {};
@@ -61,8 +103,9 @@ export function accountNotice(account: string): AccountNotice {
 export async function saveAccountNotice(account: string, value: AccountNotice) {
   const previous = overrides();
   localStorage.setItem(accountKey, JSON.stringify({ ...previous, [account]: value }));
-  try { await configure(loadNotificationSettings()); }
-  catch (error) {
+  try {
+    await configure(loadNotificationSettings());
+  } catch (error) {
     localStorage.setItem(accountKey, JSON.stringify(previous));
     throw error;
   }
@@ -75,14 +118,17 @@ export function mutedScopes(): string[] {
   try {
     const value: string[] | null = JSON.parse(localStorage.getItem(scopeKey) ?? '[]');
     return Array.isArray(value) ? value.filter((scope) => typeof scope === 'string') : [];
-  } catch { return []; }
+  } catch {
+    return [];
+  }
 }
 export async function setScopeNotifications(scope: string, on: boolean) {
   const previous = mutedScopes();
   const next = on ? previous.filter((entry) => entry !== scope) : [...new Set([...previous, scope])];
   localStorage.setItem(scopeKey, JSON.stringify(next));
-  try { await configure(loadNotificationSettings()); }
-  catch (error) {
+  try {
+    await configure(loadNotificationSettings());
+  } catch (error) {
     localStorage.setItem(scopeKey, JSON.stringify(previous));
     throw error;
   }
@@ -91,8 +137,13 @@ export async function setScopeNotifications(scope: string, on: boolean) {
 function configure(settings: NotificationSettings) {
   if (!isTauri()) return Promise.resolve();
   return invoke('notifications_configure', {
-    ...settings, mutedAccounts: [], accountSettings: overrides(), mutedScopes: mutedScopes(),
-    quietHours: settings.quiet ? { from: minutes(settings.quietFrom), to: minutes(settings.quietTo), offset: -new Date().getTimezoneOffset() } : null,
+    ...settings,
+    mutedAccounts: [],
+    accountSettings: overrides(),
+    mutedScopes: mutedScopes(),
+    quietHours: settings.quiet
+      ? { from: minutes(settings.quietFrom), to: minutes(settings.quietTo), offset: -new Date().getTimezoneOffset() }
+      : null,
     mutedChats: Object.fromEntries([...mutes].filter(([scope]) => scope.startsWith('["messenger:personal:'))),
   });
 }
@@ -104,8 +155,9 @@ export async function setMute(scope: string, until?: number) {
   else next.set(scope, until);
   localStorage.setItem(muteKey, JSON.stringify(Object.fromEntries(next)));
   mutes = next;
-  try { await configure(loadNotificationSettings()); }
-  catch (error) {
+  try {
+    await configure(loadNotificationSettings());
+  } catch (error) {
     mutes = previous;
     localStorage.setItem(muteKey, JSON.stringify(Object.fromEntries(previous)));
     throw error;

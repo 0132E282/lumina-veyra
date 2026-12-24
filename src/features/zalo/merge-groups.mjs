@@ -5,5 +5,8 @@ export function mergeGroupSnapshot(previous, verified, incoming) {
     const existing = groups.get(group.id);
     groups.set(group.id, { ...group, name: group.name ?? existing?.name ?? null });
   }
-  return { groups: [...groups.values()], verifiedGroups: [...new Set([...verified, ...incoming.map((group) => group.id)])] };
+  return {
+    groups: [...groups.values()],
+    verifiedGroups: [...new Set([...verified, ...incoming.map((group) => group.id)])],
+  };
 }

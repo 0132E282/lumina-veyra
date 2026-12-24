@@ -13,7 +13,8 @@ const STATES = {
 
 export function messageStatus({ delivery, id, receipt } = {}) {
   if (delivery === 'failed') return { state: 'failed', ...STATES.failed };
-  if (delivery === 'sending' || (!delivery && (!id || LOCAL_ID.test(id)))) return { state: 'sending', ...STATES.sending };
+  if (delivery === 'sending' || (!delivery && (!id || LOCAL_ID.test(id))))
+    return { state: 'sending', ...STATES.sending };
   if (delivery) return null;
   const state = receipt === 'seen' || receipt === 'delivered' ? receipt : 'sent';
   return { state, ...STATES[state] };

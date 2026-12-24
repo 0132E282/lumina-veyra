@@ -6,7 +6,11 @@ export const storeSet = createAction<{ name: string; value: unknown }>('stores/s
 // Nạp giá trị ban đầu khi module tạo kho: không chạy saga lưu (dữ liệu vừa đọc từ nơi lưu).
 export const storeInit = createAction<{ name: string; value: unknown }>('stores/init');
 export function storesReducer(state: Record<string, unknown> = {}, action: { type: string; payload?: unknown }) {
-  if (!storeSet.match(action as ReturnType<typeof storeSet>) && !storeInit.match(action as ReturnType<typeof storeInit>)) return state;
+  if (
+    !storeSet.match(action as ReturnType<typeof storeSet>) &&
+    !storeInit.match(action as ReturnType<typeof storeInit>)
+  )
+    return state;
   const { name, value } = (action as ReturnType<typeof storeSet>).payload;
   return { ...state, [name]: value };
 }

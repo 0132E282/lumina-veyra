@@ -1,13 +1,30 @@
-import { pendingSelfUpdate, personalPreview, type LastMessage } from '@/features/messenger/personalPreview';
-import { parseReadReceipts } from '@/features/messenger/readReceipts';
-import { useMemo, useRef, useState } from 'react';
 import type { ChannelController, ChannelMessage, ChannelThread } from '@/features/inbox/channel';
 import { messageKey } from '@/features/inbox/channel';
-import { downloadMessengerFile } from '@/features/messenger/personalFile';
-import { fileFromText, isPersonalAccountId, messageBody, messageKind, personalAccountId, personalOwner, previewText, replyWindow } from '@/features/messenger/helpers.mjs';
+import {
+  fileFromText,
+  isPersonalAccountId,
+  messageBody,
+  messageKind,
+  personalAccountId,
+  personalOwner,
+  previewText,
+  replyWindow,
+} from '@/features/messenger/helpers.mjs';
+import {
+  forgetMessengerPage,
+  openMessengerConversation,
+  refreshAllConversations,
+  sendMessengerText,
+  setMessengerActive,
+  useMessenger,
+  type MessengerMessage,
+} from '@/features/messenger/Messenger';
 import { MessengerConnectForm } from '@/features/messenger/MessengerConnectForm';
+import { downloadMessengerFile } from '@/features/messenger/personalFile';
+import { pendingSelfUpdate, personalPreview, type LastMessage } from '@/features/messenger/personalPreview';
+import { parseReadReceipts } from '@/features/messenger/readReceipts';
 import { usePersonalMessenger } from '@/features/messenger/usePersonalMessenger';
-import { forgetMessengerPage, openMessengerConversation, refreshAllConversations, sendMessengerText, setMessengerActive, useMessenger, type MessengerMessage } from '@/features/messenger/Messenger';
+import { useMemo, useRef, useState } from 'react';
 
 /** A file message read from the page becomes a file card (name, and size when the page shows it). */
 function fileFields(text: string): Pick<ChannelMessage, 'files' | 'fileSizes'> {
@@ -16,14 +33,34 @@ function fileFields(text: string): Pick<ChannelMessage, 'files' | 'fileSizes'> {
 }
 
 const STAMP_KEY = 'messenger-personal-stamps';
-function loadStamps(): Record<string, { sig: string; ts: number }> { try { const value = JSON.parse(localStorage.getItem(STAMP_KEY) ?? '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch { return {}; } }
-function saveStamps(map: Map<string, { sig: string; ts: number }>) { try { localStorage.setItem(STAMP_KEY, JSON.stringify(Object.fromEntries([...map].slice(-300)))); } catch { /* Storage is optional. */ } }
+function loadStamps(): Record<string, { sig: string; ts: number }> {
+  try {
+    const value = JSON.parse(localStorage.getItem(STAMP_KEY) ?? '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+function saveStamps(map: Map<string, { sig: string; ts: number }>) {
+  try {
+    localStorage.setItem(STAMP_KEY, JSON.stringify(Object.fromEntries([...map].slice(-300))));
+  } catch {
+    /* Storage is optional. */
+  }
+}
 const ACK_KEY = 'messenger-unread-acked'; // per account: signatures of unread conversations the user already looked at
 const personalSig = (item: { id: string; preview: string }) => `${item.id}|${item.preview}`;
 const pageSig = (item: { id: string; updatedTime: number }) => `${item.id}|${item.updatedTime}`;
 function toChannelMessage(message: MessengerMessage, partnerName: string): ChannelMessage {
   const kind = messageKind(message);
-  return { id: message.id, sender: message.self ? 'Bạn' : message.fromName || partnerName, text: messageBody(message) || 'Tin nhắn không có nội dung văn bản', timestamp: String(message.createdTime), self: message.self, ...(kind ? { kind } : {}) };
+  return {
+    id: message.id,
+    sender: message.self ? 'Bạn' : message.fromName || partnerName,
+    text: messageBody(message) || 'Tin nhắn không có nội dung văn bản',
+    timestamp: String(message.createdTime),
+    self: message.self,
+    ...(kind ? { kind } : {}),
+  };
 }
 
 // Adapts the Messenger store to the generic inbox contract. Polling is driven by setActive (channel visible).
@@ -31,26 +68,81 @@ export function useMessengerController(): ChannelController {
   const store = useMessenger();
   const me = usePersonalMessenger();
   const [acked, setAcked] = useState(() => {
-    try { return parseReadReceipts(localStorage.getItem(ACK_KEY)); }
-    catch { return {}; }
+    try {
+      return parseReadReceipts(localStorage.getItem(ACK_KEY));
+    } catch {
+      return {};
+    }
   });
-  const ack = (accountId: string, sigs: string[]) => { if (!sigs.length) return; setAcked((prev) => { const merged = new Set([...(prev[accountId] ?? []), ...sigs]); const next = { ...prev, [accountId]: [...merged].slice(-200) }; try { localStorage.setItem(ACK_KEY, JSON.stringify(next)); } catch { /* storage full: counters just come back */ } return next; }); };
+  const ack = (accountId: string, sigs: string[]) => {
+    if (!sigs.length) return;
+    setAcked((prev) => {
+      const merged = new Set([...(prev[accountId] ?? []), ...sigs]);
+      const next = { ...prev, [accountId]: [...merged].slice(-200) };
+      try {
+        localStorage.setItem(ACK_KEY, JSON.stringify(next));
+      } catch {
+        /* storage full: counters just come back */
+      }
+      return next;
+    });
+  };
   const ackIndex = useMemo(() => new Map(Object.entries(acked).map(([id, values]) => [id, new Set(values)])), [acked]);
   const isAcked = (accountId: string, sig: string) => ackIndex.get(accountId)?.has(sig) ?? false;
   // Each signed-in personal account is its own inbox account; its labels, pins, notes and wallpaper live under its own owner key.
   // The inbox account is named by the Facebook id once known (the slot until then); the API is always called with the slot.
-  const personalEntries = useMemo(() => me.slots.filter((slot) => slot.connected && me.lists[slot.slot]).map((slot) => {
-    const list = me.lists[slot.slot]!;
-    return { slot: slot.slot, key: list.account.id || slot.id || slot.slot, account: list.account, threads: list.threads, seen: list.seen };
-  }), [me.slots, me.lists]);
+  const personalEntries = useMemo(
+    () =>
+      me.slots
+        .filter((slot) => slot.connected && me.lists[slot.slot])
+        .map((slot) => {
+          const list = me.lists[slot.slot]!;
+          return {
+            slot: slot.slot,
+            key: list.account.id || slot.id || slot.slot,
+            account: list.account,
+            threads: list.threads,
+            seen: list.seen,
+          };
+        }),
+    [me.slots, me.lists],
+  );
   type PersonalEntry = (typeof personalEntries)[number];
   const ownerOf = (entry: PersonalEntry) => personalOwner(entry.account.id) ?? personalAccountId(entry.key);
-  const entryFor = (accountId: string | null) => personalEntries.find((entry) => personalAccountId(entry.key) === accountId);
-  const personalByAccount = (accountId: string | null) => personalEntries.filter((entry) => accountId === null || personalAccountId(entry.key) === accountId);
-  const chatOf = (slot: string) => me.chat?.slot === slot ? me.chat : null;
+  const entryFor = (accountId: string | null) =>
+    personalEntries.find((entry) => personalAccountId(entry.key) === accountId);
+  const personalByAccount = (accountId: string | null) =>
+    personalEntries.filter((entry) => accountId === null || personalAccountId(entry.key) === accountId);
+  const chatOf = (slot: string) => (me.chat?.slot === slot ? me.chat : null);
   const hasPersonal = personalEntries.some((entry) => entry.threads.length);
-  const { accounts, conversations, messages, invalid, error, connecting, loadingMessages, openConversationId, selectedAccountId } = store;
-  const threads = useMemo<ChannelThread[]>(() => accounts.flatMap((account) => (conversations[account.id] ?? []).map((conversation) => ({ id: conversation.id, accountId: account.id, name: conversation.participantName || 'Khách Messenger', preview: previewText(conversation.snippet, conversation.unreadCount), timestamp: conversation.updatedTime, unread: (conversation.unreadCount ?? 0) > 0 && !(conversation.id === openConversationId && account.id === selectedAccountId) && !isAcked(account.id, pageSig(conversation)) }))), [accounts, conversations, openConversationId, selectedAccountId, acked]);
+  const {
+    accounts,
+    conversations,
+    messages,
+    invalid,
+    error,
+    connecting,
+    loadingMessages,
+    openConversationId,
+    selectedAccountId,
+  } = store;
+  const threads = useMemo<ChannelThread[]>(
+    () =>
+      accounts.flatMap((account) =>
+        (conversations[account.id] ?? []).map((conversation) => ({
+          id: conversation.id,
+          accountId: account.id,
+          name: conversation.participantName || 'Khách Messenger',
+          preview: previewText(conversation.snippet, conversation.unreadCount),
+          timestamp: conversation.updatedTime,
+          unread:
+            (conversation.unreadCount ?? 0) > 0 &&
+            !(conversation.id === openConversationId && account.id === selectedAccountId) &&
+            !isAcked(account.id, pageSig(conversation)),
+        })),
+      ),
+    [accounts, conversations, openConversationId, selectedAccountId, acked],
+  );
   // Facebook only says "2 giờ" (or a date); pin each thread's time to when its preview last changed so it does not creep forward on every refresh.
   // The pinned times are kept on this device so the order survives a restart. A chat whose list row shows no readable time is treated as old
   // until its preview changes.
@@ -59,21 +151,37 @@ export function useMessengerController(): ChannelController {
   const personalThreads = useMemo<ChannelThread[]>(() => {
     let changed = false;
     const list = personalEntries.flatMap((entry) => {
-      const owner = ownerOf(entry), chat = chatOf(entry.slot), accountId = personalAccountId(entry.key);
+      const owner = ownerOf(entry),
+        chat = chatOf(entry.slot),
+        accountId = personalAccountId(entry.key);
       return entry.threads.map((thread) => {
         // Partial local history cannot establish a Messenger message request.
         const key = messageKey(owner, thread.id);
         const last = personalPreview(thread, chat, latest.current.get(key));
         if (last) latest.current.set(key, last);
         else latest.current.delete(key);
-        const sig = personalSig(thread), known = stamps.current.get(key);
+        const sig = personalSig(thread),
+          known = stamps.current.get(key);
         let ts = known?.ts ?? 0;
         if (!known || known.sig !== sig) {
           ts = thread.hasTime === false ? (known ? entry.seen : 0) : entry.seen - thread.ageSeconds * 1000;
           stamps.current.set(key, { sig, ts });
           changed = true;
         }
-        return { id: thread.id, accountId, localAccount: owner, facebookProfile: thread.profile, ...(thread.group ? { group: true } : {}), ...(thread.group && thread.members ? { members: thread.members } : {}), name: thread.name, ...(thread.avatar ? { avatar: thread.avatar } : {}), preview: last?.preview ?? thread.preview, timestamp: last?.timestamp ?? ts, stranger: thread.firstRequest === true && thread.replied !== true, unread: thread.unread && !isAcked(owner, personalSig(thread)) };
+        return {
+          id: thread.id,
+          accountId,
+          localAccount: owner,
+          facebookProfile: thread.profile,
+          ...(thread.group ? { group: true } : {}),
+          ...(thread.group && thread.members ? { members: thread.members } : {}),
+          name: thread.name,
+          ...(thread.avatar ? { avatar: thread.avatar } : {}),
+          preview: last?.preview ?? thread.preview,
+          timestamp: last?.timestamp ?? ts,
+          stranger: thread.firstRequest === true && thread.replied !== true,
+          unread: thread.unread && !isAcked(owner, personalSig(thread)),
+        };
       });
     });
     if (changed) saveStamps(stamps.current);
@@ -89,17 +197,46 @@ export function useMessengerController(): ChannelController {
   const mapped = useMemo(() => {
     const out: Record<string, ChannelMessage[]> = {};
     for (const entry of personalEntries) {
-      const accountId = personalAccountId(entry.key), chat = chatOf(entry.slot);
+      const accountId = personalAccountId(entry.key),
+        chat = chatOf(entry.slot);
       for (const thread of entry.threads) {
         const live = chat?.thread.id === thread.id && chat.messages.length ? chat.messages : null;
-        const rows: ChannelMessage[] = out[messageKey(accountId, thread.id)] = live
-          ? live.map((message, index) => ({ id: `${thread.id}-${index}`, senderId: message.senderId, reactionToken: message.reactionToken, replyToken: message.replyToken, reactionIcons: message.reactionIcons, sender: message.self ? 'Bạn' : message.sender, sticker: !!message.image && message.text === '[Nhãn dán]', text: message.image && (/^Có một /.test(message.text) || message.text === '[Nhãn dán]') || fileFromText(message.text) ? '' : message.text, timestamp: String(message.at), self: message.self, ...(message.image ? { image: message.image, kind: 'image' as const } : {}), ...fileFields(message.text) }))
-          : [];
+        const rows: ChannelMessage[] = (out[messageKey(accountId, thread.id)] = live
+          ? live.map((message, index) => ({
+              id: `${thread.id}-${index}`,
+              senderId: message.senderId,
+              reactionToken: message.reactionToken,
+              replyToken: message.replyToken,
+              reactionIcons: message.reactionIcons,
+              sender: message.self ? 'Bạn' : message.sender,
+              sticker: !!message.image && message.text === '[Nhãn dán]',
+              text:
+                (message.image && (/^Có một /.test(message.text) || message.text === '[Nhãn dán]')) ||
+                fileFromText(message.text)
+                  ? ''
+                  : message.text,
+              timestamp: String(message.at),
+              self: message.self,
+              ...(message.image ? { image: message.image, kind: 'image' as const } : {}),
+              ...fileFields(message.text),
+            }))
+          : []);
         const update = pendingSelfUpdate(thread, chat);
-        if (update && !(me.outgoing?.slot === entry.slot && me.outgoing.id === thread.id && me.outgoing.text.startsWith(update.text))) {
+        if (
+          update &&
+          !(
+            me.outgoing?.slot === entry.slot &&
+            me.outgoing.id === thread.id &&
+            me.outgoing.text.startsWith(update.text)
+          )
+        ) {
           rows.push({
-            id: `preview-${thread.id}-${update.at}`, sender: 'Bạn', self: true,
-            text: update.text, timestamp: String(update.at), delivery: 'preview',
+            id: `preview-${thread.id}-${update.at}`,
+            sender: 'Bạn',
+            self: true,
+            text: update.text,
+            timestamp: String(update.at),
+            delivery: 'preview',
           });
         }
       }
@@ -108,8 +245,12 @@ export function useMessengerController(): ChannelController {
     const pendingEntry = pending && personalEntries.find((entry) => entry.slot === pending.slot);
     if (pending && pendingEntry) {
       out[messageKey(personalAccountId(pendingEntry.key), pending.id)]?.push({
-        id: `local-${pending.at}`, sender: 'Bạn', self: true, text: pending.text,
-        timestamp: String(pending.at), delivery: pending.failed ? 'failed' : 'sending',
+        id: `local-${pending.at}`,
+        sender: 'Bạn',
+        self: true,
+        text: pending.text,
+        timestamp: String(pending.at),
+        delivery: pending.failed ? 'failed' : 'sending',
       });
     }
     for (const [key, list] of Object.entries(messages)) {
@@ -119,26 +260,72 @@ export function useMessengerController(): ChannelController {
     }
     return out;
   }, [messages, participantNames, personalEntries, me.chat, me.outgoing]);
-  const open = selectedAccountId && openConversationId ? messages[`${selectedAccountId}|${openConversationId}`] : undefined;
+  const open =
+    selectedAccountId && openConversationId ? messages[`${selectedAccountId}|${openConversationId}`] : undefined;
   const replyState = replyWindow(open ?? [], Date.now());
   const expired = !replyState.open;
   const baseCanSend = accounts.length > 0 && !expired && !(selectedAccountId && invalid[selectedAccountId]);
   const anyInvalid = accounts.some((account) => invalid[account.id]);
   return {
     strangerTab: true,
-    channel: 'messenger', label: 'Messenger',
-    status: connecting ? 'connecting' : hasPersonal && !accounts.length ? 'connected' : error && !accounts.length ? 'error' : anyInvalid || (error && Object.keys(conversations).length === 0) ? 'error' : accounts.length ? 'connected' : 'disconnected',
-    error: anyInvalid && !error ? 'Token fanpage không còn hiệu lực. Hãy kết nối lại fanpage.' : error ?? me.error,
-    accounts: [...accounts.map((account) => ({ id: account.id, name: account.name, connected: !invalid[account.id], unread: (conversations[account.id] ?? []).filter((conversation) => !isAcked(account.id, pageSig(conversation))).reduce((count, conversation) => count + Math.max(conversation.unreadCount ?? 0, 0), 0) })), ...personalEntries.filter((entry) => entry.threads.length).map((entry) => ({ id: personalAccountId(entry.key), backgroundId: personalOwner(entry.account.id), unread: entry.threads.filter((thread) => thread.unread && !isAcked(ownerOf(entry), personalSig(thread))).length, name: entry.account.name || 'Messenger cá nhân', ...(entry.account.avatar ? { avatar: entry.account.avatar } : {}), connected: true }))],
-    threads: [...threads, ...personalThreads], messages: mapped,
-    loadingThread: me.loading && personalEntries.some((entry) => entry.slot === me.loading!.slot) ? messageKey(personalAccountId(personalEntries.find((entry) => entry.slot === me.loading!.slot)!.key), me.loading.id) : loadingMessages && selectedAccountId && openConversationId ? messageKey(selectedAccountId, openConversationId) : null,
-    fileDownload: (accountId, threadId, message) => isPersonalAccountId(accountId) && message.files?.[0] && message.reactionToken && !message.delivery
-      ? () => downloadMessengerFile(accountId, threadId, message.reactionToken!, message.files![0]!) : null,
-    canSendTo: (accountId) => isPersonalAccountId(accountId) ? true : baseCanSend,
+    channel: 'messenger',
+    label: 'Messenger',
+    status: connecting
+      ? 'connecting'
+      : hasPersonal && !accounts.length
+        ? 'connected'
+        : error && !accounts.length
+          ? 'error'
+          : anyInvalid || (error && Object.keys(conversations).length === 0)
+            ? 'error'
+            : accounts.length
+              ? 'connected'
+              : 'disconnected',
+    error: anyInvalid && !error ? 'Token fanpage không còn hiệu lực. Hãy kết nối lại fanpage.' : (error ?? me.error),
+    accounts: [
+      ...accounts.map((account) => ({
+        id: account.id,
+        name: account.name,
+        connected: !invalid[account.id],
+        unread: (conversations[account.id] ?? [])
+          .filter((conversation) => !isAcked(account.id, pageSig(conversation)))
+          .reduce((count, conversation) => count + Math.max(conversation.unreadCount ?? 0, 0), 0),
+      })),
+      ...personalEntries
+        .filter((entry) => entry.threads.length)
+        .map((entry) => ({
+          id: personalAccountId(entry.key),
+          backgroundId: personalOwner(entry.account.id),
+          unread: entry.threads.filter((thread) => thread.unread && !isAcked(ownerOf(entry), personalSig(thread)))
+            .length,
+          name: entry.account.name || 'Messenger cá nhân',
+          ...(entry.account.avatar ? { avatar: entry.account.avatar } : {}),
+          connected: true,
+        })),
+    ],
+    threads: [...threads, ...personalThreads],
+    messages: mapped,
+    loadingThread:
+      me.loading && personalEntries.some((entry) => entry.slot === me.loading!.slot)
+        ? messageKey(
+            personalAccountId(personalEntries.find((entry) => entry.slot === me.loading!.slot)!.key),
+            me.loading.id,
+          )
+        : loadingMessages && selectedAccountId && openConversationId
+          ? messageKey(selectedAccountId, openConversationId)
+          : null,
+    fileDownload: (accountId, threadId, message) =>
+      isPersonalAccountId(accountId) && message.files?.[0] && message.reactionToken && !message.delivery
+        ? () => downloadMessengerFile(accountId, threadId, message.reactionToken!, message.files![0]!)
+        : null,
+    canSendTo: (accountId) => (isPersonalAccountId(accountId) ? true : baseCanSend),
     canSend: baseCanSend,
-    canSendThread: (accountId, threadId) => isPersonalAccountId(accountId) ||
+    canSendThread: (accountId, threadId) =>
+      isPersonalAccountId(accountId) ||
       (!invalid[accountId] && replyWindow(messages[accountId + '|' + threadId] ?? [], Date.now()).open),
-    composeHint: expired ? 'Đã quá 24 giờ kể từ tin nhắn cuối của khách: Meta không cho phép trả lời. Chỉ xem được.' : `Chỉ trả lời được trong 24 giờ kể từ tin nhắn cuối của khách.`,
+    composeHint: expired
+      ? 'Đã quá 24 giờ kể từ tin nhắn cuối của khách: Meta không cho phép trả lời. Chỉ xem được.'
+      : `Chỉ trả lời được trong 24 giờ kể từ tin nhắn cuối của khách.`,
     refresh: () => Promise.all([refreshAllConversations({ manual: true }), me.refresh()]).then(() => undefined),
     openThread: (accountId, threadId) => {
       if (isPersonalAccountId(accountId)) {
@@ -152,19 +339,37 @@ export function useMessengerController(): ChannelController {
       return openMessengerConversation(threadId, accountId);
     },
     markSeen: (accountId, threadId) => {
-      for (const entry of personalByAccount(accountId)) ack(ownerOf(entry), entry.threads.filter((thread) => thread.unread && (!threadId || thread.id === threadId)).map(personalSig));
-      for (const account of accounts) if (accountId === null || accountId === account.id) ack(account.id, (conversations[account.id] ?? []).filter((conversation) => (conversation.unreadCount ?? 0) > 0 && (!threadId || conversation.id === threadId)).map(pageSig));
+      for (const entry of personalByAccount(accountId))
+        ack(
+          ownerOf(entry),
+          entry.threads.filter((thread) => thread.unread && (!threadId || thread.id === threadId)).map(personalSig),
+        );
+      for (const account of accounts)
+        if (accountId === null || accountId === account.id)
+          ack(
+            account.id,
+            (conversations[account.id] ?? [])
+              .filter(
+                (conversation) => (conversation.unreadCount ?? 0) > 0 && (!threadId || conversation.id === threadId),
+              )
+              .map(pageSig),
+          );
     },
     send: (accountId, threadId, text, _html, typing, replyTo) => {
-      if (isPersonalAccountId(accountId)) { const entry = entryFor(accountId); return entry ? me.send(entry.slot, threadId, text, typing, replyTo) : Promise.resolve(false); }
+      if (isPersonalAccountId(accountId)) {
+        const entry = entryFor(accountId);
+        return entry ? me.send(entry.slot, threadId, text, typing, replyTo) : Promise.resolve(false);
+      }
       const conversation = conversations[accountId]?.find((conversation) => conversation.id === threadId);
       return conversation ? sendMessengerText(conversation, text, accountId) : Promise.resolve(false);
     },
-    sendFile: (accountId, threadId, file) => entryFor(accountId) ? me.sendFile(entryFor(accountId)!.slot, threadId, file) : Promise.resolve(false),
+    sendFile: (accountId, threadId, file) =>
+      entryFor(accountId) ? me.sendFile(entryFor(accountId)!.slot, threadId, file) : Promise.resolve(false),
     removeAccount: async (accountId) => {
       if (isPersonalAccountId(accountId)) return;
       const name = accounts.find((account) => account.id === accountId)?.name || accountId;
-      if (window.confirm(`Xóa trang Messenger "${name}" khỏi Lumina? Token đã lưu sẽ bị xóa.`)) await forgetMessengerPage(accountId);
+      if (window.confirm(`Xóa trang Messenger "${name}" khỏi Lumina? Token đã lưu sẽ bị xóa.`))
+        await forgetMessengerPage(accountId);
     },
     setActive: setMessengerActive,
     ConnectForm: MessengerConnectForm,

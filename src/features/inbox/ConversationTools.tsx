@@ -1,4 +1,4 @@
-import { createContext, useState, useRef, type RefObject, type ReactNode } from 'react';
+import { createContext, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 type Target = HTMLDivElement | null;
 export const NoteEditor = createContext<RefObject<(() => void) | null> | null>(null);
@@ -11,13 +11,15 @@ export function ConversationTools({ children }: { children: ReactNode }) {
   const editor = useRef<(() => void) | null>(null);
   const [target, register] = useState<Target>(null);
   const [quick, registerQuick] = useState<Target>(null);
-  return <RegisterQuick.Provider value={registerQuick}>
-    <QuickTarget.Provider value={quick}>
-      <RegisterTools.Provider value={register}>
-        <ToolTarget.Provider value={target}>
-          <NoteEditor.Provider value={editor}>{children}</NoteEditor.Provider>
-        </ToolTarget.Provider>
-      </RegisterTools.Provider>
-    </QuickTarget.Provider>
-  </RegisterQuick.Provider>;
+  return (
+    <RegisterQuick.Provider value={registerQuick}>
+      <QuickTarget.Provider value={quick}>
+        <RegisterTools.Provider value={register}>
+          <ToolTarget.Provider value={target}>
+            <NoteEditor.Provider value={editor}>{children}</NoteEditor.Provider>
+          </ToolTarget.Provider>
+        </RegisterTools.Provider>
+      </QuickTarget.Provider>
+    </RegisterQuick.Provider>
+  );
 }

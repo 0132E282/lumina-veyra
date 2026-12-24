@@ -7,7 +7,11 @@ const urls = new Map<string, string>();
 export function objectUrlFor(src: string): string {
   if (!src.startsWith('data:image/') || src.length < MIN_LENGTH) return src;
   const hit = urls.get(src);
-  if (hit) { urls.delete(src); urls.set(src, hit); return hit; }
+  if (hit) {
+    urls.delete(src);
+    urls.set(src, hit);
+    return hit;
+  }
   const comma = src.indexOf(',');
   const head = src.slice(5, comma);
   if (comma < 0 || !head.endsWith(';base64')) return src;
@@ -23,5 +27,7 @@ export function objectUrlFor(src: string): string {
       window.setTimeout(() => URL.revokeObjectURL(oldUrl), 30_000);
     }
     return url;
-  } catch { return src; }
+  } catch {
+    return src;
+  }
 }

@@ -101,7 +101,7 @@ pub fn email_from_id_token(token: &str) -> Option<String> {
 /// SASL XOAUTH2 initial response.
 pub fn xoauth2(user: &str, token: &str) -> String { format!("user={user}\x01auth=Bearer {token}\x01\x01") }
 
-fn keychain(email: &str) -> Result<crate::secret_store::Entry, String> { crate::secret_store::Entry::new(KEYCHAIN_SERVICE, email).map_err(|_| "Không truy cập được kho khóa hệ điều hành.".to_owned()) }
+fn keychain(email: &str) -> Result<crate::storage::keyring::Entry, String> { crate::storage::keyring::Entry::new(KEYCHAIN_SERVICE, email).map_err(|_| "Không truy cập được kho khóa hệ điều hành.".to_owned()) }
 
 #[derive(Deserialize)]
 struct TokenReply { access_token: Option<String>, refresh_token: Option<String>, id_token: Option<String>, expires_in: Option<u64> }

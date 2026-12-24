@@ -3,8 +3,15 @@ export function createSessionQueue() {
   let sequence = 0;
   let tail = Promise.resolve();
   return {
-    next() { return ++sequence; },
-    current(value) { return value === sequence; },
-    enqueue(action) { tail = tail.catch(() => {}).then(action); return tail; },
+    next() {
+      return ++sequence;
+    },
+    current(value) {
+      return value === sequence;
+    },
+    enqueue(action) {
+      tail = tail.catch(() => {}).then(action);
+      return tail;
+    },
   };
 }

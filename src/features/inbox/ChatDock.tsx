@@ -1,22 +1,43 @@
-import { ChatName, chatScope } from '@/features/inbox/ChatOrganizer';
-import { ProfileAvatar, type Profile } from '@/features/inbox/ProfileAvatar';
-import { messageCopy } from '@/features/inbox/clipboard';
-import { useChatReply } from '@/features/inbox/useChatReply';
-import { useRef, useState } from 'react';
 import { Icon } from '@/components/Icon';
+import { ChannelPopupHost } from '@/features/inbox/ChannelPopups';
+import { ChatInputTools } from '@/features/inbox/ChatInputTools';
+import { ChatName, chatScope } from '@/features/inbox/ChatOrganizer';
 import { ConversationAvatar } from '@/features/inbox/ConversationAvatar';
 import { ConversationChatArea } from '@/features/inbox/ConversationChatArea';
 import { ConversationChatInput } from '@/features/inbox/ConversationChatInput';
-import { toMs } from '@/features/inbox/chat-time';
-import { openPopupChat, closePopupChat, markPopupSeen, togglePopupChat, usePopupChats, type PopupChat } from '@/features/inbox/popup-chats';
-import { downloadZaloAttachment, loadZaloVideo, sendZaloFile, sendZaloText, verifyDirect, useZaloThread } from '@/features/zalo/Zalo';
+import { ProfileAvatar, type Profile } from '@/features/inbox/ProfileAvatar';
 import { ZaloMessageBody } from '@/features/inbox/ZaloMessageBody';
-import { ChannelPopupHost } from '@/features/inbox/ChannelPopups';
-import { ChatInputTools } from '@/features/inbox/ChatInputTools';
-import { openZaloForCall } from '@/features/inbox/zalo-call';
-import { CHAT_ACCEPT, FILE_DROP_HINT, FILE_TYPES_HINT, inspectFile, planFiles, skippedNote } from '@/features/inbox/chat-file';
-import { useFileDrop } from '@/features/inbox/useFileDrop';
+import {
+  CHAT_ACCEPT,
+  FILE_DROP_HINT,
+  FILE_TYPES_HINT,
+  inspectFile,
+  planFiles,
+  skippedNote,
+} from '@/features/inbox/chat-file';
+import { toMs } from '@/features/inbox/chat-time';
+import { messageCopy } from '@/features/inbox/clipboard';
 import { dock } from '@/features/inbox/dock-style';
+import {
+  closePopupChat,
+  markPopupSeen,
+  openPopupChat,
+  togglePopupChat,
+  usePopupChats,
+  type PopupChat,
+} from '@/features/inbox/popup-chats';
+import { useChatReply } from '@/features/inbox/useChatReply';
+import { useFileDrop } from '@/features/inbox/useFileDrop';
+import { openZaloForCall } from '@/features/inbox/zalo-call';
+import {
+  downloadZaloAttachment,
+  loadZaloVideo,
+  sendZaloFile,
+  sendZaloText,
+  useZaloThread,
+  verifyDirect,
+} from '@/features/zalo/Zalo';
+import { useRef, useState } from 'react';
 
 // Mini chat windows (expanded) and avatar bubbles (minimised), stacked at the bottom right of every screen.
 export function ChatDock() {
@@ -26,33 +47,79 @@ export function ChatDock() {
   const others = chats.filter((chat) => chat.channel !== 'zalo');
   const expanded = zalo.filter((chat) => !chat.minimized);
   const minimized = zalo.filter((chat) => chat.minimized);
-  return <div className={dock.root} aria-label="Cửa sổ chat nhỏ">
-    <div className={dock.windows}>{expanded.map((chat) => <PopupChatWindow key={chat.key} chat={chat} />)}</div>
-    {minimized.length > 0 && <div className={dock.bubbles}>{minimized.map((chat) => <PopupChatBubble key={chat.key} chat={chat} />)}</div>}
-    {others.length > 0 && <ChannelPopupHost chats={others} />}
-  </div>;
+  return (
+    <div className={dock.root} aria-label="Cửa sổ chat nhỏ">
+      <div className={dock.windows}>
+        {expanded.map((chat) => (
+          <PopupChatWindow key={chat.key} chat={chat} />
+        ))}
+      </div>
+      {minimized.length > 0 && (
+        <div className={dock.bubbles}>
+          {minimized.map((chat) => (
+            <PopupChatBubble key={chat.key} chat={chat} />
+          ))}
+        </div>
+      )}
+      {others.length > 0 && <ChannelPopupHost chats={others} />}
+    </div>
+  );
 }
 
 function PopupChatBubble({ chat }: { chat: PopupChat }) {
   const { messages } = useZaloThread(chat);
   const unread = messages.filter((message) => !message.self && toMs(message.timestamp) > chat.seenAt).length;
-  return <div className={dock.bubble}>
-    <button type="button" className={`${dock.bubbleOpen} ${unread > 0 ? dock.bubbleRing : ''}`} title={chat.name} aria-label={`Mở chat với ${chat.name}${unread ? `, ${unread} tin chưa đọc` : ''}`} onClick={() => togglePopupChat(chat.key)}>
-      <ConversationAvatar name={chat.name} image={chat.avatar} />
-      {unread > 0 && <span className={dock.badge}>{unread > 9 ? '9+' : unread}</span>}
-    </button>
-    <button type="button" className={dock.bubbleClose} aria-label={`Đóng chat với ${chat.name}`} onClick={() => closePopupChat(chat.key)}><Icon name="close" size={12} /></button>
-  </div>;
+  return (
+    <div className={dock.bubble}>
+      <button
+        type="button"
+        className={`${dock.bubbleOpen} ${unread > 0 ? dock.bubbleRing : ''}`}
+        title={chat.name}
+        aria-label={`Mở chat với ${chat.name}${unread ? `, ${unread} tin chưa đọc` : ''}`}
+        onClick={() => togglePopupChat(chat.key)}
+      >
+        <ConversationAvatar name={chat.name} image={chat.avatar} />
+        {unread > 0 && <span className={dock.badge}>{unread > 9 ? '9+' : unread}</span>}
+      </button>
+      <button
+        type="button"
+        className={dock.bubbleClose}
+        aria-label={`Đóng chat với ${chat.name}`}
+        onClick={() => closePopupChat(chat.key)}
+      >
+        <Icon name="close" size={12} />
+      </button>
+    </div>
+  );
 }
 
 function PopupChatWindow({ chat }: { chat: PopupChat }) {
-  const { messages, attachments, connected: online, sending, error, selectedAccount, threadProfiles, verifiedDirect } = useZaloThread(chat);
+  const {
+    messages,
+    attachments,
+    connected: online,
+    sending,
+    error,
+    selectedAccount,
+    threadProfiles,
+    verifiedDirect,
+  } = useZaloThread(chat);
   const ownerId = chat.accountId || selectedAccount;
   const backgroundId = ownerId ? 'zalo:' + ownerId : undefined;
-  const connected = online && (!chat.accountId || (chat.accountId === selectedAccount && verifiedDirect.includes(chat.threadId)));
-  const profile: Profile = { network: 'Zalo', name: chat.name, image: chat.avatar, group: chat.group,
+  const connected =
+    online && (!chat.accountId || (chat.accountId === selectedAccount && verifiedDirect.includes(chat.threadId)));
+  const profile: Profile = {
+    network: 'Zalo',
+    name: chat.name,
+    image: chat.avatar,
+    group: chat.group,
     onChat: !chat.group && connected ? () => requestAnimationFrame(() => input.current?.focus()) : undefined,
-    onCall: !chat.group ? () => { void openZaloForCall(chat.name).then(setCallNote); } : undefined };
+    onCall: !chat.group
+      ? () => {
+          void openZaloForCall(chat.name).then(setCallNote);
+        }
+      : undefined,
+  };
   const [draft, setDraft] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
   const quote = useChatReply(chat.key, input, draft);
@@ -67,82 +134,213 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
     const { sendable, skipped } = planFiles(files);
     const problems: string[] = [];
     for (const file of sendable) {
-      try { const { width, height } = await inspectFile(file); if (!(await sendZaloFile(chat, file, width, height))) problems.push('Không thể xác nhận gửi.'); }
-      catch (error) { problems.push(error instanceof Error ? error.message : 'Không đọc được tệp.'); }
+      try {
+        const { width, height } = await inspectFile(file);
+        if (!(await sendZaloFile(chat, file, width, height))) problems.push('Không thể xác nhận gửi.');
+      } catch (error) {
+        problems.push(error instanceof Error ? error.message : 'Không đọc được tệp.');
+      }
     }
     const note = [...problems.slice(0, 2), skippedNote(skipped)].filter(Boolean).join(' ');
     if (note) setFileError(note);
   }
   const drop = useFileDrop((files) => void sendFiles(files), connected && !sending);
   function insertText(text: string) {
-    const el = input.current, start = el?.selectionStart ?? draft.length, end = el?.selectionEnd ?? draft.length;
+    const el = input.current,
+      start = el?.selectionStart ?? draft.length,
+      end = el?.selectionEnd ?? draft.length;
     setDraft(draft.slice(0, start) + text + draft.slice(end));
-    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(start + text.length, start + text.length); });
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + text.length, start + text.length);
+    });
   }
   async function submit() {
     const text = quote.text;
     if (!draft.trim() || bytes > 10000 || !connected || sending) return;
-    if (await sendZaloText(chat, text, quote.reply?.nativeId, quote.nativeQuote)) { quote.cancel(); setDraft((current) => current === draft ? '' : current); }
+    if (await sendZaloText(chat, text, quote.reply?.nativeId, quote.nativeQuote)) {
+      quote.cancel();
+      setDraft((current) => (current === draft ? '' : current));
+    }
   }
-  return <section className={dock.window} aria-label={`Chat với ${chat.name}`} onFocusCapture={() => markPopupSeen(chat.key)} {...drop.props}>
-    {drop.over && <div className={dock.dropOverlay} aria-hidden="true"><span className={dock.dropTitle}>Thả tệp để gửi</span><small className={dock.dropHint}>{FILE_TYPES_HINT} {FILE_DROP_HINT}</small></div>}
-    <header className={dock.header}>
-      <ProfileAvatar profile={profile} />
-      <strong className={dock.title} title={chat.name}><ChatName name={chat.name} scope={chatScope(backgroundId, (chat.group ? 'group:' : 'user:') + chat.threadId)} /></strong>
-      {!chat.group && <>
-        <button type="button" className={dock.call} aria-label="Gọi thoại" title="Gọi thoại (mở ứng dụng Zalo)" onClick={() => void openZaloForCall(chat.name).then(setCallNote)}><Icon name="phone" size={16} /></button>
-        <button type="button" className={dock.call} aria-label="Gọi video" title="Gọi video (mở ứng dụng Zalo)" onClick={() => void openZaloForCall(chat.name).then(setCallNote)}><Icon name="camera" size={16} /></button>
-      </>}
-      <button type="button" aria-label="Thu nhỏ" title="Thu nhỏ" onClick={() => togglePopupChat(chat.key)}><Icon name="minus" size={16} /></button>
-      <button type="button" aria-label="Đóng" title="Đóng" onClick={() => closePopupChat(chat.key)}><Icon name="close" size={16} /></button>
-    </header>
-    {callNote && <div className={dock.note} role="status">{callNote} <button type="button" className={dock.noteButton} onClick={() => setCallNote('')}>Đóng</button></div>}
-    <ConversationChatArea backgroundId={backgroundId} backgroundThread={(chat.group ? 'group:' : 'user:') + chat.threadId}
-        reactionScope={connected && selectedAccount ? { channel: 'zalo', account: selectedAccount, threadId: chat.threadId, group: chat.group } : undefined}
-      messages={messages}
-      resetKey={chat.key}
-      showSenderNames={chat.group}
-      renderAvatar={message => {
-        if (!chat.group) return <ProfileAvatar profile={profile} />;
-        const id = message.senderId;
-        const peer = id ? threadProfiles['user:' + id] : undefined;
-        const name = peer?.name || message.sender || 'Thành viên';
-        return <ProfileAvatar profile={{ network: 'Zalo', name, image: peer?.image, memberOf: chat.name,
-          onCall: id ? () => { void openZaloForCall(name).then(setCallNote); } : undefined,
-          onChat: connected && selectedAccount && id && /^[1-9]\d{0,127}$/.test(id) && id !== selectedAccount ? () => {
-            void verifyDirect(id);
-            openPopupChat({ key: `zalo:user:${id}`, channel: 'zalo', accountId: selectedAccount, name, avatar: peer?.image, threadId: id, group: false });
-          } : undefined }} />;
-      }}
-      isMedia={(message) => attachmentFor(message.id)?.kind === 'image' && !!attachmentFor(message.id)?.preview}
-      renderBody={(message) => <ZaloMessageBody message={message} attachment={attachmentFor(message.id)} onDownload={() => downloadZaloAttachment(chat, message.id)} onLoadVideo={() => loadZaloVideo(chat, message.id)} />}
-      downloadOf={(message) => attachmentFor(message.id)?.available ? () => downloadZaloAttachment(chat, message.id) : null}
-      canReply={connected}
-      onReply={message => quote.start(message, attachmentFor(message.id))}
+  return (
+    <section
+      className={dock.window}
+      aria-label={`Chat với ${chat.name}`}
+      onFocusCapture={() => markPopupSeen(chat.key)}
+      {...drop.props}
+    >
+      {drop.over && (
+        <div className={dock.dropOverlay} aria-hidden="true">
+          <span className={dock.dropTitle}>Thả tệp để gửi</span>
+          <small className={dock.dropHint}>
+            {FILE_TYPES_HINT} {FILE_DROP_HINT}
+          </small>
+        </div>
+      )}
+      <header className={dock.header}>
+        <ProfileAvatar profile={profile} />
+        <strong className={dock.title} title={chat.name}>
+          <ChatName
+            name={chat.name}
+            scope={chatScope(backgroundId, (chat.group ? 'group:' : 'user:') + chat.threadId)}
+          />
+        </strong>
+        {!chat.group && (
+          <>
+            <button
+              type="button"
+              className={dock.call}
+              aria-label="Gọi thoại"
+              title="Gọi thoại (mở ứng dụng Zalo)"
+              onClick={() => void openZaloForCall(chat.name).then(setCallNote)}
+            >
+              <Icon name="phone" size={16} />
+            </button>
+            <button
+              type="button"
+              className={dock.call}
+              aria-label="Gọi video"
+              title="Gọi video (mở ứng dụng Zalo)"
+              onClick={() => void openZaloForCall(chat.name).then(setCallNote)}
+            >
+              <Icon name="camera" size={16} />
+            </button>
+          </>
+        )}
+        <button type="button" aria-label="Thu nhỏ" title="Thu nhỏ" onClick={() => togglePopupChat(chat.key)}>
+          <Icon name="minus" size={16} />
+        </button>
+        <button type="button" aria-label="Đóng" title="Đóng" onClick={() => closePopupChat(chat.key)}>
+          <Icon name="close" size={16} />
+        </button>
+      </header>
+      {callNote && (
+        <div className={dock.note} role="status">
+          {callNote}{' '}
+          <button type="button" className={dock.noteButton} onClick={() => setCallNote('')}>
+            Đóng
+          </button>
+        </div>
+      )}
+      <ConversationChatArea
+        backgroundId={backgroundId}
+        backgroundThread={(chat.group ? 'group:' : 'user:') + chat.threadId}
+        reactionScope={
+          connected && selectedAccount
+            ? { channel: 'zalo', account: selectedAccount, threadId: chat.threadId, group: chat.group }
+            : undefined
+        }
+        messages={messages}
+        resetKey={chat.key}
+        showSenderNames={chat.group}
+        renderAvatar={(message) => {
+          if (!chat.group) return <ProfileAvatar profile={profile} />;
+          const id = message.senderId;
+          const peer = id ? threadProfiles['user:' + id] : undefined;
+          const name = peer?.name || message.sender || 'Thành viên';
+          return (
+            <ProfileAvatar
+              profile={{
+                network: 'Zalo',
+                name,
+                image: peer?.image,
+                memberOf: chat.name,
+                onCall: id
+                  ? () => {
+                      void openZaloForCall(name).then(setCallNote);
+                    }
+                  : undefined,
+                onChat:
+                  connected && selectedAccount && id && /^[1-9]\d{0,127}$/.test(id) && id !== selectedAccount
+                    ? () => {
+                        void verifyDirect(id);
+                        openPopupChat({
+                          key: `zalo:user:${id}`,
+                          channel: 'zalo',
+                          accountId: selectedAccount,
+                          name,
+                          avatar: peer?.image,
+                          threadId: id,
+                          group: false,
+                        });
+                      }
+                    : undefined,
+              }}
+            />
+          );
+        }}
+        isMedia={(message) => attachmentFor(message.id)?.kind === 'image' && !!attachmentFor(message.id)?.preview}
+        renderBody={(message) => (
+          <ZaloMessageBody
+            message={message}
+            attachment={attachmentFor(message.id)}
+            onDownload={() => downloadZaloAttachment(chat, message.id)}
+            onLoadVideo={() => loadZaloVideo(chat, message.id)}
+          />
+        )}
+        downloadOf={(message) =>
+          attachmentFor(message.id)?.available ? () => downloadZaloAttachment(chat, message.id) : null
+        }
+        canReply={connected}
+        onReply={(message) => quote.start(message, attachmentFor(message.id))}
         copyOf={(message) => messageCopy(message, attachmentFor(message.id))}
-      typeLabel={(message) => message.kind === 'image' ? 'Ảnh' : message.kind === 'file' ? 'Tệp' : 'Tin nhắn văn bản'}
-    />
-    {fileError && <div className={dock.error} role="alert">{fileError}</div>}
-    {error && connected && <div className={dock.error} role="alert">{error}</div>}
-    <ConversationChatInput media={()=>messages.map(message=>attachmentFor(message.id)?.preview)} accountKey={backgroundId} threadKey={(chat.group ? 'group:' : 'user:') + chat.threadId}
-      draft={draft}
-      onDraftChange={setDraft}
-      onSubmit={() => void submit()}
-      inputRef={input}
-      inputId={`popup-input-${chat.key}`}
-      hintId={`popup-hint-${chat.key}`}
-      placeholder={connected ? 'Nhập tin nhắn…' : 'Kết nối lại để gửi tin nhắn'}
-      hint={bytes > 10000 ? 'Tin nhắn vượt giới hạn 10.000 byte.' : null}
-      disabled={!connected}
-      canSend={connected && !sending && !!draft.trim() && bytes <= 10000}
-      sending={sending}
-      overLimit={bytes > 10000}
-      maxLength={10000}
-      reply={quote.reply}
-      onCancelReply={quote.cancel}
-      onPasteFiles={connected && !sending ? (files) => void sendFiles(files) : undefined}
-      toolbar={<ChatInputTools disabled={!connected} attachDisabled={!connected || sending} onInsert={insertText} onAttach={() => fileInput.current?.click()} />}
-    />
-    <input ref={fileInput} type="file" multiple accept={CHAT_ACCEPT} hidden aria-label="Chọn tệp để gửi" onChange={(event) => { const picked = Array.from(event.target.files ?? []); event.target.value = ''; if (picked.length) void sendFiles(picked); }} />
-  </section>;
+        typeLabel={(message) =>
+          message.kind === 'image' ? 'Ảnh' : message.kind === 'file' ? 'Tệp' : 'Tin nhắn văn bản'
+        }
+      />
+      {fileError && (
+        <div className={dock.error} role="alert">
+          {fileError}
+        </div>
+      )}
+      {error && connected && (
+        <div className={dock.error} role="alert">
+          {error}
+        </div>
+      )}
+      <ConversationChatInput
+        media={() => messages.map((message) => attachmentFor(message.id)?.preview)}
+        accountKey={backgroundId}
+        threadKey={(chat.group ? 'group:' : 'user:') + chat.threadId}
+        draft={draft}
+        onDraftChange={setDraft}
+        onSubmit={() => void submit()}
+        inputRef={input}
+        inputId={`popup-input-${chat.key}`}
+        hintId={`popup-hint-${chat.key}`}
+        placeholder={connected ? 'Nhập tin nhắn…' : 'Kết nối lại để gửi tin nhắn'}
+        hint={bytes > 10000 ? 'Tin nhắn vượt giới hạn 10.000 byte.' : null}
+        disabled={!connected}
+        canSend={connected && !sending && !!draft.trim() && bytes <= 10000}
+        sending={sending}
+        overLimit={bytes > 10000}
+        maxLength={10000}
+        reply={quote.reply}
+        onCancelReply={quote.cancel}
+        onPasteFiles={connected && !sending ? (files) => void sendFiles(files) : undefined}
+        toolbar={
+          <ChatInputTools
+            disabled={!connected}
+            attachDisabled={!connected || sending}
+            onInsert={insertText}
+            onAttach={() => fileInput.current?.click()}
+          />
+        }
+      />
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        accept={CHAT_ACCEPT}
+        hidden
+        aria-label="Chọn tệp để gửi"
+        onChange={(event) => {
+          const picked = Array.from(event.target.files ?? []);
+          event.target.value = '';
+          if (picked.length) void sendFiles(picked);
+        }}
+      />
+    </section>
+  );
 }

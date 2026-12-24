@@ -2,7 +2,7 @@
 // account_capabilities); this component never reads or shows credentials and is not yet
 // routed or wired to a native command (those commands do not exist yet).
 
-export type CapabilitySupport = "available" | "unsupported" | "unverified";
+export type CapabilitySupport = 'available' | 'unsupported' | 'unverified';
 
 export interface CapabilityView {
   capability: string;
@@ -19,26 +19,32 @@ export interface AccountView {
 }
 
 const SUPPORT_LABEL: Record<CapabilitySupport, string> = {
-  available: "Khả dụng",
-  unsupported: "Không hỗ trợ",
-  unverified: "Chưa kiểm chứng",
+  available: 'Khả dụng',
+  unsupported: 'Không hỗ trợ',
+  unverified: 'Chưa kiểm chứng',
 };
 
 export function AccountsPage({ accounts }: { accounts: AccountView[] }) {
   if (accounts.length === 0) {
-    return <p>Chưa kết nối tài khoản nào. Kết nối cần provider và thông tin đăng nhập thật; ứng dụng không tạo dữ liệu mẫu.</p>;
+    return (
+      <p>
+        Chưa kết nối tài khoản nào. Kết nối cần provider và thông tin đăng nhập thật; ứng dụng không tạo dữ liệu mẫu.
+      </p>
+    );
   }
   return (
     <section aria-label="Tài khoản">
       {accounts.map((account) => (
         <article key={account.id}>
-          <h3>{account.displayName} · {account.provider}</h3>
+          <h3>
+            {account.displayName} · {account.provider}
+          </h3>
           <p>Trạng thái: {account.state}</p>
           <ul>
             {account.capabilities.map((cap) => (
               <li key={cap.capability}>
                 {cap.capability}: {SUPPORT_LABEL[cap.support]}
-                {cap.support !== "available" && cap.reason ? ` (${cap.reason})` : ""}
+                {cap.support !== 'available' && cap.reason ? ` (${cap.reason})` : ''}
                 {/* Actions for a capability stay disabled unless support === "available". */}
               </li>
             ))}

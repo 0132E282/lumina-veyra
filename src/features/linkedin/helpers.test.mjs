@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSessionExpiredError, attachmentLabel, messageText, messageKind, sortConversations, sortMessages, threadKey } from './helpers.mjs';
+import {
+  isSessionExpiredError,
+  attachmentLabel,
+  messageText,
+  messageKind,
+  sortConversations,
+  sortMessages,
+  threadKey,
+} from './helpers.mjs';
 
 test('attachments become placeholders', () => {
   assert.equal(attachmentLabel({ kind: 'image', name: null }), '[Ảnh]');
@@ -23,9 +31,15 @@ test('kind only for text-less messages', () => {
 
 test('sorting does not mutate input', () => {
   const c = [{ updatedTime: 1 }, { updatedTime: 3 }];
-  assert.deepEqual(sortConversations(c).map((x) => x.updatedTime), [3, 1]);
+  assert.deepEqual(
+    sortConversations(c).map((x) => x.updatedTime),
+    [3, 1],
+  );
   assert.equal(c[0].updatedTime, 1);
-  assert.deepEqual(sortMessages([{ createdTime: 5 }, { createdTime: 2 }]).map((x) => x.createdTime), [2, 5]);
+  assert.deepEqual(
+    sortMessages([{ createdTime: 5 }, { createdTime: 2 }]).map((x) => x.createdTime),
+    [2, 5],
+  );
 });
 
 test('session errors are detected', () => {

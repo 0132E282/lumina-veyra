@@ -1,25 +1,34 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import type { VideoProject } from "@/project";
-import { PropertiesPanel } from "@/features/editor/PropertiesPanel";
-import { Preview } from "@/features/editor/Preview";
-import { Timeline } from "@/features/editor/Timeline";
-import { createEditorState, findItem, reducer } from "@/features/editor/timelineState";
-import { MIN_ITEM_MS, ensureTimeline, reconcileSourceDuration, syncScenes } from "@/features/editor/timelineModel";
-import { itemRange, totalDurationMs } from "@/features/editor/composition";
-import { clampZoom } from "@/features/editor/Timeline";
-import { useEditorShortcuts } from "@/features/editor/useEditorShortcuts";
+import { itemRange, totalDurationMs } from '@/features/editor/composition';
+import { Preview } from '@/features/editor/Preview';
+import { PropertiesPanel } from '@/features/editor/PropertiesPanel';
+import { Timeline, clampZoom } from '@/features/editor/Timeline';
+import { MIN_ITEM_MS, ensureTimeline, reconcileSourceDuration, syncScenes } from '@/features/editor/timelineModel';
+import { createEditorState, findItem, reducer } from '@/features/editor/timelineState';
+import { useEditorShortcuts } from '@/features/editor/useEditorShortcuts';
+import type { VideoProject } from '@/project';
+import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 
 const PERSIST_DELAY_MS = 400;
 
-export function EditorWorkspace({ project, onUpdate, mediaPanel }: { project: VideoProject; onUpdate: (changes: Partial<VideoProject>) => Promise<void>; mediaPanel: ReactNode }) {
+export function EditorWorkspace({
+  project,
+  onUpdate,
+  mediaPanel,
+}: {
+  project: VideoProject;
+  onUpdate: (changes: Partial<VideoProject>) => Promise<void>;
+  mediaPanel: ReactNode;
+}) {
   const scenes = project.scenes ?? [];
-  const [state, dispatch] = useReducer(reducer, project, (initial) => createEditorState(syncScenes(ensureTimeline(initial), initial.scenes ?? [])));
+  const [state, dispatch] = useReducer(reducer, project, (initial) =>
+    createEditorState(syncScenes(ensureTimeline(initial), initial.scenes ?? [])),
+  );
 
   const latest = useRef({ project, onUpdate, timeline: state.timeline, totalMs: 0 });
   latest.current = { project, onUpdate, timeline: state.timeline, totalMs: totalDurationMs(state.timeline) };
 
   useEffect(() => {
-    dispatch({ type: "replace", timeline: syncScenes(latest.current.timeline, project.scenes ?? []) });
+    dispatch({ type: 'replace', timeline: syncScenes(latest.current.timeline, project.scenes ?? []) });
   }, [project.scenes]);
 
   function persistPending() {
@@ -40,24 +49,40 @@ export function EditorWorkspace({ project, onUpdate, mediaPanel }: { project: Vi
   const totalMs = totalDurationMs(state.timeline);
 
   const seek = useCallback((ms: number) => setPlayheadMs(Math.max(0, Math.round(ms))), []);
-  const scrub = useCallback((ms: number) => { setPlaying(false); seek(Math.min(ms, latest.current.totalMs)); }, [seek]);
+  const scrub = useCallback(
+    (ms: number) => {
+      setPlaying(false);
+      seek(Math.min(ms, latest.current.totalMs));
+    },
+    [seek],
+  );
   const probeDuration = useCallback((sceneId: string, durationMs: number) => {
     const next = reconcileSourceDuration(latest.current.timeline, sceneId, durationMs);
-    if (next !== latest.current.timeline) dispatch({ type: "replace", timeline: next });
+    if (next !== latest.current.timeline) dispatch({ type: 'replace', timeline: next });
   }, []);
 
   // Removing/trimming can shorten the timeline under the playhead.
-  useEffect(() => { if (playheadMs > totalMs) setPlayheadMs(totalMs); }, [totalMs, playheadMs]);
+  useEffect(() => {
+    if (playheadMs > totalMs) setPlayheadMs(totalMs);
+  }, [totalMs, playheadMs]);
 
   const selected = state.selectedId ? findItem(state.timeline, state.selectedId) : undefined;
   const selectedRange = selected ? itemRange(state.timeline, selected) : undefined;
-  const canSplit = Boolean(selectedRange && playheadMs - selectedRange.startMs >= MIN_ITEM_MS && selectedRange.endMs - playheadMs >= MIN_ITEM_MS);
-  const undo = () => dispatch({ type: "undo" });
-  const redo = () => dispatch({ type: "redo" });
-  const split = () => { if (selected && canSplit) dispatch({ type: "split", id: selected.id, playheadMs }); };
-  const remove = () => { if (selected) dispatch({ type: "remove", id: selected.id }); };
+  const canSplit = Boolean(
+    selectedRange &&
+    playheadMs - selectedRange.startMs >= MIN_ITEM_MS &&
+    selectedRange.endMs - playheadMs >= MIN_ITEM_MS,
+  );
+  const undo = () => dispatch({ type: 'undo' });
+  const redo = () => dispatch({ type: 'redo' });
+  const split = () => {
+    if (selected && canSplit) dispatch({ type: 'split', id: selected.id, playheadMs });
+  };
+  const remove = () => {
+    if (selected) dispatch({ type: 'remove', id: selected.id });
+  };
   const togglePlay = () => {
-    if (!state.timeline.tracks.some((track) => track.kind === "video" && track.items.length)) return;
+    if (!state.timeline.tracks.some((track) => track.kind === 'video' && track.items.length)) return;
     if (!playing && playheadMs >= totalMs) setPlayheadMs(0);
     setPlaying(!playing);
   };
@@ -65,15 +90,48 @@ export function EditorWorkspace({ project, onUpdate, mediaPanel }: { project: Vi
 
   const durationSeconds = project.durationSeconds ?? (project.durationMinutes ?? 1) * 60;
   return (
-    <section className="flex min-h-0 min-w-0 flex-[1_1_0] flex-col gap-3 px-3.5 pt-3.5 pb-0 dark:bg-(--base) dark:text-(--ink)" aria-label="Workspace chỉnh sửa video">
+    <section
+      className="flex min-h-0 min-w-0 flex-[1_1_0] flex-col gap-3 px-3.5 pt-3.5 pb-0 dark:bg-(--base) dark:text-(--ink)"
+      aria-label="Workspace chỉnh sửa video"
+    >
       <div className="grid min-h-0 min-w-0 flex-[1_1_0] grid-cols-[minmax(150px,24%)_minmax(0,1fr)_minmax(170px,26%)] gap-3 p-0 max-[900px]:min-h-[420px]">
         {mediaPanel}
-        <Preview project={project} timeline={state.timeline} playheadMs={playheadMs} playing={playing} onSeek={seek} onPlayingChange={setPlaying} onProbeDuration={probeDuration} onRatio={(ratio) => { void onUpdate({ aspectRatio: ratio }); }} />
-        <PropertiesPanel item={selected} title={selected?.kind === "video" ? scenes.find((scene) => scene.id === selected.sceneId)?.title : undefined} />
+        <Preview
+          project={project}
+          timeline={state.timeline}
+          playheadMs={playheadMs}
+          playing={playing}
+          onSeek={seek}
+          onPlayingChange={setPlaying}
+          onProbeDuration={probeDuration}
+          onRatio={(ratio) => {
+            void onUpdate({ aspectRatio: ratio });
+          }}
+        />
+        <PropertiesPanel
+          item={selected}
+          title={selected?.kind === 'video' ? scenes.find((scene) => scene.id === selected.sceneId)?.title : undefined}
+        />
       </div>
-      <Timeline timeline={state.timeline} scenes={scenes} durationSeconds={durationSeconds} selectedId={state.selectedId} playheadMs={playheadMs} pxPerSec={pxPerSec}
-        canUndo={state.past.length > 0 && !dragging} canRedo={state.future.length > 0 && !dragging} canSplit={canSplit && !dragging} canRemove={Boolean(selected) && !dragging}
-        dispatch={dispatch} onScrub={scrub} onPxPerSecChange={(value) => setPxPerSec(clampZoom(value))} onUndo={undo} onRedo={redo} onSplit={split} onRemove={remove} />
+      <Timeline
+        timeline={state.timeline}
+        scenes={scenes}
+        durationSeconds={durationSeconds}
+        selectedId={state.selectedId}
+        playheadMs={playheadMs}
+        pxPerSec={pxPerSec}
+        canUndo={state.past.length > 0 && !dragging}
+        canRedo={state.future.length > 0 && !dragging}
+        canSplit={canSplit && !dragging}
+        canRemove={Boolean(selected) && !dragging}
+        dispatch={dispatch}
+        onScrub={scrub}
+        onPxPerSecChange={(value) => setPxPerSec(clampZoom(value))}
+        onUndo={undo}
+        onRedo={redo}
+        onSplit={split}
+        onRemove={remove}
+      />
     </section>
   );
 }

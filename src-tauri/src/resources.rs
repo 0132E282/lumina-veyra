@@ -95,11 +95,11 @@ fn build(sys: &System, warmed: bool) -> Snapshot {
     let app_pid = get_current_pid().map(|p| p.as_u32()).unwrap_or(std::process::id());
     let cores = sys.cpus().len().max(1);
     let parents: HashMap<u32, u32> = sys.processes().iter().filter_map(|(pid, p)| p.parent().map(|pp| (pid.as_u32(), pp.as_u32()))).collect();
-    let agents: HashMap<u32, &'static str> = crate::ai_cli::running_agent_children().into_iter().collect();
+    let agents: HashMap<u32, &'static str> = crate::ai::cli::running_agent_children().into_iter().collect();
     let mut agent_kids: HashSet<u32> = HashSet::new();
     for pid in agents.keys() { agent_kids.extend(descendants(&parents, *pid)); }
     // (lệnh, tên server) của MCP stdio đang bật, để gắn tên thân thiện; không trả lệnh ra ngoài.
-    let mcp_names: Vec<(String, String)> = crate::mcp::stdio_server_labels().into_iter().map(|(name, cmd)| (base_name(&cmd), name)).collect();
+    let mcp_names: Vec<(String, String)> = crate::ai::mcp::stdio_server_labels().into_iter().map(|(name, cmd)| (base_name(&cmd), name)).collect();
     let mut children = Vec::new();
     for pid in descendants(&parents, app_pid) {
         let Some(p) = sys.process(Pid::from_u32(pid)) else { continue };
@@ -147,7 +147,7 @@ fn stop(pid: u32) -> Result<(), String> {
     };
     check_stop(pid, app_pid, &allowed)?;
     // Agent: dùng đường hủy của AI để phiên báo "đã hủy" thay vì lỗi.
-    if crate::ai_cli::cancel_agent_pid(pid) { return Ok(()); }
+    if crate::ai::cli::cancel_agent_pid(pid) { return Ok(()); }
     let guard = sampler().lock().unwrap_or_else(|p| p.into_inner());
     let process = guard.sys.process(Pid::from_u32(pid)).ok_or_else(|| "Tiến trình đã kết thúc.".to_owned())?;
     // Ưu tiên tín hiệu kết thúc nhẹ nhàng; nền tảng không hỗ trợ thì dùng kill.

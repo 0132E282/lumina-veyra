@@ -15,7 +15,8 @@ export function countLabels(assigned: Record<string, string[]>) {
 
 // Keep the original recency order within both groups.
 export function pinnedFirst<T>(items: readonly T[], isPinned: (item: T) => boolean) {
-  const pinned: T[] = [], regular: T[] = [];
+  const pinned: T[] = [],
+    regular: T[] = [];
   for (const item of items) (isPinned(item) ? pinned : regular).push(item);
   return pinned.concat(regular);
 }

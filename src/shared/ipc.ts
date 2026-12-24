@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from '@tauri-apps/api/core';
 import {
   COMMANDS,
   ERROR_CODES,
@@ -10,8 +10,8 @@ import {
   type IpcErrorBody,
   type RequestEnvelope,
   type ResultEnvelope,
-} from "../../packages/contracts/src/index";
-import type { JsonObject, JsonValue } from "./json";
+} from '../../packages/contracts/src/index';
+import type { JsonObject, JsonValue } from './json';
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_SAFE_REVISION = Number.MAX_SAFE_INTEGER;
@@ -24,7 +24,7 @@ export class IpcError extends Error {
 
   constructor(body: IpcErrorBody) {
     super(body.message);
-    this.name = "IpcError";
+    this.name = 'IpcError';
     this.code = body.code;
     this.retryable = body.retryable;
     this.requestId = body.requestId;
@@ -44,7 +44,7 @@ function newRequestId(): string {
 function localError(code: ErrorCode, requestId: string, field?: string): IpcError {
   return new IpcError({
     code,
-    message: code === "INVALID_INPUT" ? "Yêu cầu không hợp lệ." : "Lỗi nội bộ. Thử lại sau.",
+    message: code === 'INVALID_INPUT' ? 'Yêu cầu không hợp lệ.' : 'Lỗi nội bộ. Thử lại sau.',
     retryable: false,
     requestId,
     ...(field ? { detailsSafe: { field } } : {}),
@@ -58,53 +58,53 @@ export function validateRequest<Input>(
 ): asserts command is CommandName {
   const { requestId } = envelope;
   if (!(COMMANDS as readonly string[]).includes(command)) {
-    throw localError("INVALID_INPUT", requestId, "command");
+    throw localError('INVALID_INPUT', requestId, 'command');
   }
   if (!REQUEST_ID_PATTERN.test(requestId)) {
-    throw localError("INVALID_INPUT", requestId.slice(0, 64), "requestId");
+    throw localError('INVALID_INPUT', requestId.slice(0, 64), 'requestId');
   }
   if (envelope.schemaVersion !== SCHEMA_VERSION) {
-    throw localError("INVALID_INPUT", requestId, "schemaVersion");
+    throw localError('INVALID_INPUT', requestId, 'schemaVersion');
   }
   if (envelope.idempotencyKey !== undefined && !REQUEST_ID_PATTERN.test(envelope.idempotencyKey)) {
-    throw localError("INVALID_INPUT", requestId, "idempotencyKey");
+    throw localError('INVALID_INPUT', requestId, 'idempotencyKey');
   }
   const revision = envelope.expectedRevision;
   if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0 || revision > MAX_SAFE_REVISION)) {
-    throw localError("INVALID_INPUT", requestId, "expectedRevision");
+    throw localError('INVALID_INPUT', requestId, 'expectedRevision');
   }
-  if (typeof envelope.input !== "object" || envelope.input === null || Array.isArray(envelope.input)) {
-    throw localError("INVALID_INPUT", requestId, "input");
+  if (typeof envelope.input !== 'object' || envelope.input === null || Array.isArray(envelope.input)) {
+    throw localError('INVALID_INPUT', requestId, 'input');
   }
 }
 
 type RawResult = ResultEnvelope<JsonValue> | JsonValue;
 
 function isRecord(value: RawResult): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Maps an untrusted native response to data or a safe IpcError. */
 export function unwrapResult<T>(raw: RawResult, requestId: string): T {
   if (!isRecord(raw) || raw.schemaVersion !== SCHEMA_VERSION || raw.requestId !== requestId) {
-    throw localError("INTERNAL", requestId);
+    throw localError('INTERNAL', requestId);
   }
   const error = raw.error;
   if (error !== undefined) {
     if (
       !isRecord(error) ||
-      typeof error.code !== "string" ||
+      typeof error.code !== 'string' ||
       !(ERROR_CODES as readonly string[]).includes(error.code) ||
-      typeof error.message !== "string" ||
-      typeof error.retryable !== "boolean"
+      typeof error.message !== 'string' ||
+      typeof error.retryable !== 'boolean'
     ) {
-      throw localError("INTERNAL", requestId);
+      throw localError('INTERNAL', requestId);
     }
     const details: Record<string, string> = {};
     if (isRecord(error.detailsSafe)) {
       for (const key of SAFE_DETAIL_KEYS) {
         const value = error.detailsSafe[key];
-        if (typeof value === "string") details[key] = value;
+        if (typeof value === 'string') details[key] = value;
       }
     }
     throw new IpcError({
@@ -115,19 +115,19 @@ export function unwrapResult<T>(raw: RawResult, requestId: string): T {
       ...(Object.keys(details).length ? { detailsSafe: details } : {}),
     });
   }
-  if (!("data" in raw) || raw.data === undefined) {
-    throw localError("INTERNAL", requestId);
+  if (!('data' in raw) || raw.data === undefined) {
+    throw localError('INTERNAL', requestId);
   }
   return raw.data as T;
 }
 
 export async function callCommand<K extends CommandName>(
   command: K,
-  input: CommandMap[K]["input"],
+  input: CommandMap[K]['input'],
   options: CallOptions = {},
-): Promise<CommandMap[K]["output"]> {
+): Promise<CommandMap[K]['output']> {
   const requestId = newRequestId();
-  const envelope: RequestEnvelope<CommandMap[K]["input"]> = {
+  const envelope: RequestEnvelope<CommandMap[K]['input']> = {
     requestId,
     schemaVersion: SCHEMA_VERSION,
     input,
@@ -140,7 +140,7 @@ export async function callCommand<K extends CommandName>(
     raw = await invoke<ResultEnvelope<JsonValue>>(command, { request: envelope });
   } catch {
     // Transport-level rejection (e.g. capability denied). Never surface raw native text.
-    throw localError("INTERNAL", requestId);
+    throw localError('INTERNAL', requestId);
   }
-  return unwrapResult<CommandMap[K]["output"]>(raw, requestId);
+  return unwrapResult<CommandMap[K]['output']>(raw, requestId);
 }

@@ -1,12 +1,12 @@
 //! Zalo credentials are kept in the OS vault and never returned to the webview.
 use serde_json::Value;
 const SERVICE: &str = "lumina-veyra-zalo";
-fn entry(account: &str) -> Result<crate::secret_store::Entry, String> {
+fn entry(account: &str) -> Result<crate::storage::keyring::Entry, String> {
     if account.is_empty() || account.len() > 128 || !account.bytes().all(|b| b.is_ascii_digit()) { return Err("Tài khoản Zalo không hợp lệ.".into()); }
-    crate::secret_store::Entry::new(SERVICE, account).map_err(|_| "Không truy cập được kho khóa hệ điều hành.".into())
+    crate::storage::keyring::Entry::new(SERVICE, account).map_err(|_| "Không truy cập được kho khóa hệ điều hành.".into())
 }
-fn current_entry() -> Result<crate::secret_store::Entry, String> {
-    crate::secret_store::Entry::new(SERVICE, "current-account").map_err(|_| "Không truy cập được kho khóa hệ điều hành.".into())
+fn current_entry() -> Result<crate::storage::keyring::Entry, String> {
+    crate::storage::keyring::Entry::new(SERVICE, "current-account").map_err(|_| "Không truy cập được kho khóa hệ điều hành.".into())
 }
 pub fn current() -> Result<Option<String>, String> {
     match current_entry()?.get_password() {
@@ -36,11 +36,22 @@ pub fn load(account: &str) -> Result<Option<Value>, String> {
     if !valid(&value) { return Err("Phiên Zalo đã lưu không hợp lệ.".into()); }
     Ok(Some(value))
 }
-fn delete_verified(mut delete: impl FnMut() -> keyring::Result<()>, mut exists: impl FnMut() -> keyring::Result<bool>) -> Result<(), String> {
-    match delete() { Ok(()) => {}, Err(keyring::Error::NoEntry) => return Ok(()), Err(_) => return Err("Không xóa được mục trong kho khóa hệ điều hành.".into()) }
-    match exists() { Ok(false) | Err(keyring::Error::NoEntry) => Ok(()), Ok(true) => Err("Kho khóa chưa xóa mục đã yêu cầu.".into()), Err(_) => Err("Không xác nhận được mục đã được xóa khỏi kho khóa.".into()) }
+fn delete_verified(
+    mut delete: impl FnMut() -> keyring::Result<()>,
+    mut exists: impl FnMut() -> keyring::Result<bool>,
+) -> Result<(), String> {
+    match delete() {
+        Ok(()) => {}
+        Err(keyring::Error::NoEntry) => return Ok(()),
+        Err(_) => return Err("Không xóa được mục trong kho khóa hệ điều hành.".into()),
+    }
+    match exists() {
+        Ok(false) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(true) => Err("Kho khóa chưa xóa mục đã yêu cầu.".into()),
+        Err(_) => Err("Không xác nhận được mục đã được xóa khỏi kho khóa.".into()),
+    }
 }
-fn remove_entry(item: &crate::secret_store::Entry) -> Result<(), String> {
+fn remove_entry(item: &crate::storage::keyring::Entry) -> Result<(), String> {
     delete_verified(|| item.delete_credential(), || item.get_password().map(|_| true))
 }
 /// Caller must have already established that this is not the current account.

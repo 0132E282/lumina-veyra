@@ -6,13 +6,14 @@ const store = new Map();
 const listeners = new Set();
 let version = 0;
 
-export const deliveryKey = (account, group, threadId, messageId) => JSON.stringify([account, !!group, threadId, messageId]);
+export const deliveryKey = (account, group, threadId, messageId) =>
+  JSON.stringify([account, !!group, threadId, messageId]);
 
 // Forward-only: never downgrade seen to delivered.
 export function upgradeDelivery(current, next) {
   const currentRank = RANK[current] ?? 0;
   const nextRank = RANK[next] ?? 0;
-  return nextRank > currentRank ? next : (currentRank ? current : undefined);
+  return nextRank > currentRank ? next : currentRank ? current : undefined;
 }
 
 export function receiveDelivery(account, event) {
@@ -23,13 +24,26 @@ export function receiveDelivery(account, event) {
     if (typeof id !== 'string' || !id) continue;
     const key = deliveryKey(account, group, threadId, id);
     const next = upgradeDelivery(store.get(key), state);
-    if (next && next !== store.get(key)) { store.delete(key); store.set(key, next); changed = true; }
+    if (next && next !== store.get(key)) {
+      store.delete(key);
+      store.set(key, next);
+      changed = true;
+    }
   }
   while (store.size > 2000) store.delete(store.keys().next().value);
-  if (changed) { version += 1; listeners.forEach((fn) => fn()); }
+  if (changed) {
+    version += 1;
+    listeners.forEach((fn) => fn());
+  }
 }
 
-export const readDelivery = (account, group, threadId, messageId) => store.get(deliveryKey(account, group, threadId, messageId));
-export const subscribeDelivery = (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+export const readDelivery = (account, group, threadId, messageId) =>
+  store.get(deliveryKey(account, group, threadId, messageId));
+export const subscribeDelivery = (fn) => {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+};
 export const deliveryVersion = () => version;
-export const deliveryLabel = (state) => state === 'seen' ? 'Đã xem' : state === 'delivered' ? 'Đã nhận' : 'Đã gửi';
+export const deliveryLabel = (state) => (state === 'seen' ? 'Đã xem' : state === 'delivered' ? 'Đã nhận' : 'Đã gửi');

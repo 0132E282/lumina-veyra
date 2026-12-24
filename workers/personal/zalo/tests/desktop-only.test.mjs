@@ -1,12 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DESKTOP_REQUIRED, nativeAvailable, nativeCall, runDesktopOnly } from '../../../../src/features/zalo/desktop-only.mjs';
+import {
+  DESKTOP_REQUIRED,
+  nativeAvailable,
+  nativeCall,
+  runDesktopOnly,
+} from '../../../../src/features/zalo/desktop-only.mjs';
 
 test('browser never initializes the native event bridge', async () => {
   let calls = 0;
-  await runDesktopOnly(false, async () => { calls += 1; throw new Error('bridge unavailable'); });
+  await runDesktopOnly(false, async () => {
+    calls += 1;
+    throw new Error('bridge unavailable');
+  });
   assert.equal(calls, 0);
-  await runDesktopOnly(true, async () => { calls += 1; });
+  await runDesktopOnly(true, async () => {
+    calls += 1;
+  });
   assert.equal(calls, 1);
 });
 
@@ -16,17 +26,43 @@ test('native calls require a complete desktop bridge', async () => {
   assert.equal(nativeAvailable(true, { invoke() {} }), false);
   assert.equal(nativeAvailable(true, { invoke() {}, transformCallback() {} }), true);
   let calls = 0;
-  await assert.rejects(() => nativeCall(false, async () => { calls++; }), { message: DESKTOP_REQUIRED });
+  await assert.rejects(
+    () =>
+      nativeCall(false, async () => {
+        calls++;
+      }),
+    { message: DESKTOP_REQUIRED },
+  );
   assert.equal(calls, 0);
-  assert.equal(await nativeCall(true, async () => { calls++; return 'ok'; }), 'ok');
+  assert.equal(
+    await nativeCall(true, async () => {
+      calls++;
+      return 'ok';
+    }),
+    'ok',
+  );
   assert.equal(calls, 1);
 });
 
 test('reattach replays only the live attempt without starting another worker', async () => {
   const { replayAttached } = await import('../../../../src/features/zalo/reattach.mjs');
   const events = [];
-  replayAttached({ attemptId: 'new', connected: true, pendingSends: true, events: [{ type: 'message', attemptId: 'old' }, { type: 'message', attemptId: 'new' }] }, (event) => events.push(event));
-  assert.deepEqual(events.map((event) => event.type), ['reattach', 'message', 'reattach_pending']);
+  replayAttached(
+    {
+      attemptId: 'new',
+      connected: true,
+      pendingSends: true,
+      events: [
+        { type: 'message', attemptId: 'old' },
+        { type: 'message', attemptId: 'new' },
+      ],
+    },
+    (event) => events.push(event),
+  );
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ['reattach', 'message', 'reattach_pending'],
+  );
   const empty = [];
   replayAttached({ attemptId: null, connected: false, pendingSends: false, events: [] }, (event) => empty.push(event));
   assert.deepEqual(empty, []);

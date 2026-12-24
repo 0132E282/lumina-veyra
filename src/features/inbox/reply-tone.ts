@@ -1,9 +1,9 @@
 import { TONE } from '../../prompts/tone.ts';
 
-const normalizeLabel = (name: string) => name.trim().toLowerCase().normalize('NFD')
-  .replace(/\p{M}/gu, '').replaceAll('đ', 'd').replace(/\s+/g, ' ');
-export const isCustomer = (names: string[]) => names.some(name =>
-  ['khach hang', 'khach hang vip', 'khach', 'customer'].includes(normalizeLabel(name)));
+const normalizeLabel = (name: string) =>
+  name.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd').replace(/\s+/g, ' ');
+export const isCustomer = (names: string[]) =>
+  names.some((name) => ['khach hang', 'khach hang vip', 'khach', 'customer'].includes(normalizeLabel(name)));
 
 // Quy tắc theo thứ tự ưu tiên: khách hàng trước, rồi vai vế cụ thể, rồi nhãn chung (gia đình, công việc, bạn bè).
 const RULES: [roles: string[], tone: string][] = [
@@ -11,7 +11,10 @@ const RULES: [roles: string[], tone: string][] = [
   [['ong ba'], TONE.grandparents],
   [['anh chi'], TONE.elder],
   [['em trai', 'em gai'], TONE.younger],
-  [['gia dinh', 'cha', 'me', 'ba', 'bo', 'ma', 'anh trai', 'chi gai', 'anh chi em', 'ong', 'ba ngoai', 'ba noi'], TONE.family],
+  [
+    ['gia dinh', 'cha', 'me', 'ba', 'bo', 'ma', 'anh trai', 'chi gai', 'anh chi em', 'ong', 'ba ngoai', 'ba noi'],
+    TONE.family,
+  ],
   [['cong viec', 'dong nghiep', 'doi tac'], TONE.work],
   [['ban be', 'ban than', 'friends'], TONE.friends],
 ];
@@ -21,5 +24,5 @@ export function replyTone(names: string[]): string {
   if (!names.length) return '';
   if (isCustomer(names)) return TONE.customer;
   const labels = new Set(names.map(normalizeLabel));
-  return RULES.find(([roles]) => roles.some(role => labels.has(role)))?.[1] ?? TONE.fallback;
+  return RULES.find(([roles]) => roles.some((role) => labels.has(role)))?.[1] ?? TONE.fallback;
 }

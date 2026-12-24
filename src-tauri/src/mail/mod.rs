@@ -2,6 +2,8 @@
 //! The password lives only in the OS keychain; the webview never receives it, nor any attachment bytes.
 //! TLS (certificate + hostname verification) is mandatory, there is no plaintext fallback, and HTML bodies are
 //! returned as plain strings for the webview to sanitize: native code never renders or fetches remote content.
+pub(crate) mod avatar;
+pub(crate) mod google;
 use imap::{Client, Session};
 use mailparse::{MailHeaderMap, ParsedMail};
 use serde::Serialize;
@@ -377,14 +379,14 @@ fn validate_password(p: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn keychain_entry(email: &str) -> Result<crate::secret_store::Entry, String> {
+fn keychain_entry(email: &str) -> Result<crate::storage::keyring::Entry, String> {
     if !valid_address(email) { return Err("Tài khoản mail không hợp lệ.".into()); }
-    crate::secret_store::Entry::new(KEYCHAIN_SERVICE, email).map_err(|_| E_KEYCHAIN.to_owned())
+    crate::storage::keyring::Entry::new(KEYCHAIN_SERVICE, email).map_err(|_| E_KEYCHAIN.to_owned())
 }
 
 fn registry_path(app: &AppHandle) -> Result<PathBuf, String> {
     let root = app.path().app_data_dir().map_err(|_| "Không tìm được thư mục dữ liệu.".to_owned())?;
-    Ok(crate::zalo_cache::prepare_authority_dir(&root)?.join("mail-accounts.json"))
+    Ok(crate::zalo::cache::prepare_authority_dir(&root)?.join("mail-accounts.json"))
 }
 
 fn read_registry(path: &PathBuf) -> Result<Vec<Settings>, String> {
@@ -420,7 +422,7 @@ fn load_password(email: &str) -> Result<String, String> {
 
 /// What IMAP/SMTP authenticate with: the app password, or a fresh Google access token for a Google account.
 fn credential(s: &Settings) -> Result<String, String> {
-    if s.is_google() { crate::mail_google::access_token(&s.email) } else { load_password(&s.email) }
+    if s.is_google() { crate::mail::google::access_token(&s.email) } else { load_password(&s.email) }
 }
 
 // ---------- network ----------
@@ -481,7 +483,7 @@ impl imap::Authenticator for XOauth2 { type Response = String; fn process(&self,
 fn login_xoauth2<T: Read + Write>(stream: T, user: &str, token: &str) -> Result<Session<T>, String> {
     let mut client = Client::new(stream);
     client.read_greeting().map_err(|e| map_imap(e, Phase::Login))?;
-    client.authenticate("XOAUTH2", &XOauth2(crate::mail_google::xoauth2(user, token))).map_err(|(e, _)| map_imap(e, Phase::Login))
+    client.authenticate("XOAUTH2", &XOauth2(crate::mail::google::xoauth2(user, token))).map_err(|(e, _)| map_imap(e, Phase::Login))
 }
 
 fn login<T: Read + Write>(stream: T, user: &str, password: &str) -> Result<Session<T>, String> {
@@ -792,10 +794,10 @@ pub async fn mail_connect(app: AppHandle, email: String, password: String, imap_
 pub async fn mail_connect_google(app: AppHandle, client_id: String, client_secret: String) -> Result<AccountDto, String> {
     let path = registry_path(&app)?;
     // Empty fields mean "use the Client ID and secret from the environment" (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, e.g. from .env).
-    let (id, secret) = if client_id.trim().is_empty() && client_secret.trim().is_empty() { crate::mail_google::env_client().ok_or_else(|| "Chưa cấu hình GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET.".to_owned())? } else { (client_id.trim().to_owned(), client_secret.trim().to_owned()) };
+    let (id, secret) = if client_id.trim().is_empty() && client_secret.trim().is_empty() { crate::mail::google::env_client().ok_or_else(|| "Chưa cấu hình GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET.".to_owned())? } else { (client_id.trim().to_owned(), client_secret.trim().to_owned()) };
     let window_app = app.clone();
     // As soon as the browser hands back the code, bring the app to the front again.
-    let profile = crate::mail_google::authorize(&id, &secret, |url| open_in_browser(url), move || {
+    let profile = crate::mail::google::authorize(&id, &secret, |url| open_in_browser(url), move || {
         if let Some(window) = window_app.get_webview_window("main") { let _ = window.unminimize(); let _ = window.show(); let _ = window.set_focus(); }
     }).await?;
     let email = profile.email.clone();
@@ -803,16 +805,16 @@ pub async fn mail_connect_google(app: AppHandle, client_id: String, client_secre
     validate_settings(&settings)?;
     let s = settings.clone();
     let checked = blocking(move || {
-        let token = crate::mail_google::access_token(&s.email)?;
+        let token = crate::mail::google::access_token(&s.email)?;
         let mut session = open_imap(&s, &token)?;
         session.examine("INBOX").map_err(|e| map_imap(e, Phase::Mailbox))?;
         let _ = session.logout();
         Ok(())
     }).await;
-    if let Err(e) = checked { let _ = crate::mail_google::forget(&email); return Err(e); }
+    if let Err(e) = checked { let _ = crate::mail::google::forget(&email); return Err(e); }
     let _guard = REGISTRY_LOCK.lock().map_err(|_| "Không lưu được tài khoản mail.".to_owned())?;
     let mut accounts = read_registry(&path)?;
-    if !accounts.iter().any(|a| a.email == email) && accounts.len() >= MAX_ACCOUNTS { let _ = crate::mail_google::forget(&email); return Err("Đã đạt số tài khoản mail tối đa.".into()); }
+    if !accounts.iter().any(|a| a.email == email) && accounts.len() >= MAX_ACCOUNTS { let _ = crate::mail::google::forget(&email); return Err("Đã đạt số tài khoản mail tối đa.".into()); }
     accounts.retain(|a| a.email != email);
     accounts.push(settings.clone());
     write_registry(&path, &accounts)?;
@@ -845,11 +847,11 @@ pub fn mail_open_link(url: String) -> Result<(), String> {
 
 /// Stops a Google sign-in that is waiting for the browser.
 #[tauri::command]
-pub fn mail_google_cancel() { crate::mail_google::cancel(); }
+pub fn mail_google_cancel() { crate::mail::google::cancel(); }
 
 /// True when the Google Client ID and secret come from the environment, so the form does not need to ask for them.
 #[tauri::command]
-pub fn mail_google_env_configured() -> bool { crate::mail_google::env_client().is_some() }
+pub fn mail_google_env_configured() -> bool { crate::mail::google::env_client().is_some() }
 
 #[tauri::command]
 pub fn mail_accounts(app: AppHandle) -> Result<Vec<Settings>, String> {
@@ -868,7 +870,7 @@ pub async fn mail_google_signature(app: AppHandle, account: String) -> Result<St
     url.path_segments_mut().map_err(|_| "Địa chỉ Gmail không hợp lệ.")?
         .pop_if_empty().push(&settings.email);
     url.set_query(Some("fields=signature"));
-    let token = blocking(move || crate::mail_google::access_token(&settings.email)).await?;
+    let token = blocking(move || crate::mail::google::access_token(&settings.email)).await?;
     let client = reqwest::Client::builder().timeout(TIMEOUT).redirect(reqwest::redirect::Policy::none())
         .build().map_err(|_| "Không thể kết nối Gmail.")?;
     let response = client.get(url).bearer_auth(token).send().await.map_err(|_| "Không thể kết nối Gmail.")?;
@@ -960,7 +962,7 @@ pub fn mail_remove(app: AppHandle, account: String) -> Result<(), String> {
     let path = registry_path(&app)?;
     let _guard = REGISTRY_LOCK.lock().map_err(|_| "Không xóa được tài khoản mail.".to_owned())?;
     match keychain_entry(&account)?.delete_credential() { Ok(()) | Err(keyring::Error::NoEntry) => {}, Err(_) => return Err("Không xóa được mật khẩu khỏi kho khóa hệ điều hành.".into()) }
-    crate::mail_google::forget(&account)?;
+    crate::mail::google::forget(&account)?;
     let remaining: Vec<Settings> = read_registry(&path)?.into_iter().filter(|a| a.email != account).collect();
     write_registry(&path, &remaining)
 }

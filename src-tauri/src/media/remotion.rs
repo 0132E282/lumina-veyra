@@ -1,13 +1,12 @@
-//! Tạo video cho một cảnh bằng agent CLI (Claude Code hoặc Codex) + Remotion, không cần key API video.
+//! Tạo video một cảnh bằng agent CLI (Claude Code hoặc Codex) + Remotion, không cần key API video.
 //!
 //! Ranh giới an toàn:
-//! - Agent chỉ được viết MỘT file `Scene.tsx` trong thư mục riêng của yêu cầu (Claude: chỉ công cụ Read/Write/Edit; Codex: sandbox workspace-write).
-//!   Agent không chạy lệnh nào; việc cài đặt và render do app chạy với tham số cố định, không qua shell.
-//! - Kích thước, fps và thời lượng do app ghi vào cấu hình, agent không đổi được.
-//! - Prompt đi qua stdin. Mỗi bước có hạn thời gian. Mỗi lúc chỉ render một cảnh (khóa chung).
-//! - Mã cảnh chạy trong trình duyệt headless của Remotion (không phải Node), rồi mới xuất MP4 để đưa vào timeline.
+//! - Agent chỉ viết MỘT file `Scene.tsx` trong thư mục riêng của yêu cầu (Claude: chỉ Read/Write/Edit; Codex: sandbox workspace-write) và không chạy lệnh. App tự cài đặt và render với tham số cố định, không qua shell.
+//! - Kích thước, fps, thời lượng do app ghi vào cấu hình; agent không đổi được.
+//! - Prompt đi qua stdin, mỗi bước có hạn thời gian, mỗi lúc chỉ render một cảnh (khóa chung).
+//! - Mã cảnh chạy trong trình duyệt headless của Remotion (không phải Node), rồi xuất MP4 vào timeline.
 
-use crate::ai_cli::{is_executable, search_dirs};
+use crate::ai::cli::{is_executable, search_dirs};
 use base64::Engine;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -193,8 +192,8 @@ fn agent_command(provider: &str, job_dir: &Path, images: &[PathBuf]) -> Result<C
     Ok(command)
 }
 
-const SCENE_PROMPT: &str = include_str!("../remotion-template/scene-prompt.txt");
-const KIT_SOURCE: &str = include_str!("../remotion-template/kit.tsx");
+const SCENE_PROMPT: &str = include_str!("../../remotion-template/scene-prompt.txt");
+const KIT_SOURCE: &str = include_str!("../../remotion-template/kit.tsx");
 
 fn scene_prompt(description: &str, width: u32, height: u32, frames: u32, references: &[String], style: &str, font: &str) -> String {
     let font_note = if font.is_empty() { "Chọn một phông chữ hệ thống có dấu tiếng Việt hợp với phong cách (ví dụ Arial Rounded MT Bold, Avenir Next, Georgia, Courier New).".to_owned() } else { format!("Dùng đúng phông chữ \"{font}\" (font-family: \"{font}\", sans-serif) cho MỌI chữ trong cảnh; không tải phông ngoài.") };
@@ -274,7 +273,7 @@ fn run(app_dir: PathBuf, job: Arc<Job>, request_id: String, provider: String, de
 /// Đọc `text` bằng `say` (macOS) rồi ghép tiếng vào video bằng ffmpeg; trả về tệp mới hoặc None nếu thiếu công cụ/lỗi.
 fn add_voice(job_dir: &Path, out_dir: &Path, video: &Path, request_id: &str, text: &str, voice: &str) -> Option<PathBuf> {
     if !cfg!(target_os = "macos") { return None; }
-    let ffmpeg = crate::video_export::find_ffmpeg()?;
+    let ffmpeg = crate::media::video::find_ffmpeg()?;
     let speech = job_dir.join("voice.aiff");
     let mut say = Command::new("say");
     say.args(["-v", voice, "-o"]).arg(&speech).arg("--").arg(text);

@@ -1,10 +1,14 @@
 //! Development-only Zalo worker boundary. No network listener or session persistence.
+pub(crate) mod cache;
+pub(crate) mod quotes;
+pub(crate) mod vault;
+pub(crate) mod web;
 use std::{collections::HashMap, io::{BufRead, BufReader, Write}, net::{IpAddr, Ipv4Addr, ToSocketAddrs}, process::{Child, Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}};
 use serde_json::{json, Value};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use tauri::{AppHandle, Emitter, Manager, State};
 use lumina_veyra_store::ZaloCachedMessage;
-use crate::zalo_cache::{get_store_at, prepare_authority_dir, parse_groups, parse_message, sanitize_group_history, sanitize_message, snapshot_json, SharedCache};
+use crate::zalo::cache::{get_store_at, prepare_authority_dir, parse_groups, parse_message, sanitize_group_history, sanitize_message, snapshot_json, SharedCache};
 
 #[derive(Clone)]
 struct ZaloHost {
@@ -166,8 +170,8 @@ fn zalo_cached_load_impl(host: ZaloHost, state: &ZaloWorker, requested: Option<S
     let Some(store) = get_store_at(&host.data_root, &state.5, false)? else { return Ok(None) };
     let snapshot = store.zalo_cache(account.as_deref()).map_err(|_| "Không đọc được dữ liệu Zalo cục bộ.")?;
     if *state.2.lock().map_err(|_| "Không thể quản lý phiên.")? != generation || *state.4.lock().map_err(|_| "Không thể quản lý tài khoản.")? != active { return Err("Phiên tài khoản đã thay đổi.".into()); }
-    crate::zalo_quotes::init(&host.data_root);
-    Ok(snapshot.map(|snapshot| { let remote = snapshot.remote_account_id.clone(); let mut value = snapshot_json(snapshot); crate::zalo_quotes::mark_quotable(&remote, &mut value); if let Some(object) = value.as_object_mut() { object.insert("accountId".into(), json!(remote)); let saved = crate::chat_db::saved_profile_images_at(&host.data_root, &format!("zalo:{remote}")); object.insert("avatars".into(), json!(saved.into_iter().filter_map(|(subject, image)| { let (kind, id) = subject.split_once(':')?; Some((format!("{}:{id}", if kind == "g" { "group" } else { "user" }), image)) }).collect::<std::collections::HashMap<_, _>>())); } value }))
+    crate::zalo::quotes::init(&host.data_root);
+    Ok(snapshot.map(|snapshot| { let remote = snapshot.remote_account_id.clone(); let mut value = snapshot_json(snapshot); crate::zalo::quotes::mark_quotable(&remote, &mut value); if let Some(object) = value.as_object_mut() { object.insert("accountId".into(), json!(remote)); let saved = crate::storage::chat::saved_profile_images_at(&host.data_root, &format!("zalo:{remote}")); object.insert("avatars".into(), json!(saved.into_iter().filter_map(|(subject, image)| { let (kind, id) = subject.split_once(':')?; Some((format!("{}:{id}", if kind == "g" { "group" } else { "user" }), image)) }).collect::<std::collections::HashMap<_, _>>())); } value }))
 }
 
 fn public_ipv4(ip: Ipv4Addr) -> bool {
@@ -208,7 +212,7 @@ async fn sticker_preview(raw: &Value) -> Option<String> {
     let frames = u32::try_from(raw.get("frames")?.as_u64()?).ok()?;
     let duration = raw.get("duration").and_then(Value::as_u64).unwrap_or(0).min(60000) as u32;
     let sprite = media_bytes(raw.get("sprite")?.as_str()?, 2_097_152).await?;
-    let png = tauri::async_runtime::spawn_blocking(move || crate::sticker::animate(&sprite, frames, duration)).await.ok()??;
+    let png = tauri::async_runtime::spawn_blocking(move || crate::media::sticker::animate(&sprite, frames, duration)).await.ok()??;
     Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
 }
 
@@ -261,7 +265,7 @@ pub fn zalo_restore_background(app: AppHandle, state: State<'_, ZaloWorkers>) ->
     let mut started = 0;
     for account in accounts.into_iter().filter(|account| valid_account_id(account) && Some(account) != shown.as_ref()).take(6) {
         if state.running_for(&account).is_some() { continue; }
-        let Some(credentials) = crate::zalo_vault::load(&account)? else { continue };
+        let Some(credentials) = crate::zalo::vault::load(&account)? else { continue };
         let worker = state.fresh();
         if let Ok(mut target) = worker.11.lock() { *target = Some(account.clone()); }
         let attempt = format!("bg-{account}");
@@ -294,13 +298,13 @@ fn zalo_restore_impl(host: ZaloHost, state: &ZaloWorker, attempt_id: String, req
     state.claim_authority(&host.data_root)?;
     if !cfg!(debug_assertions) { return Ok(false); }
     let generation = *state.2.lock().map_err(|_| "Không thể quản lý phiên.")?;
-    let stored_account = crate::zalo_vault::current()?;
+    let stored_account = crate::zalo::vault::current()?;
     let cached_account = match get_store_at(&host.data_root, &state.5, false)? { Some(store) => store.zalo_cache(None).map_err(|_| "Không đọc được tài khoản Zalo đã lưu.")?.map(|s| s.remote_account_id), None => None };
     if requested.is_none() && stored_account.is_some() && cached_account.is_some() && stored_account != cached_account { return Err("Tài khoản trong cache và kho khóa không khớp. Hãy kết nối lại bằng mã QR.".into()); }
     let switching = requested.is_some();
     let Some(account) = requested.or(stored_account).or(cached_account) else { return Ok(false) };
-    let Some(credentials) = crate::zalo_vault::load(&account)? else { return Ok(false) };
-    if switching { let _ = crate::zalo_vault::set_current(&account); }
+    let Some(credentials) = crate::zalo::vault::load(&account)? else { return Ok(false) };
+    if switching { let _ = crate::zalo::vault::set_current(&account); }
     start_worker(host, state, attempt_id, Some((account, credentials)), Some(generation))?;
     Ok(true)
 }
@@ -316,17 +320,17 @@ fn zalo_forget_session_impl(host: ZaloHost, state: &ZaloWorker, account: Option<
     state.claim_authority(&host.data_root)?;
     let mut generation = state.2.lock().map_err(|_| "Không thể quản lý phiên.")?;
     let active = state.4.lock().map_err(|_| "Không thể quản lý tài khoản.")?.clone();
-    let current = crate::zalo_vault::current()?;
+    let current = crate::zalo::vault::current()?;
     let target = account.or_else(|| active.clone()).ok_or("Không xác định được tài khoản Zalo.")?;
     if !valid_account_id(&target) { return Err("Tài khoản Zalo không hợp lệ.".into()); }
     let running = active.as_ref() == Some(&target);
     if running { *generation += 1; }
     if current.as_ref() == Some(&target) {
-        crate::zalo_vault::remove_known_current(&target)?;
+        crate::zalo::vault::remove_known_current(&target)?;
     } else {
-        crate::zalo_vault::remove_noncurrent(&target)?;
+        crate::zalo::vault::remove_noncurrent(&target)?;
     }
-    crate::zalo_quotes::forget(&target);
+    crate::zalo::quotes::forget(&target);
     Ok(running)
 }
 
@@ -347,13 +351,13 @@ fn zalo_cleanup_sessions_impl(host: ZaloHost, state: &ZaloWorker, running: &[Str
     let _generation = state.2.lock().map_err(|_| "Không thể quản lý phiên.")?;
     let store = get_store_at(&host.data_root, &state.5, false)?.ok_or("Không đọc được danh sách phiên cũ.")?;
     let active = state.4.lock().map_err(|_| "Không thể quản lý tài khoản.")?.clone();
-    let current = crate::zalo_vault::current()?;
+    let current = crate::zalo::vault::current()?;
     if active.is_some() && current.is_some() && active != current { return Err("Tài khoản đang kết nối không khớp phiên trong kho khóa; không thể dọn phiên cũ.".into()); }
     let protected = active.or(current);
     let accounts = store.zalo_account_ids().map_err(|_| "Không đọc được danh sách phiên cũ.")?;
     // Tài khoản đang chạy nền cũng được giữ phiên.
     let accounts: Vec<String> = accounts.into_iter().filter(|account| !running.contains(account)).collect();
-    remove_other_sessions(&accounts, protected.as_deref(), crate::zalo_vault::remove_noncurrent)
+    remove_other_sessions(&accounts, protected.as_deref(), crate::zalo::vault::remove_noncurrent)
 }
 
 /// GUI launches often miss the shell PATH, so look in the usual Node install locations before falling back to `node`.
@@ -381,7 +385,7 @@ pub(crate) fn find_node() -> std::path::PathBuf {
 fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore: Option<(String, Value)>, expected_generation: Option<u64>) -> Result<(), String> {
     if attempt_id.is_empty() || attempt_id.len() > 80 || !attempt_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { return Err("Phiên kết nối không hợp lệ.".into()); }
     if !cfg!(debug_assertions) { return Err("Zalo thử nghiệm chưa được đóng gói trong bản phát hành.".into()); }
-    crate::zalo_quotes::init(&host.data_root);
+    crate::zalo::quotes::init(&host.data_root);
     let mut worker = state.0.lock().map_err(|_| "Không thể quản lý worker.")?;
     if let Some(child) = worker.as_mut() {
         if child.try_wait().map_err(|_| "Không kiểm tra được worker.")?.is_none() { return Err("Zalo đang chạy.".into()); }
@@ -443,7 +447,7 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
                 if let Some(account) = account {
                     let store = get_store_at(&host.data_root, &cache, true).and_then(|s| s.ok_or("Không mở được cache.".to_owned()));
                     if expected_account.is_none() {
-                        let saved = value.get("credentials").filter(|value| !value.is_null()).is_some_and(|credentials| crate::zalo_vault::save(&account, credentials).and_then(|_| crate::zalo_vault::set_current(&account)).is_ok());
+                        let saved = value.get("credentials").filter(|value| !value.is_null()).is_some_and(|credentials| crate::zalo::vault::save(&account, credentials).and_then(|_| crate::zalo::vault::set_current(&account)).is_ok());
                         if !saved { host.emit(json!({"type":"session_warning", "attemptId":attempt_id})); }
                         // Other accounts keep their saved sessions so the user can switch between them.
                         host.emit(json!({"type":"session_cleanup_ok", "attemptId":attempt_id}));
@@ -513,7 +517,7 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
                 if let Some(quote) = value.get_mut("message").and_then(Value::as_object_mut).and_then(|message| message.remove("quote")) {
                     if let (Some(account), Some(message)) = (active_account.lock().ok().and_then(|a| a.clone()), value.get("message")) {
                         if let (Some(thread), Some(group), Some(id)) = (message.get("threadId").and_then(Value::as_str), message.get("group").and_then(Value::as_bool), message.get("id").and_then(Value::as_str)) {
-                            if thread.bytes().all(|b| b.is_ascii_digit()) && id.bytes().all(|b| b.is_ascii_digit()) { crate::zalo_quotes::put(&account, crate::zalo_quotes::key(group, thread, id), quote); }
+                            if thread.bytes().all(|b| b.is_ascii_digit()) && id.bytes().all(|b| b.is_ascii_digit()) { crate::zalo::quotes::put(&account, crate::zalo::quotes::key(group, thread, id), quote); }
                         }
                     }
                 }
@@ -620,7 +624,7 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
                                 // Nhả khóa tài khoản trước khi emit (emit của worker nền cũng khóa nó).
                                 let same_owner = avatar_account.lock().map(|account| account.as_deref() == Some(expected_account.as_str())).unwrap_or(false);
                                 if same_owner {
-                                    crate::chat_db::save_profile_image_at(&avatar_host.data_root, &format!("zalo:{expected_account}"), &format!("{}:{}", if avatar_key.1 { "g" } else { "u" }, avatar_key.0), &data);
+                                    crate::storage::chat::save_profile_image_at(&avatar_host.data_root, &format!("zalo:{expected_account}"), &format!("{}:{}", if avatar_key.1 { "g" } else { "u" }, avatar_key.0), &data);
                                     avatar_host.emit(json!({"type":"thread_avatar", "attemptId":avatar_attempt, "threadId":avatar_key.0, "group":avatar_key.1, "image":data}));
                                 }
                             } }
@@ -669,7 +673,7 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
                     let Some(messages) = value.get("messages").and_then(Value::as_array).filter(|messages| messages.len() <= 50) else { continue };
                     let id = id.to_owned();
                     if let Some(account) = active_account.lock().ok().and_then(|a| a.clone()) {
-                        for message in messages { if let (Some(quote), Some(message_id)) = (message.get("quote"), message.get("id").and_then(Value::as_str)) { if message_id.bytes().all(|b| b.is_ascii_digit()) { crate::zalo_quotes::put(&account, crate::zalo_quotes::key(true, &id, message_id), quote.clone()); } } }
+                        for message in messages { if let (Some(quote), Some(message_id)) = (message.get("quote"), message.get("id").and_then(Value::as_str)) { if message_id.bytes().all(|b| b.is_ascii_digit()) { crate::zalo::quotes::put(&account, crate::zalo::quotes::key(true, &id, message_id), quote.clone()); } } }
                     }
                     let messages = sanitize_group_history(&id, messages);
                     value = json!({"type":"group_history", "threadId":id, "messages":messages});
@@ -810,7 +814,7 @@ fn react_impl(state: &ZaloWorker, account: String, thread: String, group: bool, 
         return Err("Hội thoại chưa được xác minh.".into());
     }
     let stdin = worker.as_mut().and_then(|child| child.stdin.as_mut()).ok_or("Zalo chưa kết nối.")?;
-    let quote = crate::zalo_quotes::get(&account, &crate::zalo_quotes::key(group, &thread, &message));
+    let quote = crate::zalo::quotes::get(&account, &crate::zalo::quotes::key(group, &thread, &message));
     writeln!(stdin, "{}", json!({"action":"react","threadId":thread,"group":group,"messageId":message,
         "emoji":emoji,"requestId":request,"quote":quote})).map_err(|_| "Không thể gửi cảm xúc.".into())
 }
@@ -825,7 +829,7 @@ fn zalo_send_impl(state: &ZaloWorker, thread_id: String, group: bool, text: Stri
     if quote_id.as_deref().is_some_and(|id| id.is_empty() || id.len() > 128 || !id.bytes().all(|b| b.is_ascii_digit())) { return Err("Tin nhắn trả lời không hợp lệ.".into()); }
     if thread_id.is_empty() || thread_id.len() > 128 || !thread_id.bytes().all(|b| b.is_ascii_digit()) || text.trim().is_empty() || text.len() > 10000 || request_id.len() > 80 || !request_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { return Err("Nội dung hoặc hội thoại không hợp lệ.".into()); }
     if !state.1.lock().map_err(|_| "Không thể quản lý hội thoại.")?.contains(&(thread_id.clone(), group)) { return Err("Hội thoại chưa được nhận trong phiên này.".into()); }
-    let stored_quote = match (&quote_id, state.4.lock().map_err(|_| "Không thể quản lý tài khoản.")?.clone()) { (Some(id), Some(account)) => crate::zalo_quotes::get(&account, &crate::zalo_quotes::key(group, &thread_id, id)), _ => None };
+    let stored_quote = match (&quote_id, state.4.lock().map_err(|_| "Không thể quản lý tài khoản.")?.clone()) { (Some(id), Some(account)) => crate::zalo::quotes::get(&account, &crate::zalo::quotes::key(group, &thread_id, id)), _ => None };
     let mut worker = state.0.lock().map_err(|_| "Không thể quản lý worker.")?;
     let child = worker.as_mut().ok_or("Zalo chưa kết nối.")?;
     let stdin = child.stdin.as_mut().ok_or("Zalo chưa kết nối.")?;

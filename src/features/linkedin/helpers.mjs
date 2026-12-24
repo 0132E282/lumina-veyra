@@ -2,7 +2,10 @@
 
 /** True when the native layer reports the LinkedIn browser session is no longer valid (cookies expired or revoked). */
 export function isSessionExpiredError(text) {
-  return typeof text === 'string' && /hết hạn|hết hiệu lực|đăng nhập lại|không còn hiệu lực|phiên|cookie|li_at|401|403/i.test(text);
+  return (
+    typeof text === 'string' &&
+    /hết hạn|hết hiệu lực|đăng nhập lại|không còn hiệu lực|phiên|cookie|li_at|401|403/i.test(text)
+  );
 }
 
 export function attachmentLabel(attachment) {

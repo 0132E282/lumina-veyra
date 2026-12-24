@@ -18,7 +18,10 @@ export async function copyImage(dataUrl: string): Promise<void> {
 /** Saves an image shown in a chat (a data: URL) to the user's disk through a normal browser download. */
 export async function saveImage(dataUrl: string): Promise<void> {
   const blob = await (await fetch(dataUrl)).blob();
-  const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[blob.type] ?? 'png';
+  const ext =
+    ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[
+      blob.type
+    ] ?? 'png';
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -29,7 +32,10 @@ export async function saveImage(dataUrl: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function messageCopy(message: { text: string; image?: string; unsupported?: boolean }, attachment?: { kind: string; preview?: string }) {
+export function messageCopy(
+  message: { text: string; image?: string; unsupported?: boolean },
+  attachment?: { kind: string; preview?: string },
+) {
   const image = message.image || (attachment?.kind === 'image' ? attachment.preview : undefined);
   if (image) return { label: 'Sao chép ảnh', run: () => copyImage(image) };
   if (attachment || message.unsupported || !message.text.trim()) return null;

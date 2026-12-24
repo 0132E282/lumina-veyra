@@ -1,6 +1,6 @@
 //! Messages of the channels that have no cache of their own (personal Messenger, Fanpages) are written to the app database,
 //! `veyra.db`, next to the Zalo cache: accounts, conversations, messages and the full-text search index.
-use crate::zalo_cache::{get_store_at, SharedCache};
+use crate::zalo::cache::{get_store_at, SharedCache};
 use lumina_veyra_store::{sha256_hex, ConversationUpsert, MessageUpsert, Store, SyncPage};
 use std::{collections::HashMap, sync::{Arc, Mutex, OnceLock}};
 use tauri::{AppHandle, Manager};

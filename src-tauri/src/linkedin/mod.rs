@@ -9,7 +9,7 @@
 //! (paths, query shapes, payload builder) and in the `parse_*` functions, which are deliberately
 //! defensive (missing fields are skipped or defaulted, never panic).
 //! Cookies stay in the OS vault; only ids, names and plain text reach the webview (never attachment URLs).
-use crate::linkedin_vault as vault;
+pub(crate) mod vault;
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager};
@@ -269,7 +269,7 @@ fn parse_registry(bytes: &[u8]) -> Vec<Value> {
 
 fn registry_path(app: &AppHandle) -> Result<PathBuf, String> {
     let root = app.path().app_data_dir().map_err(|_| "Không tìm được thư mục dữ liệu.".to_owned())?;
-    Ok(crate::zalo_cache::prepare_authority_dir(&root)?.join("linkedin-accounts.json"))
+    Ok(crate::zalo::cache::prepare_authority_dir(&root)?.join("linkedin-accounts.json"))
 }
 
 fn read_registry(path: &PathBuf) -> Result<Vec<Value>, String> {

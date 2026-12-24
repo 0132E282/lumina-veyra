@@ -19,7 +19,7 @@ pub fn init(root: &Path) { if let Ok(mut guard) = ROOT.lock() { *guard = Some(ro
 fn open(account: &str) -> Option<PathBuf> {
     if !valid_account(account) { return None; }
     let root = ROOT.lock().ok()?.clone()?;
-    let private = crate::zalo_cache::prepare_authority_dir(&root).ok()?;
+    let private = crate::zalo::cache::prepare_authority_dir(&root).ok()?;
     Some(private.join(format!("quotes-{account}.json")))
 }
 

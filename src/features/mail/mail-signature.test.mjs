@@ -2,12 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getSignatures, saveSignatures, withSignature } from './mail-signature.ts';
 
-test('Preserve old signatures, separate account defaults and per-message choices', t => {
+test('Preserve old signatures, separate account defaults and per-message choices', (t) => {
   let data = JSON.stringify({ 'a@example.org': { text: 'Old', replies: false } });
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
-    getItem: () => data, setItem: (_, value) => { data = value; },
-  } });
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: () => data,
+      setItem: (_, value) => {
+        data = value;
+      },
+    },
+  });
   t.after(() => {
     if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
     else delete globalThis.localStorage;

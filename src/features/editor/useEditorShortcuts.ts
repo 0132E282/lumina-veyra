@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef } from 'react';
 
 export interface EditorShortcutHandlers {
   undo: () => void;
@@ -24,15 +24,19 @@ export function useEditorShortcuts(handlers: EditorShortcutHandlers) {
       if (isTypingTarget(event.target) || document.querySelector("[aria-modal='true']")) return;
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
-      const run = (action: () => void) => { event.preventDefault(); action(); };
-      if (mod && !event.altKey && key === "z") return run(event.shiftKey ? latest.current.redo : latest.current.undo);
-      if (event.ctrlKey && !event.metaKey && !event.shiftKey && key === "y") return run(latest.current.redo);
-      if (mod && !event.shiftKey && !event.altKey && key === "b") return run(latest.current.split);
+      const run = (action: () => void) => {
+        event.preventDefault();
+        action();
+      };
+      if (mod && !event.altKey && key === 'z') return run(event.shiftKey ? latest.current.redo : latest.current.undo);
+      if (event.ctrlKey && !event.metaKey && !event.shiftKey && key === 'y') return run(latest.current.redo);
+      if (mod && !event.shiftKey && !event.altKey && key === 'b') return run(latest.current.split);
       if (mod || event.altKey) return;
-      if (event.key === "Delete" || event.key === "Backspace") return run(latest.current.remove);
-      if (event.key === " " && !(event.target instanceof HTMLElement && event.target.closest("button, a"))) return run(latest.current.togglePlay);
+      if (event.key === 'Delete' || event.key === 'Backspace') return run(latest.current.remove);
+      if (event.key === ' ' && !(event.target instanceof HTMLElement && event.target.closest('button, a')))
+        return run(latest.current.togglePlay);
     }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 }

@@ -209,12 +209,12 @@ fn save_apps(list: &[AgentApp]) -> Result<(), String> {
     let path = config_path()?;
     let text = serde_json::to_string_pretty(list).map_err(|_| "Không ghi được cấu hình MCP.".to_owned())?;
     let tmp = path.with_extension("json.tmp");
-    crate::secret_store::write_secret(&tmp, &text).map_err(|_| "Không ghi được cấu hình MCP.".to_owned())?;
+    crate::storage::keyring::write_secret(&tmp, &text).map_err(|_| "Không ghi được cấu hình MCP.".to_owned())?;
     std::fs::rename(&tmp, &path).map_err(|_| "Không ghi được cấu hình MCP.".to_owned())
 }
 
-fn secret_entry(id: &str) -> Result<crate::secret_store::Entry, String> {
-    crate::secret_store::Entry::new(SECRET_SERVICE, id).map_err(|_| "Không mở được kho lưu thông tin đăng nhập.".to_owned())
+fn secret_entry(id: &str) -> Result<crate::storage::keyring::Entry, String> {
+    crate::storage::keyring::Entry::new(SECRET_SERVICE, id).map_err(|_| "Không mở được kho lưu thông tin đăng nhập.".to_owned())
 }
 
 fn load_secrets(id: &str) -> Secrets {
@@ -306,7 +306,7 @@ pub fn mcp_set_enabled(id: String, enabled: bool) -> Result<AgentApp, String> {
 async fn probe(app: &AgentApp) -> Result<String, String> {
     if app.kind == "stdio" {
         let command = app.command.clone().unwrap_or_default();
-        return if crate::ai_cli::command_exists(&command) {
+        return if crate::ai::cli::command_exists(&command) {
             Ok("Tìm thấy lệnh. App không chạy thử để tránh thực thi ngoài ý muốn.".to_owned())
         } else {
             Err("Không tìm thấy lệnh này trên máy. App không tự cài gói.".to_owned())
@@ -389,7 +389,7 @@ pub fn prepare_claude(_app: &tauri::AppHandle, request_id: &str) -> Result<Optio
     std::fs::create_dir_all(&dir).map_err(|_| "Không tạo được cấu hình MCP tạm.".to_owned())?;
     #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)); }
     let file = dir.join(format!("{request_id}.json"));
-    crate::secret_store::write_secret(&file, &value.to_string()).map_err(|_| "Không ghi được cấu hình MCP tạm.".to_owned())?;
+    crate::storage::keyring::write_secret(&file, &value.to_string()).map_err(|_| "Không ghi được cấu hình MCP tạm.".to_owned())?;
     let keys: Vec<String> = apps.iter().map(server_key).collect();
     Ok(Some(Prepared { args: claude_flags(&file, &keys), file }))
 }
@@ -446,7 +446,7 @@ mod tests {
         let dir = std::env::temp_dir().join("lumina-mcp-test-dir");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("mcp.json");
-        crate::secret_store::write_secret(&path, "{}").unwrap();
+        crate::storage::keyring::write_secret(&path, "{}").unwrap();
         #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600); }
         let _ = std::fs::remove_dir_all(&dir);
     }

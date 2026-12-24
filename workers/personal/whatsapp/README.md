@@ -5,6 +5,7 @@ capability as `unverified` with reason "spike not run" and every operation as un
 never fabricates conversations, messages or send results.
 
 Gates before any implementation (all unmet):
+
 1. Dependency/license/support review of the chosen approach, recorded in this folder.
 2. A test account explicitly permitted for this spike, with a separate profile/session store per account.
 3. Verified capabilities (auth, read, send, history coverage, reconnect, expiry/logout) on that account.

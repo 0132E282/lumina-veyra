@@ -57,11 +57,11 @@ pub struct GenPoll {
 }
 
 fn api_key() -> Result<String, String> {
-    crate::secrets::get("GEMINI_API_KEY").ok_or_else(|| "Chưa có key Google (Gemini). Nhập key trong mục Kết nối AI.".to_owned())
+    crate::storage::secrets::get("GEMINI_API_KEY").ok_or_else(|| "Chưa có key Google (Gemini). Nhập key trong mục Kết nối AI.".to_owned())
 }
 
 fn openai_key() -> Result<String, String> {
-    crate::secrets::get("OPENAI_API_KEY").ok_or_else(|| "Chưa có key OpenAI. Nhập key trong mục Kết nối AI.".to_owned())
+    crate::storage::secrets::get("OPENAI_API_KEY").ok_or_else(|| "Chưa có key OpenAI. Nhập key trong mục Kết nối AI.".to_owned())
 }
 
 /// Model ảnh OpenAI: mặc định hoặc lấy từ OPENAI_IMAGE_MODEL (chỉ nhận ký tự an toàn).
@@ -110,7 +110,7 @@ async fn run_openai_video(job: Arc<Job>, key: String, body: Value) {
     let result: Result<(String, String), String> = async {
         let client = reqwest::Client::builder().timeout(Duration::from_secs(120)).build().map_err(|_| "Không tạo được kết nối mạng.".to_owned())?;
         let mut keys = vec![key];
-        for next in crate::secrets::get_all("OPENAI_API_KEY") { if !keys.contains(&next) { keys.push(next); } }
+        for next in crate::storage::secrets::get_all("OPENAI_API_KEY") { if !keys.contains(&next) { keys.push(next); } }
         let mut selected = None;
         for (index, key) in keys.iter().enumerate() {
             let auth = format!("Bearer {key}");
@@ -262,7 +262,7 @@ async fn run(job: Arc<Job>, url: String, header: (&'static str, String), provide
             .map_err(|_| "Không tạo được kết nối mạng.".to_owned())?;
         let name = if provider == "google" { "GEMINI_API_KEY" } else { "OPENAI_API_KEY" };
         let mut headers = vec![header.1];
-        for key in crate::secrets::get_all(name) {
+        for key in crate::storage::secrets::get_all(name) {
             let value = if provider == "google" { key } else { format!("Bearer {key}") };
             if !headers.contains(&value) { headers.push(value); }
         }

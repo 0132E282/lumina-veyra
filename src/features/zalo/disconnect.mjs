@@ -2,7 +2,15 @@
 export async function forgetThenStop(forget, stop) {
   let vaultError = null;
   let stopError = null;
-  try { await forget(); } catch (error) { vaultError = error; }
-  try { await stop(); } catch (error) { stopError = error; }
+  try {
+    await forget();
+  } catch (error) {
+    vaultError = error;
+  }
+  try {
+    await stop();
+  } catch (error) {
+    stopError = error;
+  }
   return { vaultError, stopError };
 }

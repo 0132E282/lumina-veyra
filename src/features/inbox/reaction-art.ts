@@ -1,5 +1,5 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
 import { foldName, matchesWords } from '@/features/chat/ai-commands';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 
 export const packs = ['Mèo Mơ', 'Thỏ Bông', 'Gấu Nâu'];
 export const moods = [
@@ -103,8 +103,7 @@ export function paint(canvas: HTMLCanvasElement, art: Art, phase = 0) {
     context.quadraticCurveTo(0, [5, 10, 13].includes(mood) ? 7 : 33, 11, 19);
     context.stroke();
   }
-  for (const side of [-1, 1])
-    oval(side * 44, 46 - (side === 1 && mood === 0 ? 25 + wave * 14 : 0), 15, 14, fur, true);
+  for (const side of [-1, 1]) oval(side * 44, 46 - (side === 1 && mood === 0 ? 25 + wave * 14 : 0), 15, 14, fur, true);
   context.font = '45px sans-serif';
   context.textAlign = 'center';
   context.fillText(moods[mood]![0], 56, -32 - wave * 6);

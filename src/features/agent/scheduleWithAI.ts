@@ -1,8 +1,8 @@
-import { askModel } from "@/features/agent/suggestReplies";
-import { currentAgentContext, sanitizeContext } from "@/features/agent/agent-context";
-import { schedulePrompt } from "@/prompts";
+import { currentAgentContext, sanitizeContext } from '@/features/agent/agent-context';
+import { askModel } from '@/features/agent/suggestReplies';
+import { schedulePrompt } from '@/prompts';
 
-export type ParsedSchedule = { text: string; at: number; repeat?: "DAILY" | "WEEKLY" };
+export type ParsedSchedule = { text: string; at: number; repeat?: 'DAILY' | 'WEEKLY' };
 
 /**
  * Nhờ AI đọc yêu cầu đặt lịch bằng tiếng Việt (ví dụ "mai 9h gọi lại khách") và trả về giờ nhắc.
@@ -10,17 +10,22 @@ export type ParsedSchedule = { text: string; at: number; repeat?: "DAILY" | "WEE
  */
 export async function parseSchedule(request: string, signal: AbortSignal): Promise<ParsedSchedule> {
   const now = new Date();
-  const ctx = currentAgentContext("inbox");
-  const context = ctx ? sanitizeContext(ctx.summary()) : "";
+  const ctx = currentAgentContext('inbox');
+  const context = ctx ? sanitizeContext(ctx.summary()) : '';
   const prompt = schedulePrompt({ now, context, request });
   const raw = await askModel(prompt, signal);
   const json = /\{[\s\S]*\}/.exec(raw)?.[0];
   let data: { text?: unknown; at?: unknown; repeat?: unknown } = {};
-  try { data = json ? JSON.parse(json) : {}; } catch { /* báo lỗi bên dưới */ }
-  const at = typeof data.at === "string" ? new Date(data.at).getTime() : NaN;
-  const text = typeof data.text === "string" ? data.text.trim().slice(0, 300) : "";
-  if (!text || !Number.isFinite(at)) throw new Error("AI chưa hiểu được thời gian. Thử nói rõ hơn, ví dụ: ngày mai 9h gọi lại khách.");
-  if (at < Date.now() - 60_000) throw new Error("Thời gian AI đọc được đã qua. Hãy nói rõ ngày giờ.");
-  const repeat = data.repeat === "DAILY" || data.repeat === "WEEKLY" ? data.repeat : undefined;
+  try {
+    data = json ? JSON.parse(json) : {};
+  } catch {
+    /* báo lỗi bên dưới */
+  }
+  const at = typeof data.at === 'string' ? new Date(data.at).getTime() : NaN;
+  const text = typeof data.text === 'string' ? data.text.trim().slice(0, 300) : '';
+  if (!text || !Number.isFinite(at))
+    throw new Error('AI chưa hiểu được thời gian. Thử nói rõ hơn, ví dụ: ngày mai 9h gọi lại khách.');
+  if (at < Date.now() - 60_000) throw new Error('Thời gian AI đọc được đã qua. Hãy nói rõ ngày giờ.');
+  const repeat = data.repeat === 'DAILY' || data.repeat === 'WEEKLY' ? data.repeat : undefined;
   return { text, at, ...(repeat ? { repeat } : {}) };
 }

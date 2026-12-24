@@ -10,13 +10,20 @@ export function mergeMessages(previous, incoming) {
   const byId = new Map();
   for (const message of previous) byId.set(message.id, message);
   for (const message of incoming) byId.set(message.id, message);
-  return [...byId.values()].map((message, index) => ({ message, index })).sort((left, right) => (Number(left.message.createdTime) || 0) - (Number(right.message.createdTime) || 0) || left.index - right.index).map((item) => item.message);
+  return [...byId.values()]
+    .map((message, index) => ({ message, index }))
+    .sort(
+      (left, right) =>
+        (Number(left.message.createdTime) || 0) - (Number(right.message.createdTime) || 0) || left.index - right.index,
+    )
+    .map((item) => item.message);
 }
 
 // Meta only allows replies within 24h of the customer's last message. Unknown (no customer message loaded) is not "expired": the backend decides.
 export function replyWindow(messages, now) {
   let last = 0;
-  for (const message of messages) if (!message.self && Number(message.createdTime) > last) last = Number(message.createdTime);
+  for (const message of messages)
+    if (!message.self && Number(message.createdTime) > last) last = Number(message.createdTime);
   if (!last) return { known: false, open: true, lastCustomerAt: 0 };
   return { known: true, open: now - last <= REPLY_WINDOW_MS, lastCustomerAt: last };
 }

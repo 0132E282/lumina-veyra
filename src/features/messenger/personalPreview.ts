@@ -16,7 +16,11 @@ export function pendingSelfUpdate(thread: PersonalThread, chat: PersonalChat | n
   return match && update.at - last.at < 120000 ? null : update;
 }
 
-export function personalPreview(thread: PersonalThread, chat: PersonalChat | null, previous?: LastMessage): LastMessage | undefined {
+export function personalPreview(
+  thread: PersonalThread,
+  chat: PersonalChat | null,
+  previous?: LastMessage,
+): LastMessage | undefined {
   const update = pendingSelfUpdate(thread, chat);
   if (update) return { source: thread.preview, preview: thread.preview, timestamp: update.at };
   const cached = previous?.source === thread.preview ? previous : undefined;

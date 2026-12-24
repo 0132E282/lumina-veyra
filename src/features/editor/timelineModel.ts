@@ -1,6 +1,6 @@
-import type { SceneClip, VideoProject } from "@/project.ts";
+import type { SceneClip, VideoProject } from '@/project.ts';
 
-export type TrackKind = "text" | "video" | "sticker" | "character" | "audio" | "subtitle";
+export type TrackKind = 'text' | 'video' | 'sticker' | 'character' | 'audio' | 'subtitle';
 export type FilterId = string;
 export type TransitionId = string;
 
@@ -15,7 +15,7 @@ export interface Transform {
 
 export interface VideoItem {
   id: string;
-  kind: "video";
+  kind: 'video';
   sceneId: string;
   inMs: number;
   outMs: number;
@@ -32,7 +32,7 @@ export interface VideoItem {
 
 export interface TextItem {
   id: string;
-  kind: "text";
+  kind: 'text';
   startMs: number;
   durationMs: number;
   text: string;
@@ -45,7 +45,7 @@ export interface TextItem {
 
 export interface SubtitleItem {
   id: string;
-  kind: "subtitle";
+  kind: 'subtitle';
   startMs: number;
   endMs: number;
   text: string;
@@ -53,7 +53,7 @@ export interface SubtitleItem {
 
 export interface AudioItem {
   id: string;
-  kind: "audio";
+  kind: 'audio';
   assetId: string;
   startMs: number;
   inMs: number;
@@ -67,7 +67,7 @@ export interface AudioItem {
 
 export interface StickerItem {
   id: string;
-  kind: "sticker";
+  kind: 'sticker';
   startMs: number;
   durationMs: number;
   emoji?: string;
@@ -75,13 +75,13 @@ export interface StickerItem {
   transform: Transform;
 }
 
-export type CharacterAnimation = "idle" | "wave" | "dance";
-export const CHARACTER_ANIMATIONS: readonly CharacterAnimation[] = ["idle", "wave", "dance"];
+export type CharacterAnimation = 'idle' | 'wave' | 'dance';
+export const CHARACTER_ANIMATIONS: readonly CharacterAnimation[] = ['idle', 'wave', 'dance'];
 
 /** A 3D character drawn over the video (Three.js); `transform` places it in the frame like a sticker. */
 export interface CharacterItem {
   id: string;
-  kind: "character";
+  kind: 'character';
   startMs: number;
   durationMs: number;
   name: string;
@@ -116,12 +116,12 @@ export interface MediaAsset {
   id: string;
   name: string;
   type: string;
-  kind: "audio" | "image";
+  kind: 'audio' | 'image';
   data: Blob;
   durationMs?: number;
 }
 
-export const TRACK_ORDER: readonly TrackKind[] = ["text", "video", "sticker", "character", "audio", "subtitle"];
+export const TRACK_ORDER: readonly TrackKind[] = ['text', 'video', 'sticker', 'character', 'audio', 'subtitle'];
 export const MIN_ITEM_MS = 100;
 
 export function defaultTransform(): Transform {
@@ -135,14 +135,14 @@ export function newId(): string {
 export function createVideoItem(sceneId: string, sourceDurationMs: number): VideoItem {
   return {
     id: newId(),
-    kind: "video",
+    kind: 'video',
     sceneId,
     inMs: 0,
     outMs: sourceDurationMs,
     sourceDurationMs,
     speed: 1,
     transform: defaultTransform(),
-    filter: "none",
+    filter: 'none',
     volumePct: 100,
     muted: false,
     fadeInMs: 0,
@@ -150,29 +150,29 @@ export function createVideoItem(sceneId: string, sourceDurationMs: number): Vide
   };
 }
 
-export function createTextItem(startMs: number, durationMs = 3000, text = "Văn bản"): TextItem {
+export function createTextItem(startMs: number, durationMs = 3000, text = 'Văn bản'): TextItem {
   return {
     id: newId(),
-    kind: "text",
+    kind: 'text',
     startMs,
     durationMs,
     text,
-    fontFamily: "Inter",
+    fontFamily: 'Inter',
     fontSizePx: 48,
-    color: "#ffffff",
+    color: '#ffffff',
     backgroundColor: null,
     transform: defaultTransform(),
   };
 }
 
 export function createSubtitleItem(startMs: number, endMs: number, text: string): SubtitleItem {
-  return { id: newId(), kind: "subtitle", startMs, endMs, text };
+  return { id: newId(), kind: 'subtitle', startMs, endMs, text };
 }
 
 export function createAudioItem(assetId: string, startMs: number, sourceDurationMs: number): AudioItem {
   return {
     id: newId(),
-    kind: "audio",
+    kind: 'audio',
     assetId,
     startMs,
     inMs: 0,
@@ -186,18 +186,27 @@ export function createAudioItem(assetId: string, startMs: number, sourceDuration
 }
 
 export function createStickerItem(startMs: number, durationMs = 3000): StickerItem {
-  return { id: newId(), kind: "sticker", startMs, durationMs, transform: defaultTransform() };
+  return { id: newId(), kind: 'sticker', startMs, durationMs, transform: defaultTransform() };
 }
 
 export function createCharacterItem(startMs: number, durationMs = 5000): CharacterItem {
-  return { id: newId(), kind: "character", startMs, durationMs, name: "Nhân vật 3D", animation: "wave", color: "#5b8cff", transform: { ...defaultTransform(), widthPct: 40, heightPct: 70 } };
+  return {
+    id: newId(),
+    kind: 'character',
+    startMs,
+    durationMs,
+    name: 'Nhân vật 3D',
+    animation: 'wave',
+    color: '#5b8cff',
+    transform: { ...defaultTransform(), widthPct: 40, heightPct: 70 },
+  };
 }
 
 export function emptyTimeline(): Timeline {
   return {
     version: 1,
     tracks: TRACK_ORDER.map((kind) => ({ kind, items: [] })),
-    subtitleStyle: { fontSizePx: 36, color: "#ffffff", backgroundColor: "#00000099", y: 85 },
+    subtitleStyle: { fontSizePx: 36, color: '#ffffff', backgroundColor: '#00000099', y: 85 },
     placedSceneIds: [],
   };
 }
@@ -205,11 +214,11 @@ export function emptyTimeline(): Timeline {
 /** Duration an item occupies on the timeline (after speed for video). */
 export function itemDurationMs(item: TimelineItem): number {
   switch (item.kind) {
-    case "video":
+    case 'video':
       return Math.round((item.outMs - item.inMs) / item.speed);
-    case "audio":
+    case 'audio':
       return item.outMs - item.inMs;
-    case "subtitle":
+    case 'subtitle':
       return item.endMs - item.startMs;
     default:
       return item.durationMs;
@@ -219,8 +228,8 @@ export function itemDurationMs(item: TimelineItem): number {
 export function videoTrack(timeline: Timeline): VideoItem[] {
   const items: VideoItem[] = [];
   for (const track of timeline.tracks) {
-    if (track.kind !== "video") continue;
-    for (const item of track.items) if (item.kind === "video") items.push(item);
+    if (track.kind !== 'video') continue;
+    for (const item of track.items) if (item.kind === 'video') items.push(item);
   }
   return items;
 }
@@ -236,27 +245,27 @@ export function syncScenes(timeline: Timeline, scenes: readonly SceneClip[]): Ti
   const fresh = scenes.filter((scene) => scene.video && !placed.has(scene.id));
   const pruned = timeline.placedSceneIds.filter((id) => scenes.some((scene) => scene.id === id));
   const hasStale = timeline.tracks.some((track) =>
-    track.items.some((item) => item.kind === "video" && !withVideo.has(item.sceneId)),
+    track.items.some((item) => item.kind === 'video' && !withVideo.has(item.sceneId)),
   );
   if (!fresh.length && !hasStale && pruned.length === timeline.placedSceneIds.length) return timeline;
 
   const tracks = timeline.tracks.map((track): Track => {
-    if (track.kind !== "video") return track;
-    const kept = track.items.filter((item) => item.kind !== "video" || withVideo.has(item.sceneId));
+    if (track.kind !== 'video') return track;
+    const kept = track.items.filter((item) => item.kind !== 'video' || withVideo.has(item.sceneId));
     const added = fresh.map((scene) => createVideoItem(scene.id, sceneDurationMs(scene)));
     const items = [...kept, ...added];
     const first = items[0];
-    if (first && first.kind === "video" && first.transitionIn) {
+    if (first && first.kind === 'video' && first.transitionIn) {
       const { transitionIn: _dropped, ...rest } = first;
       items[0] = rest;
     }
-    return { kind: "video", items };
+    return { kind: 'video', items };
   });
   return { ...timeline, tracks, placedSceneIds: [...pruned, ...fresh.map((scene) => scene.id)] };
 }
 
 /** Lazy migration: an old project has only scenes, so build the timeline from them. */
-export function ensureTimeline(project: Pick<VideoProject, "timeline" | "scenes">): Timeline {
+export function ensureTimeline(project: Pick<VideoProject, 'timeline' | 'scenes'>): Timeline {
   return project.timeline ?? syncScenes(emptyTimeline(), project.scenes ?? []);
 }
 
@@ -266,9 +275,9 @@ export function reconcileSourceDuration(timeline: Timeline, sceneId: string, rea
   const real = Math.round(realMs);
   let changed = false;
   const tracks = timeline.tracks.map((track): Track => {
-    if (track.kind !== "video") return track;
+    if (track.kind !== 'video') return track;
     const items = track.items.map((item): TimelineItem => {
-      if (item.kind !== "video" || item.sceneId !== sceneId || item.sourceDurationMs === real) return item;
+      if (item.kind !== 'video' || item.sceneId !== sceneId || item.sourceDurationMs === real) return item;
       changed = true;
       const outMs = item.outMs === item.sourceDurationMs ? real : Math.min(item.outMs, real);
       const inMs = Math.min(item.inMs, Math.max(0, outMs - MIN_ITEM_MS));

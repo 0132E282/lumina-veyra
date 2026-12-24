@@ -1,9 +1,9 @@
-import { VoiceRecorder, toolButton } from '@/features/inbox/VoiceRecorder';
-import { MediaHints } from '@/features/inbox/ReactionPicker';
-import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/Icon';
+import { ui } from '@/components/ui';
 import { EmojiPicker } from '@/features/inbox/EmojiPicker';
-import { ui } from "@/components/ui";
+import { MediaHints } from '@/features/inbox/ReactionPicker';
+import { VoiceRecorder, toolButton } from '@/features/inbox/VoiceRecorder';
+import { useEffect, useRef, useState } from 'react';
 
 // Browser speech recognition (not available in every webview); turns speech into text typed into the message box.
 type Recognition = {
@@ -59,11 +59,18 @@ export function ChatInputTools({
   const more = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!moreOpen) return;
-    const away = (event: MouseEvent) => { if (!more.current?.contains(event.target as Node)) setMoreOpen(false); };
-    const esc = (event: KeyboardEvent) => { if (event.key === 'Escape') setMoreOpen(false); };
+    const away = (event: MouseEvent) => {
+      if (!more.current?.contains(event.target as Node)) setMoreOpen(false);
+    };
+    const esc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMoreOpen(false);
+    };
     document.addEventListener('mousedown', away);
     document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+    };
   }, [moreOpen]);
   const supportsSpeech = speechCtor() !== null;
   useEffect(
@@ -166,7 +173,11 @@ export function ChatInputTools({
         )}
       </div>
       {speechError && (
-        <button type="button" className={speechFeedback + ' min-h-[38px]! cursor-pointer border-0 font-semibold'} onClick={() => report('')}>
+        <button
+          type="button"
+          className={speechFeedback + ' min-h-[38px]! cursor-pointer border-0 font-semibold'}
+          onClick={() => report('')}
+        >
           {speechError} ×
         </button>
       )}
@@ -179,7 +190,9 @@ export function ChatInputTools({
       {supportsSpeech && listening && (
         <button
           type="button"
-          className={toolButton + ' text-[22px]! text-[#d92d20]! motion-safe:animate-[mic-pulse_1.2s_ease-in-out_infinite]'}
+          className={
+            toolButton + ' text-[22px]! text-[#d92d20]! motion-safe:animate-[mic-pulse_1.2s_ease-in-out_infinite]'
+          }
           aria-label="Dừng ghi âm"
           aria-pressed
           title="Dừng nói"
@@ -219,13 +232,36 @@ export function ChatInputTools({
           <Icon name="more" size={20} />
         </button>
         {moreOpen && (
-          <div role="menu" className="absolute bottom-full left-0 z-30 mb-1.5 grid min-w-[190px] gap-0.5 rounded-xl border border-(--line) bg-white p-1.5 shadow-[0_10px_30px_rgba(16,24,40,.16)] dark:bg-(--surface)">
-            <button type="button" role="menuitem" className="flex cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-sm text-(--ink) hover:bg-(--blue-soft)" onClick={() => { setMoreOpen(false); setLinkOpen(true); }}>
-              <Icon name="link" size={17} />Chèn liên kết
+          <div
+            role="menu"
+            className="absolute bottom-full left-0 z-30 mb-1.5 grid min-w-[190px] gap-0.5 rounded-xl border border-(--line) bg-white p-1.5 shadow-[0_10px_30px_rgba(16,24,40,.16)] dark:bg-(--surface)"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="flex cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-sm text-(--ink) hover:bg-(--blue-soft)"
+              onClick={() => {
+                setMoreOpen(false);
+                setLinkOpen(true);
+              }}
+            >
+              <Icon name="link" size={17} />
+              Chèn liên kết
             </button>
             {supportsSpeech && !listening && (
-              <button type="button" role="menuitem" className="flex cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-sm text-(--ink) hover:bg-(--blue-soft)" onClick={() => { setMoreOpen(false); toggleMic(); }}>
-                <span className="grid w-[17px] place-items-center text-[15px] font-semibold" aria-hidden="true">Aa</span>Nói để nhập chữ
+              <button
+                type="button"
+                role="menuitem"
+                className="flex cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-sm text-(--ink) hover:bg-(--blue-soft)"
+                onClick={() => {
+                  setMoreOpen(false);
+                  toggleMic();
+                }}
+              >
+                <span className="grid w-[17px] place-items-center text-[15px] font-semibold" aria-hidden="true">
+                  Aa
+                </span>
+                Nói để nhập chữ
               </button>
             )}
           </div>
@@ -243,7 +279,9 @@ export function ChatInputTools({
         >
           <h2 id="chat-link-title">Chèn liên kết</h2>
           <p className="text-sm leading-normal text-[#475467]">Liên kết sẽ được chèn vào tin nhắn dưới dạng văn bản.</p>
-          <label className="mt-4 mb-1.5 block text-sm font-semibold text-[#344054]" htmlFor="chat-link">Liên kết</label>
+          <label className="mt-4 mb-1.5 block text-sm font-semibold text-[#344054]" htmlFor="chat-link">
+            Liên kết
+          </label>
           <input
             id="chat-link"
             className="w-full max-w-full rounded-lg border border-[#d0d5dd] p-2.5 text-sm dark:border-(--line) dark:bg-(--raised) dark:text-(--ink)"
@@ -260,7 +298,7 @@ export function ChatInputTools({
               {error}
             </p>
           )}
-          <div className={ui.dialogActions + " mt-5 gap-2.5!"}>
+          <div className={ui.dialogActions + ' mt-5 gap-2.5!'}>
             <button type="button" className={ui.btnSecondary} onClick={close}>
               Đóng
             </button>

@@ -10,11 +10,11 @@ use std::sync::{Mutex, OnceLock};
 const SERVICE: &str = "lumina-veyra";
 pub const NAMES: [&str; 3] = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"];
 
-fn entry(name: &str) -> Result<crate::secret_store::Entry, String> {
+fn entry(name: &str) -> Result<crate::storage::keyring::Entry, String> {
     if !NAMES.contains(&name) {
         return Err("Tên khóa không hợp lệ.".to_owned());
     }
-    crate::secret_store::Entry::new(SERVICE, name).map_err(|_| "Không truy cập được kho khóa của hệ điều hành.".to_owned())
+    crate::storage::keyring::Entry::new(SERVICE, name).map_err(|_| "Không truy cập được kho khóa của hệ điều hành.".to_owned())
 }
 
 fn from_env(name: &str) -> Option<String> {

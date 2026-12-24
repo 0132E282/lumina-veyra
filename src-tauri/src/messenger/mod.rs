@@ -1,6 +1,7 @@
 //! Messenger Fanpage integration through the official Meta Graph API.
 //! Page tokens stay in the OS vault; only ids, names and plain text reach the webview (never attachment URLs).
-use crate::messenger_vault as vault;
+pub(crate) mod api;
+pub(crate) mod vault;
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, HashMap}, path::PathBuf, sync::{atomic::Ordering, Arc, Mutex}, time::Duration};
 use crate::slot_registry::Registry;
@@ -173,7 +174,7 @@ fn parse_registry(bytes: &[u8]) -> Vec<Value> {
 
 fn registry_path(app: &AppHandle) -> Result<PathBuf, String> {
     let root = app.path().app_data_dir().map_err(|_| "Không tìm được thư mục dữ liệu.".to_owned())?;
-    Ok(crate::zalo_cache::prepare_authority_dir(&root)?.join("messenger-accounts.json"))
+    Ok(crate::zalo::cache::prepare_authority_dir(&root)?.join("messenger-accounts.json"))
 }
 
 fn read_registry(path: &PathBuf) -> Result<Vec<Value>, String> {
@@ -270,10 +271,10 @@ pub async fn messenger_messages(app: AppHandle, page_id: String, conversation_id
     let body = graph_call(&token, url, None, NET_ERROR).await?;
     let messages = parse_messages(&body, &page_id)?;
     // Keep a copy in the app database (best effort: reading never fails because saving did).
-    let rows: Vec<crate::chat_db::SavedMessage> = messages.iter().filter_map(|m| Some(crate::chat_db::SavedMessage {
+    let rows: Vec<crate::storage::chat::SavedMessage> = messages.iter().filter_map(|m| Some(crate::storage::chat::SavedMessage {
         remote_id: Some(m["id"].as_str()?.to_owned()), sender: m["fromName"].as_str().unwrap_or("").to_owned(), text: m["text"].as_str().filter(|t| !t.trim().is_empty())?.to_owned(), at_ms: m["createdTime"].as_i64()?, own: m["self"] == true, image: None,
     })).collect();
-    let _ = crate::chat_db::save_conversation(&app, "messenger", "page", &page_id, &page_id, &conversation_id, None, None, &rows);
+    let _ = crate::storage::chat::save_conversation(&app, "messenger", "page", &page_id, &page_id, &conversation_id, None, None, &rows);
     Ok(Value::Array(messages))
 }
 
@@ -1093,7 +1094,7 @@ fn sync_avatars(app: &AppHandle, snapshot: &mut Value) {
     if user.is_empty() { return; }
     let name = snapshot["name"].as_str().unwrap_or("").to_owned();
     let Ok(mut guard) = AVATAR_DB.lock() else { return };
-    let known = guard.entry(user.clone()).or_insert_with(|| crate::chat_db::saved_profile_images(app, &user));
+    let known = guard.entry(user.clone()).or_insert_with(|| crate::storage::chat::saved_profile_images(app, &user));
     let mut fresh: Vec<(String, String)> = Vec::new();
     let mut apply = |subject: &str, slot: &mut Value| match slot.as_str().filter(|a| !a.is_empty()) {
         Some(avatar) => if known.get(subject).map(String::as_str) != Some(avatar) { known.insert(subject.to_owned(), avatar.to_owned()); fresh.push((subject.to_owned(), avatar.to_owned())); },
@@ -1101,7 +1102,7 @@ fn sync_avatars(app: &AppHandle, snapshot: &mut Value) {
     };
     apply("self", &mut snapshot["avatar"]);
     if let Some(list) = snapshot["threads"].as_array_mut() { for t in list { if let Some(id) = t["id"].as_str().map(str::to_owned) { apply(&id, &mut t["avatar"]); } } }
-    if !fresh.is_empty() { crate::chat_db::save_profile_images(app, &user, &name, &fresh); }
+    if !fresh.is_empty() { crate::storage::chat::save_profile_images(app, &user, &name, &fresh); }
 }
 
 const CHANNEL: &str = "messenger";
@@ -1445,7 +1446,7 @@ static DB_LAST_WRITE: Mutex<std::collections::BTreeMap<String, std::time::Instan
 
 /// The stored history as database rows; photos come from `incoming` (the history itself never holds picture data).
 /// A photo-only message gets the text "[Ảnh]" so that it is a row of its own. Used for saving and for reading back, so both agree on the ids.
-fn db_rows(history: &[Value], incoming: &[Value]) -> Vec<(usize, crate::chat_db::SavedMessage)> {
+fn db_rows(history: &[Value], incoming: &[Value]) -> Vec<(usize, crate::storage::chat::SavedMessage)> {
     use base64::Engine;
     let images: std::collections::HashMap<String, &str> = incoming.iter().filter_map(|m| Some((message_key(m), m["image"].as_str().filter(|i| !i.is_empty())?))).collect();
     history.iter().enumerate().filter_map(|(index, m)| {
@@ -1453,7 +1454,7 @@ fn db_rows(history: &[Value], incoming: &[Value]) -> Vec<(usize, crate::chat_db:
         let has_image = image.is_some() || m["hasImage"] == true;
         let text = m["text"].as_str().map(str::trim).unwrap_or("");
         if text.is_empty() && !has_image { return None; }
-        Some((index, crate::chat_db::SavedMessage { remote_id: None, sender: m["sender"].as_str()?.to_owned(), text: if text.is_empty() { "[Ảnh]".to_owned() } else { text.to_owned() }, at_ms: m["at"].as_u64()? as i64, own: m["self"] == true, image }))
+        Some((index, crate::storage::chat::SavedMessage { remote_id: None, sender: m["sender"].as_str()?.to_owned(), text: if text.is_empty() { "[Ảnh]".to_owned() } else { text.to_owned() }, at_ms: m["at"].as_u64()? as i64, own: m["self"] == true, image }))
     }).collect()
 }
 
@@ -1478,8 +1479,8 @@ fn record_chat(app: &AppHandle, chat: &Value, account: Option<(&str, &str)>, sub
         let recent = DB_LAST_WRITE.lock().map(|mut map| { let now = std::time::Instant::now(); let recent = map.get(&key).is_some_and(|at| now.duration_since(*at) < Duration::from_secs(30)); if !recent { map.insert(key, now); } recent }).unwrap_or(true);
         if recent { return; }
     }
-    let rows: Vec<crate::chat_db::SavedMessage> = db_rows(incoming, incoming).into_iter().map(|(_, row)| row).collect();
-    let _ = crate::chat_db::save_conversation(app, "messenger", "personal", user, name, id, subject, None, &rows);
+    let rows: Vec<crate::storage::chat::SavedMessage> = db_rows(incoming, incoming).into_iter().map(|(_, row)| row).collect();
+    let _ = crate::storage::chat::save_conversation(app, "messenger", "personal", user, name, id, subject, None, &rows);
 }
 
 // Older scans misread the encryption banner as a message from "1970,".
@@ -1495,12 +1496,12 @@ fn encryption_notice(message: &Value) -> bool {
 pub fn personal_history(app: &AppHandle, user: &str, id: &str, live: &[Value], legacy: bool) -> Vec<Value> {
     use base64::Engine;
     if user.is_empty() { return live.to_vec(); }
-    let Some(store) = crate::chat_db::personal_store(app) else { return live.to_vec() };
+    let Some(store) = crate::storage::chat::personal_store(app) else { return live.to_vec() };
     let history = {
         let Ok(_guard) = HISTORY_LOCK.lock() else { return live.to_vec() };
         load_history(app, user, id, legacy)
     };
-    let positions = crate::chat_db::saved_positions(&store, user, id, &db_rows(&history, &[]));
+    let positions = crate::storage::chat::saved_positions(&store, user, id, &db_rows(&history, &[]));
     let mut photos = HashMap::new();
     let saved = history.into_iter().enumerate().filter_map(|(index, m)| {
         let row = positions.get(&index)?;
