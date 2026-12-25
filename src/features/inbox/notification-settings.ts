@@ -76,19 +76,29 @@ export function chatMuted(account: string, thread: string) {
 }
 
 // Lumina overrides keyed by channel:account. Missing fields use the shared defaults.
-export type AccountNotice = Partial<Pick<NotificationSettings, 'sound' | 'preview'>>;
+// `notifyScope` applies to groups / servers of Discord, Zalo and personal Messenger accounts: "all" = every message, "mentions" = only when mentioned (@).
+// Unset = "mentions" (groups and servers only notify when tagged). One-to-one chats always notify.
+export type NotifyScope = 'all' | 'mentions';
+export type AccountNotice = Partial<Pick<NotificationSettings, 'sound' | 'preview'>> & { notifyScope?: NotifyScope };
 const accountKey = 'lumina.notifications.accounts.v1';
 function overrides(): Record<string, AccountNotice> {
   try {
     const value = JSON.parse(localStorage.getItem(accountKey) ?? '{}');
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => {
-        const { sound, preview } = (item ?? {}) as AccountNotice;
+        // `allMessages` is the older Discord switch: keep its "all" meaning.
+        const { sound, preview, notifyScope, allMessages } = (item ?? {}) as AccountNotice & { allMessages?: boolean };
         return [
           key,
           {
             sound: typeof sound === 'boolean' ? sound : undefined,
             preview: preview === 'hidden' || preview === 'sender' || preview === 'full' ? preview : undefined,
+            notifyScope:
+              notifyScope === 'all' || notifyScope === 'mentions'
+                ? notifyScope
+                : allMessages === true
+                  ? 'all'
+                  : undefined,
           },
         ];
       }),

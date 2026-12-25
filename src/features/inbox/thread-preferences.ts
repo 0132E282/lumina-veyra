@@ -1,5 +1,6 @@
 import type { ThreadPref } from '@/features/inbox/channel';
 import { showChatNotice } from '@/features/inbox/ChatNotice';
+import { shouldFlagUnread } from '@/features/inbox/unread-count';
 import { createStore } from '@/store/createStore';
 import { useLayoutEffect } from 'react';
 
@@ -45,9 +46,8 @@ export function removeFromList(ids: string[]) {
 // Only the live event path calls this. Restoring cached history must not change unread state.
 let activeThread: string | undefined;
 export function receiveLocalMessage(id: string, timestamp: number) {
-  if (prefStore.get()[id]?.unread || (timestamp && timestamp <= (prefStore.get()[id]?.readAt ?? 0))) return;
-  if (activeThread === id && document.hasFocus()) return;
-  updatePref(id, { unread: true });
+  if (shouldFlagUnread(prefStore.get()[id], timestamp, activeThread === id, document.hasFocus()))
+    updatePref(id, { unread: true });
 }
 
 export function useActiveThread(id?: string) {
@@ -59,7 +59,10 @@ export function useActiveThread(id?: string) {
     };
     read();
     window.addEventListener('focus', read);
+    // The open conversation must never stay unread while the window is focused (e.g. a flag set just before focus returned).
+    const unsubscribe = prefStore.subscribe(read);
     return () => {
+      unsubscribe();
       window.removeEventListener('focus', read);
       if (activeThread === id) activeThread = undefined;
     };

@@ -1,8 +1,15 @@
+import { usePopupAgentFocus } from '@/features/inbox/usePopupAgentFocus';
+import { useThreadAgentContext } from '@/features/agent/useThreadAgentContext';
+import { makeVeyraThreadContext } from '@/features/agent/thread-context';
 import { Icon } from '@/components/Icon';
+import { showChatNotice } from '@/features/inbox/ChatNotice';
 import { ChannelMessageBody } from '@/features/inbox/ChannelMessageBody';
 import { ChatInputTools } from '@/features/inbox/ChatInputTools';
 import { ChatName, chatScope } from '@/features/inbox/ChatOrganizer';
+import { ChannelBadge, channelName } from '@/features/inbox/channel-logo';
 import { ConversationAvatar } from '@/features/inbox/ConversationAvatar';
+import { chatEmptyState } from '@/features/inbox/chat-empty-state';
+import { ConversationEmpty } from '@/features/inbox/ConversationEmpty';
 import { ConversationChatArea } from '@/features/inbox/ConversationChatArea';
 import { ConversationChatInput } from '@/features/inbox/ConversationChatInput';
 import { ProfileAvatar, type Profile } from '@/features/inbox/ProfileAvatar';
@@ -17,6 +24,7 @@ import {
 } from '@/features/inbox/chat-file';
 import { messageCopy } from '@/features/inbox/clipboard';
 import { dock } from '@/features/inbox/dock-style';
+import { useDraggableWindow } from '@/features/inbox/useDraggableWindow';
 import {
   closePopupChat,
   markPopupSeen,
@@ -64,11 +72,12 @@ export function ChannelPopupHost({ chats }: { chats: PopupChat[] }) {
                 <button
                   type="button"
                   className={`${dock.bubbleOpen} ${thread?.unread ? dock.bubbleRing : ''}`}
-                  title={chat.name}
-                  aria-label={`Mở chat với ${chat.name}${thread?.unread ? ', có tin chưa đọc' : ''}`}
+                  title={`${channelName(chat.channel)} · ${chat.name}`}
+                  aria-label={`Mở chat ${channelName(chat.channel)} với ${chat.name}${thread?.unread ? ', có tin chưa đọc' : ''}`}
                   onClick={() => togglePopupChat(chat.key)}
                 >
                   <ConversationAvatar name={chat.name} image={thread?.avatar ?? chat.avatar} />
+                  <ChannelBadge channel={chat.channel} className="-right-0.5 -bottom-0.5" />
                   {thread?.unread && <span className={dock.badge}>•</span>}
                 </button>
                 <button
@@ -103,6 +112,9 @@ function ChannelPopupWindow({
     : 'messenger:' + accountId;
   const avatar = thread?.avatar ?? chat.avatar;
   const messages = controller.messages[messageKey(accountId, chat.threadId)] ?? NO_MESSAGES;
+  const loading = controller.isLoadingThread
+    ? controller.isLoadingThread(accountId, chat.threadId)
+    : controller.loadingThread === messageKey(accountId, chat.threadId);
   const group =
     thread?.group ??
     (chat.group || messages.some((message) => !!message.senderId && message.senderId !== chat.threadId));
@@ -131,6 +143,13 @@ function ChannelPopupWindow({
   );
   const sendable = controller.canSendTo ? controller.canSendTo(accountId) : controller.canSend;
   const [draft, setDraft] = useState('');
+  const move = useDraggableWindow(chat.key);
+  const aiFocus = usePopupAgentFocus(move.windowProps.ref);
+  useThreadAgentContext({
+    channel: controller.channel, accountId, threadId: chat.threadId, name: chat.name, messages,
+    popup: true, disabled: !aiFocus.active,
+    onUseReply: (text) => setDraft((previous) => previous ? `${previous}\n${text}` : text),
+  });
   const [sending, setSending] = useState(false);
   const [fileError, setFileError] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
@@ -197,8 +216,9 @@ function ChannelPopupWindow({
   return (
     <section
       className={dock.window}
-      aria-label={`Chat với ${chat.name}`}
-      onFocusCapture={() => markPopupSeen(chat.key)}
+      {...move.windowProps}
+      aria-label={`${channelName(chat.channel)} · ${chat.name}`}
+      onFocusCapture={() => { aiFocus.activate(); markPopupSeen(chat.key); }}
       {...drop.props}
     >
       {drop.over && (
@@ -209,8 +229,11 @@ function ChannelPopupWindow({
           </small>
         </div>
       )}
-      <header className={dock.header}>
-        <ProfileAvatar profile={profile} />
+      <header className={dock.header} {...move.headerProps}>
+        <span className="relative flex flex-none" title={channelName(chat.channel)}>
+          <ProfileAvatar profile={profile} />
+          <ChannelBadge channel={chat.channel} className="right-0.5 -bottom-1" />
+        </span>
         <strong className={dock.title} title={chat.name}>
           <ChatName name={chat.name} scope={chatScope(backgroundId, chat.threadId)} />
         </strong>
@@ -240,6 +263,14 @@ function ChannelPopupWindow({
             : undefined
         }
         messages={messages}
+        empty={
+          chatEmptyState(messages.length, loading) === 'messages' ? undefined : (
+            <ConversationEmpty
+              title={loading ? 'Đang tải tin nhắn…' : 'Chưa có tin nhắn trong hội thoại này'}
+              action={loading ? undefined : controller.restoreForm?.(accountId)}
+            />
+          )
+        }
         resetKey={chat.key}
         showSenderNames={thread?.group ?? (group || hasMultipleSenders(messages))}
         isMedia={(message) => !!message.image && !message.text.trim()}
@@ -269,7 +300,10 @@ function ChannelPopupWindow({
             />
           );
         }}
-        renderBody={(message) => <ChannelMessageBody message={message} />}
+        renderBody={(message) => {
+          const download = controller.fileDownload?.(accountId, chat.threadId, message);
+          return <ChannelMessageBody message={message} brightText={controller.channel === 'discord'} textFileCards onDownloadFile={download ? async () => { const path = await download(); showChatNotice(`Đã tải về: ${path}`); } : undefined} />;
+        }}
         canReply={!!sendable}
         onReply={quote.start}
         copyOf={messageCopy}
@@ -283,6 +317,7 @@ function ChannelPopupWindow({
         </div>
       )}
       <ConversationChatInput
+        aiContext={makeVeyraThreadContext({ channel: controller.channel, accountId, threadId: chat.threadId, name: chat.name, messages })}
         media={() => messages.map((message) => message.image)}
         accountKey={backgroundId}
         threadKey={chat.threadId}

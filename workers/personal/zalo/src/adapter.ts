@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   Gender,
   Reactions,
+  SyncDeviceStatus,
   ThreadType,
   Zalo,
   type API,
@@ -17,11 +18,13 @@ import {
 export type LoginEvent =
   { kind: 'qr'; image: string } | { kind: 'scanned' } | { kind: 'expired' } | { kind: 'declined' };
 export type ChatMessage = {
+  historical?: boolean;
   threadId: string;
   group: boolean;
   id: string;
   sender: string;
   senderId?: string;
+  mentions?: { uid: string; pos: number; len: number }[];
   unsupported?: boolean;
   quotable?: boolean;
   quote?: SendMessageQuote;
@@ -60,6 +63,7 @@ export type ThreadProfile = {
   avatarUrl: string | null;
   /** A group without its own picture: portraits of some members (for a collage) and how many members there are. */ memberAvatars?: string[];
   memberCount?: number;
+  /** Group where only admins may send (Zalo's lockSendMsg) and this account is not one of them. */ sendRestricted?: boolean;
 };
 const reactions = new Map<string, Reactions>([
   ['👍', Reactions.LIKE],
@@ -71,7 +75,19 @@ const reactions = new Map<string, Reactions>([
   ['', Reactions.NONE],
 ]);
 
-export const ZALO_OPTIONS = { selfListen: true };
+// zca-js downloads Zalo's phone sync module at runtime. Require a matching SHA-256 digest.
+const providerFetch: typeof fetch = (input, options) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.pathname.endsWith('.wasm')) {
+    if (url.origin !== 'https://chat.zalo.me') throw new Error('Unexpected sync origin');
+    return fetch(input, {
+      ...options, redirect: 'error', signal: AbortSignal.timeout(15000),
+      integrity: 'sha256-xOUvPz1gGU/QuRTRPGXYmyZlZ4VOFxYntnfb0NK0Qx8=',
+    });
+  }
+  return fetch(input, options);
+};
+export const ZALO_OPTIONS = { selfListen: true, polyfill: providerFetch };
 function stableId(id: unknown): string | null {
   if (typeof id === 'string' && /^\d{1,128}$/.test(id) && /[1-9]/.test(id)) return id;
   return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? String(id) : null;
@@ -139,11 +155,28 @@ export async function resolveSticker(
   return message;
 }
 
+// Sự kiện hệ thống của Zalo (không phải nội dung chat): chat.undo = thu hồi tin, chat.delete = xóa phía mình.
+export function zaloSystemUndo(
+  message: Message,
+  groupId?: string,
+): { threadId: string; group: boolean; messageId: string; actor: 'self' | 'other' } | null {
+  const data = message?.data;
+  if (!data || data.msgType !== 'chat.undo') return null;
+  const content = data.content && typeof data.content === 'object' ? (data.content as Record<string, unknown>) : null;
+  const raw = content?.globalMsgId;
+  const messageId = typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '';
+  const threadId = stableId(groupId ?? message.threadId);
+  if (!/^\d{1,40}$/.test(messageId) || !threadId) return null;
+  const group = groupId !== undefined ? true : message.type === ThreadType.Group;
+  return { threadId, group, messageId, actor: message.isSelf ? 'self' : 'other' };
+}
+
 // Attachment bodies may contain private URLs or provider-specific structures; do
 // not expose them until they are supported. Keep a truthful visible placeholder.
 export function normalizeMessage(message: Message, groupId?: string): ChatMessage | null {
   const data = message?.data;
   if (!data) return null;
+  if (data.msgType === 'chat.undo' || data.msgType === 'chat.delete') return null;
   const id = stableId(data.msgId);
   const threadId = stableId(groupId ?? message.threadId);
   if (!id || !threadId || (!groupId && message.type !== ThreadType.Group && message.type !== ThreadType.User))
@@ -173,12 +206,35 @@ export function normalizeMessage(message: Message, groupId?: string): ChatMessag
     : card && typeof card.action === 'string' && /call/i.test(card.action)
       ? card.action
       : '';
-  const callText = callAction
-    ? `📞 ${cardText(card?.title) || (/miss/i.test(callAction) ? 'Cuộc gọi nhỡ' : 'Cuộc gọi')}${cardText(card?.description) ? ` · ${cardText(card?.description)}` : ''}`
+  // Tiêu đề dạng định danh kỹ thuật (vd "sendBubbleMessage") không dành cho người dùng.
+  const isTechnicalId = (value: string) => !/\s/.test(value) && /^[a-z][A-Za-z0-9_]*$/.test(value);
+  const callTitleRaw = cardText(card?.title);
+  const callTitle = callTitleRaw && !isTechnicalId(callTitleRaw) ? callTitleRaw : '';
+  const callDescription = cardText(card?.description);
+  const callLabel = callTitle || callDescription || (/miss/i.test(callAction) ? 'Cuộc gọi nhỡ' : 'Cuộc gọi');
+  const callExtra = callTitle && callDescription && callDescription !== callTitle ? callDescription : '';
+  const callText = callAction ? `📞 ${callLabel}${callExtra ? ` · ${callExtra}` : ''}` : '';
+  // Ảnh Zalo: content.title là chú thích của ảnh, hiện nguyên văn (không bọc trong "[...]").
+  const photoCaption =
+    !callText && data.msgType === 'chat.photo' && card && typeof card.title === 'string'
+      ? card.title
+          .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ')
+          .trim()
+          .slice(0, 4000)
+      : '';
+  // Link cards carry the user's message, including line breaks, in title.
+  const caption = typeof card?.title === 'string' ? card.title.trim() : '';
+  const linkCard =
+    !callText && !labels[data.msgType] && card && (data.msgType === 'chat.link' || /^https?:\/\//i.test(caption));
+  const href = linkCard && typeof card.href === 'string' && /^https?:\/\/[^\s]+$/i.test(card.href) ? card.href : '';
+  const linkText = linkCard
+    ? /https?:\/\//i.test(caption)
+      ? caption
+      : [caption, href].filter(Boolean).join('\n')
     : '';
-  const cardTitle = !callText && card ? cardText(card.title) : '';
-  // Tạm thời: ghi hình dạng (tên trường, giá trị ngắn không phải liên kết) của tin lạ để dựng giao diện cuộc gọi; sẽ bỏ sau.
-  if (!callText && !cardTitle && !labels[data.msgType] && typeof data.content !== 'string') {
+  const cardTitle = !callText && !photoCaption && card ? cardText(card.title) : '';
+  // Tạm thời: ghi hình dạng (tên trường, giá trị ngắn không phải liên kết) của tin lạ và tin cuộc gọi (call: true) để dựng giao diện cuộc gọi; sẽ bỏ sau.
+  if (callText || (!cardTitle && !labels[data.msgType] && typeof data.content !== 'string')) {
     try {
       const shape = (value: unknown, depth = 0): unknown =>
         value && typeof value === 'object' && !Array.isArray(value) && depth < 3
@@ -201,6 +257,7 @@ export function normalizeMessage(message: Message, groupId?: string): ChatMessag
         JSON.stringify({
           at: new Date().toISOString(),
           msgType: String(data.msgType).slice(0, 60),
+          ...(callText ? { call: true } : {}),
           content: shape(data.content),
         }) + '\n',
       );
@@ -208,15 +265,22 @@ export function normalizeMessage(message: Message, groupId?: string): ChatMessag
       /* chỉ để chẩn đoán */
     }
   }
-  const unsupported = !callText && !cardTitle && (Boolean(labels[data.msgType]) || typeof data.content !== 'string');
+  const unsupported =
+    !callText &&
+    !linkText &&
+    !cardTitle &&
+    !photoCaption &&
+    (Boolean(labels[data.msgType]) || typeof data.content !== 'string');
   const text =
     callText ||
+    linkText ||
+    photoCaption ||
     (cardTitle
       ? `[${cardTitle}]`
       : (labels[data.msgType] ??
         (typeof data.content === 'string'
           ? data.content
-          : `[Nội dung Zalo chưa được hỗ trợ${/^[\w.]{1,40}$/.test(String(data.msgType)) ? `: ${data.msgType}` : ''}${
+          : `[Nội dung Zalo chưa được hỗ trợ${typeof data.msgType === 'string' && /^[\w.]{1,40}$/.test(data.msgType) ? `: ${data.msgType}` : ''}${
               card
                 ? ` {${Object.entries(card)
                     .slice(0, 8)
@@ -230,6 +294,18 @@ export function normalizeMessage(message: Message, groupId?: string): ChatMessag
                 : ''
             }]`)));
   if (!text || Buffer.byteLength(text, 'utf8') > 100000) return null;
+  // Offsets are meaningful only while the displayed text is the provider's exact text.
+  const rawMentions = (data as { mentions?: unknown }).mentions;
+  const mentions = (groupId !== undefined || message.type === ThreadType.Group) && typeof data.content === 'string' && text === data.content && Array.isArray(rawMentions)
+    ? rawMentions.slice(0, 100).flatMap((entry: unknown) => {
+        if (!entry || typeof entry !== 'object') return [];
+        const { uid, pos, len, type } = entry as Record<string, unknown>;
+        if (typeof uid !== 'string' || !/^[1-9]\d{0,127}$/.test(uid) || type !== 0 || !Number.isSafeInteger(pos) || !Number.isSafeInteger(len)) return [];
+        const start = pos as number, length = len as number;
+        if (start < 0 || length <= 1 || start + length > text.length || !text.slice(start, start + length).startsWith('@')) return [];
+        return [{ uid, pos: start, len: length }];
+      })
+    : [];
   const senderId = typeof data.uidFrom === 'string' && /^\d{1,128}$/.test(data.uidFrom) ? data.uidFrom : null;
   let attachment =
     groupId === undefined && data.msgType === 'chat.sticker' ? stickerImage(stickerContent(data.content)) : undefined;
@@ -282,7 +358,10 @@ export function normalizeMessage(message: Message, groupId?: string): ChatMessag
       };
   }
   const shown = attachment
-    ? { kind: attachment.kind, text: attachment.filename ?? (attachment.kind === 'image' ? 'Ảnh Zalo' : 'Tệp Zalo') }
+    ? {
+        kind: attachment.kind,
+        text: photoCaption || attachment.filename || (attachment.kind === 'image' ? 'Ảnh Zalo' : 'Tệp Zalo'),
+      }
     : null;
   const rawQuote = (data as { quote?: { msg?: unknown; attach?: unknown; fromD?: unknown } }).quote;
   const replyText =
@@ -301,6 +380,7 @@ export function normalizeMessage(message: Message, groupId?: string): ChatMessag
     id,
     sender: typeof data.dName === 'string' ? data.dName.slice(0, 256) : '',
     ...(senderId ? { senderId } : {}),
+    ...(mentions.length ? { mentions } : {}),
     ...(unsupported && !shown ? { unsupported: true } : {}),
     ...(replyTo ? { replyTo } : {}),
     ...(attachment ? { attachment } : {}),
@@ -378,9 +458,13 @@ function cleanQuote(quote: SendMessageQuote): SendMessageQuote {
 }
 
 export class ZaloAdapter {
+  onHistory?: (state: 'loading' | 'partial' | 'done', count: number) => void;
+  syncMessages?: () => void;
   onReaction?: (event: { threadId: string; group: boolean; messageId: string; actor: string; emoji: string }) => void;
+  onUndo?: (event: { threadId: string; group: boolean; messageId: string; actor: 'self' | 'other' }) => void;
   onDelivery?: (event: { threadId: string; group: boolean; messageIds: string[]; state: 'delivered' | 'seen' }) => void;
   private api: API | null = null;
+  private onThreadProfiles?: (profiles: ThreadProfile[]) => void;
   private connecting = false;
   // Quote payloads hold provider data and attachment URLs: keep them in worker memory only, scoped to this session.
   private quotes = new Map<string, SendMessageQuote>();
@@ -535,44 +619,98 @@ export class ZaloAdapter {
     const ownId = api.getOwnId();
     const accountId = typeof ownId === 'string' && /^\d{1,128}$/.test(ownId) ? ownId : null;
     if (expectedId && accountId !== expectedId) throw new Error('Account mismatch');
-    api.listener.on('message', (message: Message) => {
-      let normalized = normalizeMessage(message);
-      const quote = normalized ? this.rememberQuote(message, normalized) : null;
-      if (normalized && quote) normalized = { ...normalized, quotable: true, quote };
-      if (normalized) {
-        if (message.data.msgType === 'chat.sticker' && !normalized.attachment?.animation) {
-          void resolveSticker(api, message.data.content, normalized).then((result) => {
-            if (this.generation === generation && this.api === api) onMessage(result);
-          });
-        } else onMessage(normalized);
-        const peer = normalized.group ? !normalized.self && normalized.senderId : normalized.threadId;
-        if (peer && peer !== '0') this.queueDirectProfile(api, generation, peer, onProfiles);
+    const active = () => generation === this.generation && this.api === api;
+    const receive = (message: Message, historical: boolean) => {
+      if (!active()) return;
+      const undone = zaloSystemUndo(message);
+      if (undone) this.onUndo?.(undone);
+      const normalized = normalizeMessage(message);
+      if (!normalized) return;
+      const quote = this.rememberQuote(message, normalized);
+      const item = { ...normalized, ...(historical ? { historical: true } : {}), ...(quote ? { quotable: true, quote } : {}) };
+      if (message.data.msgType === 'chat.sticker' && !item.attachment?.animation) {
+        void resolveSticker(api, message.data.content, item).then((result) => {
+          if (active()) onMessage(result);
+        });
+      } else onMessage(item);
+      const peer = item.group ? !item.self && item.senderId : item.threadId;
+      if (peer && peer !== '0') this.queueDirectProfile(api, generation, peer, onProfiles);
+      for (const mention of item.mentions ?? []) {
+        if (mention.uid !== accountId) this.queueDirectProfile(api, generation, mention.uid, onProfiles);
       }
+      return true;
+    };
+    api.listener.on('message', (message) => receive(message, false));
+
+    // Each stream has its own cursor. Wait for the listener handshake before asking for history.
+    const streams = new Map<ThreadType, {cursor: string | null; pages: number}>();
+    const seen = new Set<string>();
+    let ready = false;
+    let count = 0;
+    let partial = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (type: ThreadType, incomplete = false) => {
+      partial ||= incomplete;
+      streams.delete(type);
+      if (!streams.size) {
+        clearTimeout(timer);
+        if (active()) this.onHistory?.(partial ? 'partial' : 'done', count);
+      }
+    };
+    const request = (type: ThreadType, cursor: string | null) => {
+      try {
+        api.listener.requestOldMessages(type, cursor);
+      } catch {
+        finish(type, true);
+      }
+    };
+    const sync = () => {
+      if (!active() || !ready || streams.size) return;
+      count = 0;
+      partial = false;
+      seen.clear();
+      this.onHistory?.('loading', 0);
+      for (const type of [ThreadType.User, ThreadType.Group]) streams.set(type, {cursor:null, pages:0});
+      timer = setTimeout(() => {
+        for (const type of streams.keys()) finish(type, true);
+      }, 30000);
+      timer.unref();
+      for (const type of streams.keys()) request(type, null);
+    };
+    this.syncMessages = sync;
+    api.listener.on('cipher_key', () => {
+      if (!active()) return;
+      clearTimeout(timer);
+      streams.clear();
+      ready = true;
+      sync();
     });
-    // Sau mỗi lần (nối lại) kết nối, lấy bù tin gần đây của chat 1-1 và nhóm mà phiên trước đã lỡ; tin trùng được gộp theo mã tin ở giao diện.
-    api.listener.on('connected', () => {
-      if (generation !== this.generation) return;
-      for (const type of [ThreadType.User, ThreadType.Group]) {
-        try {
-          api.listener.requestOldMessages(type, null);
-        } catch {
-          /* Bù tin chỉ là phụ trợ. */
-        }
-      }
+    api.listener.on('disconnected', () => {
+      ready = false;
+      clearTimeout(timer);
+      streams.clear();
     });
-    api.listener.on('old_messages', (messages: Message[]) => {
-      if (generation !== this.generation || this.api !== api) return;
-      for (const message of messages.slice(0, 200)) {
-        let normalized = normalizeMessage(message);
-        const quote = normalized ? this.rememberQuote(message, normalized) : null;
-        if (normalized && quote) normalized = { ...normalized, quotable: true, quote };
-        if (normalized && !(message.data.msgType === 'chat.sticker' && !normalized.attachment?.animation))
-          onMessage(normalized);
-        if (normalized) {
-          const peer = normalized.group ? !normalized.self && normalized.senderId : normalized.threadId;
-          if (peer && peer !== '0') this.queueDirectProfile(api, generation, peer, onProfiles);
-        }
+    api.listener.on('old_messages', (messages, type) => {
+      const stream = streams.get(type);
+      if (!active() || !stream) return;
+      let oldest: string | null = null;
+      for (const message of messages) {
+        const id = stableId(message.data?.msgId);
+        if (!id || message.type !== type) continue;
+        if (!oldest || BigInt(id) < BigInt(oldest)) oldest = id;
+        const key = type + ':' + message.threadId + ':' + id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (receive(message, true)) count++;
       }
+      if (!oldest || (stream.cursor && BigInt(oldest) >= BigInt(stream.cursor))) {
+        finish(type, messages.length > 0);
+        return;
+      }
+      // Bound each pass even if the provider never signals the end.
+      if (++stream.pages >= 20) return finish(type, true);
+      stream.cursor = oldest;
+      request(type, oldest);
     });
     api.listener.on('reaction', (event) => {
       if (generation !== this.generation || this.api !== api) return;
@@ -584,6 +722,13 @@ export class ZaloAdapter {
         if (messageId) this.onReaction?.({ threadId: event.threadId, group: event.isGroup, messageId, actor, emoji });
       }
     });
+    api.listener.on('undo', (event) => {
+      if (generation !== this.generation || this.api !== api) return;
+      const messageId = stableId(event.data?.content?.globalMsgId) ?? stableId(event.data?.msgId);
+      const threadId = stableId(event.threadId);
+      if (!messageId || !threadId) return;
+      this.onUndo?.({ threadId, group: event.isGroup, messageId, actor: event.isSelf ? 'self' : 'other' });
+    });
     api.listener.on('delivered_messages', (events) => this.emitDelivery(api, generation, events, 'delivered'));
     api.listener.on('seen_messages', (events) => this.emitDelivery(api, generation, events, 'seen'));
     api.listener.on('error', () => {
@@ -594,8 +739,9 @@ export class ZaloAdapter {
       this.api = null;
       onDisconnected();
     });
-    api.listener.start({ retryOnClose: true });
     this.api = api;
+    this.onThreadProfiles = onProfiles;
+    api.listener.start({ retryOnClose: true });
     void ownProfile(api, accountId)
       .then((profile) => {
         if (generation === this.generation && this.api === api) onProfile(profile);
@@ -756,6 +902,13 @@ export class ZaloAdapter {
               info.totalMember <= 100000
                 ? info.totalMember
                 : undefined;
+            const admins = new Set<string>(
+              [info.creatorId, ...(Array.isArray(info.adminIds) ? info.adminIds : [])].filter(
+                (value): value is string => typeof value === 'string',
+              ),
+            );
+            const ownId = info.setting ? this.api?.getOwnId() : undefined;
+            const sendRestricted = info.setting?.lockSendMsg === 1 && !!ownId && !admins.has(ownId);
             profiles.push({
               id,
               group: true,
@@ -763,6 +916,7 @@ export class ZaloAdapter {
               avatarUrl: typeof avatar === 'string' && avatar.length <= 4096 ? avatar : null,
               ...(memberAvatars.length >= 2 ? { memberAvatars } : {}),
               ...(memberCount ? { memberCount } : {}),
+              ...(info.setting && ownId ? { sendRestricted } : {}),
             });
           }
           if (typeof name !== 'string' || !name.trim()) partial = true;
@@ -820,11 +974,59 @@ export class ZaloAdapter {
     };
   }
 
+  // Explicit phone confirmation only. Use global message ids so live and restored copies merge.
+  async phoneHistory(account: string, progress: (state: 'waiting' | 'loading', count: number) => void) {
+    const api = this.api;
+    if (!api || !stableId(account) || api.getOwnId() !== account) throw new Error('Account mismatch');
+    const generation = this.generation;
+    const active = () => this.api === api && this.generation === generation;
+    const result = await api.syncMessages({
+      deviceName: 'Lumina Veyra',
+      from: Date.now() - 14 * 86400000,
+      onProgress: (event) => {
+        if (!active()) return;
+        if (event.type === 'messages') progress('loading', event.messages);
+        else if (event.type === 'device_status' && event.status === SyncDeviceStatus.WaitingConfirm) progress('waiting', 0);
+        else if (event.type === 'conversations' || (event.type === 'device_status' &&
+          (event.status === SyncDeviceStatus.Confirmed || event.status === SyncDeviceStatus.BypassConfirmed))) progress('loading', 0);
+      },
+    });
+    if (!active()) throw new Error('Session changed');
+    const rows: ChatMessage[] = [];
+    let partial = result.errors.length > 0;
+    for (const conversation of result.conversations) {
+      if (conversation.type !== ThreadType.User) continue;
+      const threadId = stableId(conversation.threadId);
+      if (!threadId) { partial = true; continue; }
+      for (const message of conversation.messages) {
+        const id = stableId(message.msgId);
+        const senderId = stableId(message.uidFrom);
+        if (!id || !senderId || (senderId !== account && senderId !== threadId) ||
+            !Number.isSafeInteger(message.ts) || message.ts <= 0 || message.status === 1 || message.status === 2) {
+          partial = true;
+          continue;
+        }
+        const labels: Record<number,string> = {31:'[Tin nhắn thoại]',32:'[Ảnh]',36:'[Nhãn dán]',44:'[Video]',46:'[Tệp]',49:'[Ảnh động]'};
+        const text = message.msgType === 1 ? message.content : labels[message.msgType];
+        if (!text || typeof text !== 'string' || Buffer.byteLength(text) > 100000) { partial = true; continue; }
+        rows.push({id, threadId, group:false, sender:'', senderId, text, timestamp:String(message.ts), self:senderId === account});
+      }
+    }
+    return { rows, partial };
+  }
+
   async groupHistory(groupId: string): Promise<ChatMessage[]> {
     if (!this.api || !/^\d{1,128}$/.test(groupId)) throw new Error('Group unavailable');
-    const result = await this.api.getCloudMessage(groupId);
+    const api = this.api;
+    const generation = this.generation;
+    const result = await api.getCloudMessage(groupId);
+    if (this.api !== api || this.generation !== generation) throw new Error('Zalo session changed');
     if (!result || !Array.isArray(result.groupMsgs)) throw new Error('Unexpected group history');
-    return result.groupMsgs
+    for (const message of result.groupMsgs) {
+      const undone = zaloSystemUndo(message, groupId);
+      if (undone) this.onUndo?.(undone);
+    }
+    const messages = result.groupMsgs
       .map((message) => {
         const normalized = normalizeMessage(message, groupId);
         const quote = normalized ? this.rememberQuote(message, normalized) : null;
@@ -832,6 +1034,11 @@ export class ZaloAdapter {
       })
       .filter((message): message is ChatMessage => message !== null)
       .slice(0, 50);
+    const onProfiles = this.onThreadProfiles;
+    if (onProfiles) for (const message of messages) for (const mention of message.mentions ?? []) {
+      if (mention.uid !== api.getOwnId()) this.queueDirectProfile(api, generation, mention.uid, onProfiles);
+    }
+    return messages;
   }
 
   async react(threadId: string, group: boolean, messageId: string, emoji: string, storedQuote?: unknown) {
@@ -845,6 +1052,19 @@ export class ZaloAdapter {
       type: group ? ThreadType.Group : ThreadType.User,
       data: { msgId: messageId, cliMsgId: quote.cliMsgId },
     });
+  }
+
+  // Recall a message of this account for everyone. Needs the original cliMsgId: never guessed.
+  async undo(threadId: string, group: boolean, messageId: string, storedQuote?: unknown) {
+    const quote =
+      this.quotes.get(`${group ? 'g' : 'u'}:${threadId}:${messageId}`) ?? validQuote(storedQuote, messageId);
+    if (!this.api || !quote || String(quote.msgId) !== messageId || !quote.cliMsgId)
+      throw new Error('Undo unavailable');
+    await this.api.undo(
+      { msgId: messageId, cliMsgId: quote.cliMsgId },
+      threadId,
+      group ? ThreadType.Group : ThreadType.User,
+    );
   }
 
   async send(
@@ -916,6 +1136,8 @@ export class ZaloAdapter {
 
   disconnect(): void {
     this.generation += 1;
+    this.syncMessages = undefined;
+    this.onThreadProfiles = undefined;
     if (this.profileTimer) clearTimeout(this.profileTimer);
     this.profileTimer = undefined;
     this.profilePending.clear();

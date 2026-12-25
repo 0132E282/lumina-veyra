@@ -6,8 +6,9 @@ import { Fragment, useState, type ReactNode } from 'react';
 const INLINE =
   /(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\s][^*\n]*\*|`[^`\n]+`|https?:\/\/[^\s<>)]+)/;
 
-const linkClass = 'text-[#175cd3] underline-offset-2 hover:underline dark:text-(--blue)';
-const mentionClass = 'rounded bg-[#e0eaff] px-0.5 font-medium text-[#175cd3] dark:bg-(--blue-soft) dark:text-(--blue)';
+const linkClass =
+  'text-[#175cd3] underline-offset-2 hover:underline dark:text-[#9cc3ff] dark:underline dark:decoration-current/60 dark:visited:text-[#9cc3ff] dark:hover:text-white';
+const mentionClass = 'rounded bg-[#e0eaff] px-0.5 font-medium text-[#175cd3] dark:bg-(--blue-soft) dark:text-[#9cc3ff]';
 const codeClass =
   'rounded border border-[#d0d5dd] bg-[#f2f4f7] px-1 font-mono text-[0.92em] dark:border-(--line) dark:bg-(--raised)';
 
@@ -80,7 +81,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
   const long = code.split('\n').length > 14;
   const [open, setOpen] = useState(!long);
   return (
-    <div className="relative my-1">
+    <div className="group/code relative my-1">
       <pre
         className={
           'm-0 overflow-x-auto rounded-md border border-[#d0d5dd] bg-[#f2f4f7] px-3 py-2 pr-14 font-mono text-[13px] leading-snug whitespace-pre-wrap [overflow-wrap:anywhere] dark:border-(--line) dark:bg-(--raised) ' +
@@ -91,7 +92,10 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
       </pre>
       <button
         type="button"
-        className="absolute top-1.5 right-1.5 cursor-pointer rounded border-0 bg-[#f2f4f7] px-1 text-xs text-[#667085] hover:text-[#175cd3] dark:bg-(--raised) dark:text-(--muted)"
+        className={
+          'absolute top-1.5 right-1.5 cursor-pointer rounded-md border border-[#d0d5dd] bg-white/90 px-1.5 py-0.5 text-xs font-medium text-[#344054] shadow-sm transition-opacity duration-150 group-focus-within/code:opacity-100 group-hover/code:opacity-100 hover:text-[#175cd3] focus-visible:opacity-100 motion-reduce:transition-none dark:border-(--line) dark:bg-(--surface) dark:text-(--muted) [@media(hover:none)]:opacity-100 ' +
+          (copied ? 'opacity-100' : 'opacity-0')
+        }
         aria-label="Sao chép đoạn code"
         onClick={() => {
           void navigator.clipboard.writeText(code).then(() => {

@@ -80,14 +80,12 @@ export function ThreadFilters({
   unreadIds,
   select,
   empty,
-  onSyncDetails,
   plain = false,
 }: {
   filters: ListFilters;
   unreadIds: string[];
   select: () => void;
   empty: boolean;
-  onSyncDetails?: () => void;
   /** A list that is not sorted by labels or groups (the channels of one server): only the all/unread tabs and the list actions stay. */
   plain?: boolean;
 }) {
@@ -168,7 +166,6 @@ export function ThreadFilters({
         <small className="block px-2.5 pb-2 text-xs text-(--muted)">
           Chỉ trong Lumina · {unreadIds.length} hội thoại
         </small>
-        {onSyncDetails && <button onClick={onSyncDetails}>Trạng thái đồng bộ Zalo</button>}
         <button disabled={empty} onClick={select}>
           Chọn hội thoại
         </button>

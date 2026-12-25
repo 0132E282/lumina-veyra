@@ -1,13 +1,14 @@
 //! Development-only Zalo worker boundary. No network listener or session persistence.
 pub(crate) mod cache;
 pub(crate) mod quotes;
+pub(crate) mod links;
 pub(crate) mod vault;
 pub(crate) mod web;
 use std::{collections::HashMap, io::{BufRead, BufReader, Write}, net::{IpAddr, Ipv4Addr, ToSocketAddrs}, process::{Child, Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}};
 use serde_json::{json, Value};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use tauri::{AppHandle, Emitter, Manager, State};
-use lumina_veyra_store::ZaloCachedMessage;
+use lumina_veyra_store::{Store, ZaloCachedMessage};
 use crate::zalo::cache::{get_store_at, prepare_authority_dir, parse_groups, parse_message, sanitize_group_history, sanitize_message, snapshot_json, SharedCache};
 
 #[derive(Clone)]
@@ -70,6 +71,48 @@ fn attachment_public(attachment: &IncomingAttachment, available: bool, attempt: 
 /// (the "Đồng bộ lại nhóm" button still does it on demand).
 fn groups_marker(root: &std::path::Path, account: &str) -> Option<std::path::PathBuf> {
     (!account.is_empty() && account.len() <= 40 && account.bytes().all(|b| b.is_ascii_digit())).then(|| root.join("zalo-private").join(format!("groups-synced-{account}")))
+}
+
+/// Sau khi đăng xuất, dữ liệu của tài khoản được giữ SIGNED_OUT_RETENTION_MS; quá hạn mà không kết nối lại thì xóa toàn bộ (cache, hồ sơ, ảnh).
+/// Dấu mốc là một tệp `signed-out-<id>` chứa thời điểm đăng xuất (ms); kết nối lại thành công thì xóa dấu mốc.
+const SIGNED_OUT_RETENTION_MS: u128 = 30 * 24 * 60 * 60 * 1000;
+
+fn now_millis() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+}
+
+fn signed_out_marker(root: &std::path::Path, account: &str) -> Option<std::path::PathBuf> {
+    valid_account_id(account).then(|| root.join("zalo-private").join(format!("signed-out-{account}")))
+}
+
+fn mark_signed_out(root: &std::path::Path, account: &str) {
+    let Some(marker) = signed_out_marker(root, account) else { return };
+    if let Some(dir) = marker.parent() { let _ = std::fs::create_dir_all(dir); }
+    let _ = std::fs::write(marker, now_millis().to_string());
+}
+
+fn clear_signed_out(root: &std::path::Path, account: &str) {
+    if let Some(marker) = signed_out_marker(root, account) { let _ = std::fs::remove_file(marker); }
+}
+
+/// Xóa dữ liệu của các tài khoản đã đăng xuất quá hạn. Trả về các tài khoản đã xóa.
+fn purge_expired_accounts(root: &std::path::Path, store: &Store, now: u128) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root.join("zalo-private")) else { return Vec::new() };
+    let mut purged = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(account) = name.strip_prefix("signed-out-").filter(|id| valid_account_id(id)) else { continue };
+        let since = std::fs::read_to_string(entry.path()).ok().and_then(|text| text.trim().parse::<u128>().ok());
+        // Dấu mốc hỏng thì tính từ bây giờ, không xóa vội.
+        let Some(since) = since else { mark_signed_out(root, account); continue };
+        if now.saturating_sub(since) < SIGNED_OUT_RETENTION_MS { continue; }
+        if store.delete_zalo_account(account).is_ok() {
+            let _ = std::fs::remove_file(entry.path());
+            if let Some(groups) = groups_marker(root, account) { let _ = std::fs::remove_file(groups); }
+            purged.push(account.to_owned());
+        }
+    }
+    purged
 }
 
 #[derive(Default)]
@@ -143,6 +186,14 @@ impl ZaloWorkers {
         if account.is_none() { if let Some(worker) = self.all().into_iter().find(|worker| worker_running(worker)) { return worker; } }
         self.primary()
     }
+    /// Worker of exactly `account` (never another account's); None means the one on screen.
+    fn pick_for(&self, account: Option<&str>) -> Result<Arc<ZaloWorker>, String> {
+        let worker = self.pick(account);
+        match account {
+            Some(wanted) if worker_account(&worker).as_deref() != Some(wanted) || !worker_running(&worker) => Err("Tài khoản chưa kết nối.".into()),
+            _ => Ok(worker),
+        }
+    }
     fn running_accounts(&self) -> Vec<String> {
         self.all().iter().filter(|worker| worker_running(worker)).filter_map(|worker| worker.4.lock().ok().and_then(|a| a.clone())).collect()
     }
@@ -156,19 +207,19 @@ impl ZaloWorkers {
 }
 
 #[tauri::command]
-pub fn zalo_cached_load(app: AppHandle, state: State<'_, ZaloWorkers>, account: Option<String>) -> Result<Option<Value>, String> {
+pub fn zalo_cached_load(app: AppHandle, state: State<'_, ZaloWorkers>, account: Option<String>, thread: Option<String>, limit: Option<u32>) -> Result<Option<Value>, String> {
     let worker = state.pick(account.as_deref());
-    zalo_cached_load_impl(ZaloHost::desktop(app)?, &worker, account)
+    zalo_cached_load_impl(ZaloHost::desktop(app)?, &worker, account, thread, limit)
 }
 
-fn zalo_cached_load_impl(host: ZaloHost, state: &ZaloWorker, requested: Option<String>) -> Result<Option<Value>, String> {
+fn zalo_cached_load_impl(host: ZaloHost, state: &ZaloWorker, requested: Option<String>, thread: Option<String>, limit: Option<u32>) -> Result<Option<Value>, String> {
     if requested.as_deref().is_some_and(|id| !valid_account_id(id)) { return Err("Tài khoản Zalo không hợp lệ.".into()); }
     state.claim_authority(&host.data_root)?;
     let generation = *state.2.lock().map_err(|_| "Không thể quản lý phiên.")?;
     let active = state.4.lock().map_err(|_| "Không thể quản lý tài khoản.")?.clone();
     let account = requested.or(active.clone());
     let Some(store) = get_store_at(&host.data_root, &state.5, false)? else { return Ok(None) };
-    let snapshot = store.zalo_cache(account.as_deref()).map_err(|_| "Không đọc được dữ liệu Zalo cục bộ.")?;
+    let snapshot = store.zalo_cache_scoped(account.as_deref(), thread.as_deref(), limit).map_err(|_| "Không đọc được dữ liệu Zalo cục bộ.")?;
     if *state.2.lock().map_err(|_| "Không thể quản lý phiên.")? != generation || *state.4.lock().map_err(|_| "Không thể quản lý tài khoản.")? != active { return Err("Phiên tài khoản đã thay đổi.".into()); }
     crate::zalo::quotes::init(&host.data_root);
     Ok(snapshot.map(|snapshot| { let remote = snapshot.remote_account_id.clone(); let mut value = snapshot_json(snapshot); crate::zalo::quotes::mark_quotable(&remote, &mut value); if let Some(object) = value.as_object_mut() { object.insert("accountId".into(), json!(remote)); let saved = crate::storage::chat::saved_profile_images_at(&host.data_root, &format!("zalo:{remote}")); object.insert("avatars".into(), json!(saved.into_iter().filter_map(|(subject, image)| { let (kind, id) = subject.split_once(':')?; Some((format!("{}:{id}", if kind == "g" { "group" } else { "user" }), image)) }).collect::<std::collections::HashMap<_, _>>())); } value }))
@@ -284,6 +335,7 @@ pub fn zalo_accounts(app: AppHandle, state: State<'_, ZaloWorkers>) -> Result<Va
 fn zalo_accounts_impl(host: ZaloHost, state: &ZaloWorker, connected: &[String]) -> Result<Value, String> {
     state.claim_authority(&host.data_root)?;
     let Some(store) = get_store_at(&host.data_root, &state.5, false)? else { return Ok(json!([])) };
+    purge_expired_accounts(&host.data_root, &store, now_millis());
     let rows = store.zalo_account_names().map_err(|_| "Không đọc được danh sách tài khoản.")?;
     let accounts = rows.into_iter().map(|(id, name)| {
         json!({"id": id, "name": name, "connected": connected.iter().any(|account| *account == id)})
@@ -331,6 +383,7 @@ fn zalo_forget_session_impl(host: ZaloHost, state: &ZaloWorker, account: Option<
         crate::zalo::vault::remove_noncurrent(&target)?;
     }
     crate::zalo::quotes::forget(&target);
+    mark_signed_out(&host.data_root, &target);
     Ok(running)
 }
 
@@ -420,6 +473,9 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
     let request = match restore { Some((account, credentials)) => { let skip_groups = groups_marker(&host.data_root, &account).is_some_and(|marker| marker.exists()); json!({"action":"restore", "accountId":account, "credentials":credentials, "skipGroups":skip_groups}) }, None => json!({"action":"connect"}) };
     writeln!(stdin, "{}", request).map_err(|_| "Không thể khởi động kết nối.")?;
     std::thread::spawn(move || {
+        let mut imported = 0usize;
+        let mut import_failed = false;
+        let mut phone_status = String::new();
         for line in BufReader::new(stdout).lines() {
             let Ok(current) = active_generation.lock() else { return };
             if *current != generation { return; }
@@ -438,13 +494,14 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
             if value.get("type").and_then(Value::as_str) == Some("connected") {
                 let account = value.get("accountId").and_then(Value::as_str).filter(|id| !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_digit())).map(str::to_owned);
                 if expected_account.as_ref().is_some_and(|expected| account.as_ref() != Some(expected)) {
-                    host.emit(json!({"type":"error", "attemptId":attempt_id, "message":"Phiên đã lưu không khớp tài khoản. Hãy kết nối lại bằng mã QR."}));
+                    host.emit(json!({"type":"error", "code":"restore_failed", "attemptId":attempt_id, "message":"Phiên đã lưu không khớp tài khoản. Hãy kết nối lại bằng mã QR."}));
                     break;
                 }
                 if let Ok(mut current_account) = active_account.lock() { *current_account = account.clone(); }
                 if host.intent_foreground { if let (Some(account), Ok(mut shown)) = (account.as_ref(), host.foreground.lock()) { *shown = Some(account.clone()); } }
                 host.emit(json!({"type":"connected", "attemptId":attempt_id}));
                 if let Some(account) = account {
+                    clear_signed_out(&host.data_root, &account);
                     let store = get_store_at(&host.data_root, &cache, true).and_then(|s| s.ok_or("Không mở được cache.".to_owned()));
                     if expected_account.is_none() {
                         let saved = value.get("credentials").filter(|value| !value.is_null()).is_some_and(|credentials| crate::zalo::vault::save(&account, credentials).and_then(|_| crate::zalo::vault::set_current(&account)).is_ok());
@@ -492,10 +549,16 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
                     let avatar_generation = Arc::clone(&active_generation);
                     let profile_epoch = avatar_epoch.fetch_add(1, Ordering::SeqCst) + 1;
                     let current_epoch = Arc::clone(&avatar_epoch);
+                    let avatar_account = Arc::clone(&active_account);
                     tauri::async_runtime::spawn(async move {
                         if let Some(data) = avatar_data(&avatar).await {
                             if let Ok(current) = avatar_generation.lock() {
-                                if *current == generation && current_epoch.load(Ordering::SeqCst) == profile_epoch { avatar_host.emit(json!({"type":"avatar", "attemptId":avatar_attempt, "image":data})); }
+                                if *current == generation && current_epoch.load(Ordering::SeqCst) == profile_epoch {
+                                    let mut event = json!({"type":"avatar", "attemptId":avatar_attempt, "image":data});
+                                    // Ghi rõ ảnh thuộc tài khoản nào để giao diện không gán nhầm sang tài khoản đang chọn.
+                                    if let Some(account) = avatar_account.lock().ok().and_then(|a| a.clone()).filter(|a| !a.is_empty() && a.len() <= 128 && a.bytes().all(|b| b.is_ascii_digit())) { event["account"] = json!(account); }
+                                    avatar_host.emit(event);
+                                }
                             }
                         }
                     });
@@ -504,6 +567,15 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
             if value.get("type").and_then(Value::as_str) == Some("message") {
                 if let Some(message) = value.get("message") {
                     if let (Some(id), Some(group)) = (message.get("threadId").and_then(Value::as_str), message.get("group").and_then(Value::as_bool)) {
+                        if group && member_profiles.len() < 1000 {
+                            if let Some(verified) = sanitize_message(message) {
+                                if let Some(mentions) = verified.get("mentions").and_then(Value::as_array) {
+                                    for mention in mentions.iter().take(1000 - member_profiles.len()) {
+                                        if let Some(uid) = mention.get("uid").and_then(Value::as_str) { member_profiles.insert(uid.to_owned()); }
+                                    }
+                                }
+                            }
+                        }
                         if group && message["self"] == false && member_profiles.len() < 1000 {
                             if let Some(peer) = message["senderId"].as_str().filter(|p| !p.is_empty() && p.len() <= 128 && p.bytes().all(|b| b.is_ascii_digit())) {
                                 member_profiles.insert(peer.to_owned());
@@ -529,7 +601,7 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
                     let group = message.and_then(|m| m.get("group")).and_then(Value::as_bool);
                     if let (Some(id), Some(thread), Some(group), Some(account)) = (id, thread, group, active_account.lock().ok().and_then(|a| a.clone())) {
                         let key = (thread.to_owned(), group, id.to_owned());
-                        let available = allowed && attachments.lock().map(|mut items| { if items.len() >= 100 && !items.contains_key(&key) { false } else { items.insert(key.clone(), attachment.clone()); true } }).unwrap_or(false);
+                        let available = allowed && attachments.lock().map(|mut items| { if items.len() >= 100 && !items.contains_key(&key) { if let Some(old) = items.keys().next().cloned() { items.remove(&old); } } items.insert(key.clone(), attachment.clone()); true }).unwrap_or(false);
                         host.emit(attachment_public(&attachment, available, &attempt_id, thread, group, id));
                         let voice = available && attachment.kind == "file" && attachment.filename == "voice.m4a";
                         let first_preview = (voice || ((available || attachment.thumb.is_some()) && attachment.kind == "image")) && preview_seen.lock().map(|mut seen| seen.insert(key.clone())).unwrap_or(false);
@@ -557,8 +629,56 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
                     }
                 }
             }
+            if matches!(value["type"].as_str(), Some("phone_sync" | "phone_batch")) {
+                let Some(account) = active_account.lock().ok().and_then(|guard| guard.clone()) else { continue };
+                if value["type"] == "phone_batch" {
+                    let Some(batch) = value["messages"].as_array().filter(|b| b.len() <= 50) else {
+                        import_failed = true;
+                        continue;
+                    };
+                    let rows: Vec<_> = batch.iter().filter_map(sanitize_message).filter_map(|v| parse_message(&v))
+                        .filter(|m| !m.group && m.sender_id.as_deref() == Some(if m.own { &account } else { &m.thread_id }))
+                        .collect();
+                    import_failed |= rows.len() != batch.len();
+                    match get_store_at(&host.data_root, &cache, true).ok().flatten()
+                        .and_then(|store| store.import_zalo_history(&account, &rows).ok()) {
+                        Some(n) => imported += n,
+                        None => import_failed = true,
+                    }
+                    continue;
+                }
+                let Some(mut status @ ("preparing" | "waiting" | "loading" | "done" | "partial" | "error")) = value["state"].as_str() else { continue };
+                if status == "preparing" { imported = 0; import_failed = false; }
+                if matches!(status, "done" | "partial") {
+                    if import_failed { status = "partial"; }
+                    if imported > 0 {
+                        if let Some(snapshot) = get_store_at(&host.data_root, &cache, true).ok().flatten()
+                            .and_then(|store| store.zalo_cache(Some(&account)).ok().flatten()) {
+                            host.emit(json!({"type":"cache","attemptId":attempt_id,"cache":snapshot_json(snapshot)}));
+                        } else { status = "partial"; }
+                    }
+                }
+                let code = if status == "error" {
+                    value["code"].as_str().filter(|code| matches!(*code, "PHONE_REJECTED" | "PHONE_CANCELLED" | "PHONE_BUSY" | "PHONE_STORAGE" | "PHONE_LOGGED_OUT" | "PHONE_TIMEOUT" | "PHONE_RUNTIME" | "PHONE_DATA" | "PHONE_DOWNLOAD" | "PHONE_PROVIDER" | "PHONE_FAILED"))
+                } else { None };
+                if status != phone_status {
+                    eprintln!("[zalo-phone-sync] state={status} code={}", code.unwrap_or("none"));
+                    phone_status = status.to_owned();
+                }
+                host.emit(json!({"type":"phone_sync","state":status,"count":imported,"code":code,"attemptId":attempt_id}));
+                continue;
+            }
+            if value["type"] == "message_sync" {
+                if let (Some(status @ ("loading" | "done" | "partial")), Some(count)) =
+                    (value["state"].as_str(), value["count"].as_u64())
+                {
+                    host.emit(json!({"type":"message_sync","state":status,"count":count,"attemptId":attempt_id}));
+                }
+                continue;
+            }
             if value.get("type").and_then(Value::as_str) == Some("message") {
-                let Some(message) = value.get("message").and_then(sanitize_message) else { continue };
+                let Some(mut message) = value.get("message").and_then(sanitize_message) else { continue };
+                if value["message"]["historical"] == true { message["historical"] = json!(true); }
                 value = json!({"type":"message", "message":message});
             }
             if matches!(value.get("type").and_then(Value::as_str), Some("direct_verified" | "direct_verify_error")) {
@@ -583,9 +703,10 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
                     if (group || !member_profiles.contains(id)) && !threads.lock().map(|known| known.contains(&(id.to_owned(), group))).unwrap_or(false) { continue; }
                     let name = profile.get("name").and_then(Value::as_str).filter(|n| !n.is_empty() && n.chars().count() <= 120);
                     let gender = profile["gender"].as_str().filter(|g| !group && matches!(*g, "male" | "female"));
-                    if name.is_some() || gender.is_some() {
+                    let send_restricted = profile.get("sendRestricted").and_then(Value::as_bool).filter(|_| group);
+                    if name.is_some() || gender.is_some() || send_restricted.is_some() {
                         host.emit(json!({"type":"thread_profile", "attemptId":attempt_id, "threadId":id,
-                            "group":group, "name":name, "gender":gender}));
+                            "group":group, "name":name, "gender":gender, "sendRestricted":send_restricted}));
                     }
                     // A group with no picture of its own shows up to three member portraits, like the Zalo app: fetched here, never by the page.
                     let collage: Vec<String> = if group { profile.get("memberAvatars").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).filter(|u| allowed_avatar_url(u).is_some()).take(3).map(str::to_owned).collect()).unwrap_or_default() } else { Vec::new() };
@@ -676,6 +797,13 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
                         for message in messages { if let (Some(quote), Some(message_id)) = (message.get("quote"), message.get("id").and_then(Value::as_str)) { if message_id.bytes().all(|b| b.is_ascii_digit()) { crate::zalo::quotes::put(&account, crate::zalo::quotes::key(true, &id, message_id), quote.clone()); } } }
                     }
                     let messages = sanitize_group_history(&id, messages);
+                    for message in &messages {
+                        if let Some(mentions) = message.get("mentions").and_then(Value::as_array) {
+                            for mention in mentions.iter().take(1000usize.saturating_sub(member_profiles.len())) {
+                                if let Some(uid) = mention.get("uid").and_then(Value::as_str) { member_profiles.insert(uid.to_owned()); }
+                            }
+                        }
+                    }
                     value = json!({"type":"group_history", "threadId":id, "messages":messages});
                 }
             }
@@ -700,7 +828,7 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
                 } else { Ok(()) }
             } else { Err("Không quản lý được cache.".to_owned()) };
             if cache_result.is_err() { host.emit(json!({"type":"cache_error", "attemptId":attempt_id})); }
-            if matches!(value.get("type").and_then(Value::as_str), Some("reaction" | "reaction_error" | "delivery" | "login" | "message" | "connected" | "friends" | "friends_error" | "disconnected" | "profile" | "error" | "sent" | "send_error" | "groups_loading" | "groups" | "groups_error" | "group_history" | "group_history_error" | "direct_verified" | "direct_verify_error")) {
+            if matches!(value.get("type").and_then(Value::as_str), Some("reaction" | "reaction_error" | "undo" | "undo_error" | "delivery" | "login" | "message" | "connected" | "friends" | "friends_error" | "disconnected" | "profile" | "error" | "sent" | "send_error" | "groups_loading" | "groups" | "groups_error" | "group_history" | "group_history_error" | "direct_verified" | "direct_verify_error")) {
                 if let Some(object) = value.as_object_mut() { object.insert("attemptId".into(), json!(attempt_id)); }
                 host.emit(value);
             }
@@ -712,28 +840,33 @@ fn start_worker(host: ZaloHost, state: &ZaloWorker, attempt_id: String, restore:
 }
 
 #[tauri::command]
-pub fn zalo_download_attachment(state: State<'_, ZaloWorkers>, thread_id: String, group: bool, message_id: String) -> Result<Value, String> {
-    let worker = state.pick(None);
-    zalo_download_attachment_impl(&worker, thread_id, group, message_id)
+pub fn zalo_download_attachment(state: State<'_, ZaloWorkers>, thread_id: String, group: bool, message_id: String, account: Option<String>, max_bytes: Option<u32>) -> Result<Value, String> {
+    let worker = state.pick_for(account.as_deref())?;
+    zalo_download_attachment_impl(&worker, thread_id, group, message_id, account.as_deref(), max_bytes)
 }
-fn zalo_download_attachment_impl(state: &ZaloWorker, thread_id: String, group: bool, message_id: String) -> Result<Value, String> {
+fn bounded_attachment_limit(filename: &str, requested: Option<u32>) -> Result<usize, String> {
+    if requested == Some(0) { return Err("Giới hạn tệp không hợp lệ.".into()); }
+    Ok((attachment_limit(filename) as usize).min(requested.map(|value| value as usize).unwrap_or(usize::MAX)))
+}
+fn zalo_download_attachment_impl(state: &ZaloWorker, thread_id: String, group: bool, message_id: String, expected_account: Option<&str>, max_bytes: Option<u32>) -> Result<Value, String> {
     let _download = state.10.try_lock().map_err(|_| "Một tệp khác đang được tải.".to_owned())?;
     let valid = |id: &str| !id.is_empty() && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_digit());
     if !valid(&thread_id) || !valid(&message_id) { return Err("Tệp không hợp lệ.".into()); }
     let generation = *state.2.lock().map_err(|_| "Không thể quản lý phiên.")?;
     let account = state.4.lock().map_err(|_| "Không thể quản lý tài khoản.")?.clone().ok_or("Zalo chưa kết nối.")?;
+    if expected_account.is_some_and(|expected| expected != account) { return Err("Tài khoản Zalo đã thay đổi.".into()); }
     if !state.1.lock().map_err(|_| "Không thể quản lý hội thoại.")?.contains(&(thread_id.clone(), group)) { return Err("Hội thoại chưa được xác minh trong phiên.".into()); }
     let attachment = state.9.lock().map_err(|_| "Không thể quản lý tệp.")?.get(&(thread_id, group, message_id)).cloned().ok_or("Tệp không còn khả dụng trong phiên này.")?;
     let url = attachment.url.clone();
-    let limit = attachment_limit(&attachment.filename) as usize;
+    let limit = bounded_attachment_limit(&attachment.filename, max_bytes)?;
     let data = std::thread::spawn(move || tauri::async_runtime::block_on(media_bytes(&url, limit))).join().map_err(|_| "Không thể tải tệp.")?.ok_or("Không thể tải tệp an toàn hoặc tệp vượt giới hạn dung lượng.")?;
     if *state.2.lock().map_err(|_| "Không thể quản lý phiên.")? != generation || state.4.lock().map_err(|_| "Không thể quản lý tài khoản.")?.as_deref() != Some(account.as_str()) { return Err("Phiên Zalo đã thay đổi khi tải tệp.".into()); }
     Ok(json!({"filename":attachment.filename, "data":STANDARD.encode(&data), "size":data.len()}))
 }
 
 #[tauri::command]
-pub fn zalo_verify_direct(app: AppHandle, state: State<'_, ZaloWorkers>, thread_id: String) -> Result<bool, String> {
-    let worker = state.pick(None);
+pub fn zalo_verify_direct(app: AppHandle, state: State<'_, ZaloWorkers>, thread_id: String, account: Option<String>) -> Result<bool, String> {
+    let worker = state.pick_for(account.as_deref())?;
     zalo_verify_direct_impl(ZaloHost::desktop(app)?, &worker, thread_id)
 }
 fn zalo_verify_direct_impl(host: ZaloHost, state: &ZaloWorker, thread_id: String) -> Result<bool, String> {
@@ -754,8 +887,8 @@ fn zalo_verify_direct_impl(host: ZaloHost, state: &ZaloWorker, thread_id: String
 }
 
 #[tauri::command]
-pub fn zalo_group_history(state: State<'_, ZaloWorkers>, thread_id: String) -> Result<(), String> {
-    let worker = state.pick(None);
+pub fn zalo_group_history(state: State<'_, ZaloWorkers>, thread_id: String, account: Option<String>) -> Result<(), String> {
+    let worker = state.pick_for(account.as_deref())?;
     zalo_group_history_impl(&worker, thread_id)
 }
 
@@ -768,8 +901,25 @@ fn zalo_group_history_impl(state: &ZaloWorker, thread_id: String) -> Result<(), 
 }
 
 #[tauri::command]
-pub fn zalo_groups_sync(state: State<'_, ZaloWorkers>) -> Result<(), String> {
-    let worker = state.pick(None);
+pub fn zalo_phone_sync(state: State<'_, ZaloWorkers>, account: String) -> Result<(), String> {
+    let worker = state.pick_for(Some(&account))?;
+    phone_sync_impl(&worker, &account)
+}
+
+fn phone_sync_impl(worker: &ZaloWorker, account: &str) -> Result<(), String> {
+    let mut child = worker.0.lock().map_err(|_| "Không thể quản lý worker.")?;
+    if !valid_account_id(account) || worker.4.lock().ok().and_then(|a| a.clone()).as_deref() != Some(account) {
+        return Err("Tài khoản Zalo chưa kết nối.".into());
+    }
+    let stdin = child.as_mut().and_then(|child| child.stdin.as_mut()).ok_or("Zalo chưa kết nối.")?;
+    writeln!(stdin, "{}", json!({"action":"phone_sync", "account":account})).map_err(|_| "Không thể yêu cầu đồng bộ từ điện thoại.".to_owned())?;
+    eprintln!("[zalo-phone-sync] request=sent_to_worker");
+    Ok(())
+}
+
+#[tauri::command]
+pub fn zalo_groups_sync(state: State<'_, ZaloWorkers>, account: Option<String>) -> Result<(), String> {
+    let worker = state.pick_for(account.as_deref())?;
     zalo_groups_sync_impl(&worker)
 }
 
@@ -781,20 +931,64 @@ fn zalo_groups_sync_impl(state: &ZaloWorker) -> Result<(), String> {
     writeln!(stdin, "{}", json!({"action":"groups_sync"})).map_err(|_| "Không thể bắt đầu đồng bộ nhóm.".into())
 }
 
-#[tauri::command]
-pub fn zalo_typing(state: State<'_, ZaloWorkers>, account: String, thread_id: String, group: bool) -> Result<(), String> {
-    let worker = state.pick(Some(&account));
-    typing_impl(&worker, account, thread_id, group)
+/// Quyền AI của Lumina: mặc định chặn thao tác tự động cho tới khi tài khoản được cho phép.
+#[derive(Default)]
+struct WritePermissions {
+    accounts: std::collections::HashSet<String>,
+    threads: std::collections::HashSet<(String, String, bool)>,
+    denied_threads: std::collections::HashSet<(String, String, bool)>,
+}
+static WRITABLE: Mutex<Option<WritePermissions>> = Mutex::new(None);
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WritableThread { account: String, thread_id: String, group: bool }
+
+#[cfg(test)]
+fn read_only(account: &str) -> bool {
+    WRITABLE.lock().map(|set| !set.as_ref().is_some_and(|s| s.accounts.contains(account))).unwrap_or(true)
 }
 
-fn typing_impl(state: &ZaloWorker, account: String, thread: String, group: bool) -> Result<(), String> {
-    let mut worker = state.0.lock().map_err(|_| "Không thể truy cập Zalo.")?;
-    if state.4.lock().ok().and_then(|v| v.clone()).as_ref() != Some(&account)
-        || !state.1.lock().is_ok_and(|v| v.contains(&(thread.clone(), group))) {
-        return Err("Hội thoại chưa được xác minh.".into());
+#[cfg(test)]
+fn guard_origin(account: Option<&str>, thread: &str, group: bool, automated: bool) -> Result<(), String> {
+    if !automated { return Ok(()); }
+    let account = account.ok_or("Tài khoản chưa kết nối.")?;
+    let allowed = WRITABLE.lock().map(|set| set.as_ref().is_some_and(|set| !set.denied_threads.contains(&(account.to_owned(), thread.to_owned(), group)) && (set.accounts.contains(account) || set.threads.contains(&(account.to_owned(), thread.to_owned(), group))))).unwrap_or(false);
+    if allowed { Ok(()) } else { Err("Tài khoản đang ở chế độ chỉ đọc.".into()) }
+}
+
+fn set_permissions(accounts: Vec<String>, threads: Vec<WritableThread>, denied_threads: Vec<WritableThread>) -> Result<(), String> {
+    let valid = |value: &str| !value.is_empty() && value.len() <= 128 && value.bytes().all(|c| c.is_ascii_digit());
+    if accounts.len() > 100 || accounts.iter().any(|a| !valid(a)) || threads.len() > 10000 || threads.iter().any(|item| !valid(&item.account) || !valid(&item.thread_id)) || denied_threads.len() > 10000 || denied_threads.iter().any(|item| !valid(&item.account) || !valid(&item.thread_id)) {
+        return Err("Danh sách quyền gửi tin không hợp lệ.".into());
     }
-    let stdin = worker.as_mut().and_then(|child| child.stdin.as_mut()).ok_or("Zalo chưa kết nối.")?;
-    writeln!(stdin, "{}", json!({"action":"typing","threadId":thread,"group":group})).map_err(|_| "Không báo được trạng thái gõ.".into())
+    let next = WritePermissions {
+        accounts: accounts.into_iter().collect(),
+        threads: threads.into_iter().map(|item| (item.account, item.thread_id, item.group)).collect(),
+        denied_threads: denied_threads.into_iter().map(|item| (item.account, item.thread_id, item.group)).collect(),
+    };
+    *WRITABLE.lock().map_err(|_| "Không thể cập nhật chế độ chỉ đọc.")? = Some(next);
+    Ok(())
+}
+
+#[tauri::command]
+/// Quyền gửi AI được thay thế nguyên tử theo tài khoản và từng hội thoại đã xác nhận.
+pub fn zalo_read_only_configure(accounts: Vec<String>, threads: Option<Vec<WritableThread>>, denied_threads: Option<Vec<WritableThread>>) -> Result<(), String> {
+    set_permissions(accounts, threads.unwrap_or_default(), denied_threads.unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn zalo_typing(state: State<'_, ZaloWorkers>, account: String, thread_id: String, group: bool, automated: Option<bool>) -> Result<(), String> {
+    let worker = state.pick(Some(&account));
+    typing_impl(&worker, account, thread_id, group, automated.unwrap_or(false))
+}
+
+fn typing_impl(state: &ZaloWorker, account: String, thread: String, group: bool, automated: bool) -> Result<(), String> {
+    let generation = *state.2.lock().map_err(|_| "Không thể quản lý phiên.")?;
+    with_verified_send(state, generation, Some(&account), &thread, group, automated, |worker, _| {
+        let stdin = worker.as_mut().and_then(|child| child.stdin.as_mut()).ok_or("Zalo chưa kết nối.")?;
+        writeln!(stdin, "{}", json!({"action":"typing","threadId":thread,"group":group})).map_err(|_| "Không báo được trạng thái gõ.".into())
+    })
 }
 
 #[tauri::command]
@@ -819,24 +1013,71 @@ fn react_impl(state: &ZaloWorker, account: String, thread: String, group: bool, 
         "emoji":emoji,"requestId":request,"quote":quote})).map_err(|_| "Không thể gửi cảm xúc.".into())
 }
 
+// Recall one of this account's messages for everyone. The worker needs the stored quote (cliMsgId); no ids are guessed here.
 #[tauri::command]
-pub fn zalo_send(state: State<'_, ZaloWorkers>, thread_id: String, group: bool, text: String, request_id: String, quote_id: Option<String>) -> Result<(), String> {
-    let worker = state.pick(None);
-    zalo_send_impl(&worker, thread_id, group, text, request_id, quote_id)
+pub fn zalo_undo(state: State<'_, ZaloWorkers>, account: String, thread_id: String, group: bool, message_id: String, request_id: String) -> Result<(), String> {
+    let worker = state.pick(Some(&account));
+    undo_impl(&worker, account, thread_id, group, message_id, request_id)
 }
 
-fn zalo_send_impl(state: &ZaloWorker, thread_id: String, group: bool, text: String, request_id: String, quote_id: Option<String>) -> Result<(), String> {
+fn undo_impl(state: &ZaloWorker, account: String, thread: String, group: bool, message: String, request: String) -> Result<(), String> {
+    if ![&thread, &message, &account].iter().all(|id| !id.is_empty() && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_digit()))
+        || request.is_empty() || request.len() > 80 || !request.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+        return Err("Tin nhắn không hợp lệ.".into());
+    }
+    let mut worker = state.0.lock().map_err(|_| "Không thể truy cập Zalo.")?;
+    if state.4.lock().ok().and_then(|v| v.clone()).as_ref() != Some(&account)
+        || !state.1.lock().is_ok_and(|v| v.contains(&(thread.clone(), group))) {
+        return Err("Hội thoại chưa được xác minh.".into());
+    }
+    let stdin = worker.as_mut().and_then(|child| child.stdin.as_mut()).ok_or("Zalo chưa kết nối.")?;
+    let quote = crate::zalo::quotes::get(&account, &crate::zalo::quotes::key(group, &thread, &message));
+    writeln!(stdin, "{}", json!({"action":"undo","threadId":thread,"group":group,"messageId":message,
+        "requestId":request,"quote":quote})).map_err(|_| "Không thể thu hồi tin nhắn.".into())
+}
+
+#[tauri::command]
+pub fn zalo_send(state: State<'_, ZaloWorkers>, thread_id: String, group: bool, text: String, request_id: String, quote_id: Option<String>, account: Option<String>, automated: Option<bool>) -> Result<(), String> {
+    if automated == Some(true) && account.is_none() { return Err("Tài khoản chưa kết nối.".into()); }
+    let worker = state.pick_for(account.as_deref())?;
+    let expected = account.or_else(|| worker_account(&worker));
+    zalo_send_impl(&worker, expected.as_deref(), thread_id, group, text, request_id, quote_id, automated.unwrap_or(false))
+}
+
+// The worker lifecycle takes child then generation; the event reader takes generation
+// before updating the active account and verified threads. Keep both stable until the
+// command is written, and keep the permission lock through the same boundary.
+fn with_verified_send<T>(state: &ZaloWorker, expected_generation: u64, expected: Option<&str>, thread: &str, group: bool, automated: bool, action: impl FnOnce(&mut Option<Child>, &str) -> Result<T, String>) -> Result<T, String> {
+    let mut worker = state.0.lock().map_err(|_| "Không thể quản lý worker.")?;
+    let generation = state.2.lock().map_err(|_| "Không thể quản lý phiên.")?;
+    if *generation != expected_generation { return Err("Phiên Zalo đã thay đổi.".into()); }
+    let account = state.4.lock().map_err(|_| "Không thể quản lý tài khoản.")?;
+    let active = account.as_deref().ok_or("Tài khoản chưa kết nối.")?;
+    if expected.is_some_and(|wanted| wanted != active) || (automated && expected.is_none()) {
+        return Err("Phiên tài khoản đã thay đổi.".into());
+    }
+    let threads = state.1.lock().map_err(|_| "Không thể quản lý hội thoại.")?;
+    if !threads.contains(&(thread.to_owned(), group)) { return Err("Hội thoại chưa được nhận trong phiên này.".into()); }
+    let permissions = WRITABLE.lock().map_err(|_| "Không thể kiểm tra quyền AI.")?;
+    if automated && !permissions.as_ref().is_some_and(|set| !set.denied_threads.contains(&(active.to_owned(), thread.to_owned(), group)) && (set.accounts.contains(active) || set.threads.contains(&(active.to_owned(), thread.to_owned(), group)))) {
+        return Err("Tài khoản đang ở chế độ chỉ đọc.".into());
+    }
+    action(&mut worker, active)
+}
+
+fn zalo_send_impl(state: &ZaloWorker, expected: Option<&str>, thread_id: String, group: bool, text: String, request_id: String, quote_id: Option<String>, automated: bool) -> Result<(), String> {
     if quote_id.as_deref().is_some_and(|id| id.is_empty() || id.len() > 128 || !id.bytes().all(|b| b.is_ascii_digit())) { return Err("Tin nhắn trả lời không hợp lệ.".into()); }
     if thread_id.is_empty() || thread_id.len() > 128 || !thread_id.bytes().all(|b| b.is_ascii_digit()) || text.trim().is_empty() || text.len() > 10000 || request_id.len() > 80 || !request_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { return Err("Nội dung hoặc hội thoại không hợp lệ.".into()); }
-    if !state.1.lock().map_err(|_| "Không thể quản lý hội thoại.")?.contains(&(thread_id.clone(), group)) { return Err("Hội thoại chưa được nhận trong phiên này.".into()); }
-    let stored_quote = match (&quote_id, state.4.lock().map_err(|_| "Không thể quản lý tài khoản.")?.clone()) { (Some(id), Some(account)) => crate::zalo::quotes::get(&account, &crate::zalo::quotes::key(group, &thread_id, id)), _ => None };
-    let mut worker = state.0.lock().map_err(|_| "Không thể quản lý worker.")?;
-    let child = worker.as_mut().ok_or("Zalo chưa kết nối.")?;
-    let stdin = child.stdin.as_mut().ok_or("Zalo chưa kết nối.")?;
-    let message = ZaloCachedMessage { thread_id: thread_id.clone(), group, id: request_id.clone(), sender: "Bạn".into(), sender_id: None, unsupported: false, text: text.clone(), timestamp: now_ms().to_string(), own: true, kind: None };
-    { let mut requests = state.6.lock().map_err(|_| "Không thể quản lý yêu cầu gửi.")?; if requests.len() >= 100 || requests.contains_key(&request_id) { return Err("Quá nhiều yêu cầu gửi đang chờ.".into()); } requests.insert(request_id.clone(), message); }
-    if writeln!(stdin, "{}", json!({"action":"send", "threadId":thread_id, "group":group, "text":text, "requestId":request_id, "quoteId":quote_id, "quote":stored_quote})).is_err() { if let Ok(mut requests) = state.6.lock() { requests.remove(&request_id); } return Err("Không rõ kết quả gửi; kiểm tra Zalo trước khi thử lại.".into()); }
-    Ok(())
+    let generation = *state.2.lock().map_err(|_| "Không thể quản lý phiên.")?;
+    with_verified_send(state, generation, expected, &thread_id, group, automated, |worker, account| {
+        let stored_quote = quote_id.as_ref().and_then(|id| crate::zalo::quotes::get(account, &crate::zalo::quotes::key(group, &thread_id, id)));
+        let child = worker.as_mut().ok_or("Zalo chưa kết nối.")?;
+        let stdin = child.stdin.as_mut().ok_or("Zalo chưa kết nối.")?;
+        let message = ZaloCachedMessage { thread_id: thread_id.clone(), group, id: request_id.clone(), sender: "Bạn".into(), sender_id: None, unsupported: false, text: text.clone(), timestamp: now_ms().to_string(), own: true, kind: None };
+        { let mut requests = state.6.lock().map_err(|_| "Không thể quản lý yêu cầu gửi.")?; if requests.len() >= 100 || requests.contains_key(&request_id) { return Err("Quá nhiều yêu cầu gửi đang chờ.".into()); } requests.insert(request_id.clone(), message); }
+        if writeln!(stdin, "{}", json!({"action":"send", "threadId":thread_id, "group":group, "text":text, "requestId":request_id, "quoteId":quote_id, "quote":stored_quote})).is_err() { if let Ok(mut requests) = state.6.lock() { requests.remove(&request_id); } return Err("Không rõ kết quả gửi; kiểm tra Zalo trước khi thử lại.".into()); }
+        Ok(())
+    })
 }
 
 fn now_ms() -> u128 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) }
@@ -864,8 +1105,8 @@ fn validate_file(filename: &str, encoded: &str, width: Option<u32>, height: Opti
 }
 
 #[tauri::command]
-pub fn zalo_send_file(state: State<'_, ZaloWorkers>, thread_id: String, group: bool, filename: String, data: String, width: Option<u32>, height: Option<u32>, request_id: String) -> Result<(), String> {
-    let worker = state.pick(None);
+pub fn zalo_send_file(state: State<'_, ZaloWorkers>, thread_id: String, group: bool, filename: String, data: String, width: Option<u32>, height: Option<u32>, request_id: String, account: Option<String>) -> Result<(), String> {
+    let worker = state.pick_for(account.as_deref())?;
     zalo_send_file_impl(&worker, thread_id, group, filename, data, width, height, request_id)
 }
 
@@ -969,7 +1210,16 @@ mod file_tests {
 
 #[tauri::command]
 /// Có `account`: dừng worker của tài khoản đó. Không có: chỉ dừng worker đang chờ đăng nhập (chưa biết tài khoản).
-pub fn zalo_stop(state: State<'_, ZaloWorkers>, account: Option<String>) -> Result<(), String> {
+pub fn zalo_stop(state: State<'_, ZaloWorkers>, account: Option<String>, qr_only: Option<bool>) -> Result<(), String> {
+    if qr_only == Some(true) {
+        // Chỉ đóng phiên đang chờ quét, giữ các tài khoản đã đăng nhập và đang khôi phục.
+        for worker in state.all() {
+            if worker_running(&worker) && worker_account(&worker).is_none() {
+                zalo_stop_impl(&worker)?;
+            }
+        }
+        return Ok(());
+    }
     state.stop_matching(account.as_deref())
 }
 
@@ -1006,24 +1256,119 @@ impl LocalZaloService {
         let invalid = || "Yêu cầu Zalo không hợp lệ.".to_owned();
         let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_owned).ok_or_else(invalid);
         let boolean = |key: &str| args.get(key).and_then(Value::as_bool).ok_or_else(invalid);
+        let automated = || -> Result<bool, String> { match args.get("automated") { None | Some(Value::Null) => Ok(false), Some(value) => value.as_bool().ok_or_else(invalid) } };
         let optional_u32 = |key: &str| -> Result<Option<u32>, String> { match args.get(key) { None | Some(Value::Null) => Ok(None), Some(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()).map(Some).ok_or_else(invalid) } };
         match command {
-            "zalo_cached_load" => Ok(zalo_cached_load_impl(self.host.clone(), &self.worker, text("account").ok())?.unwrap_or(Value::Null)),
+            "zalo_link_preview" => {
+                let task = links::zalo_link_preview(text("account")?, text("thread")?, boolean("group")?, text("id")?);
+                std::thread::spawn(move || tauri::async_runtime::block_on(task)).join().map_err(|_| invalid())
+            }
+            "zalo_cached_load" => Ok(zalo_cached_load_impl(self.host.clone(), &self.worker, text("account").ok(), None, None)?.unwrap_or(Value::Null)),
             "zalo_accounts" => { let active: Vec<String> = self.worker.4.lock().ok().and_then(|a| a.clone()).into_iter().collect(); Ok(zalo_accounts_impl(self.host.clone(), &self.worker, &active)?) },
             "zalo_start" => { zalo_start_impl(self.host.clone(), &self.worker, text("attemptId")?)?; Ok(Value::Null) },
             "zalo_restore" => Ok(json!(zalo_restore_impl(self.host.clone(), &self.worker, text("attemptId")?, text("account").ok())?)),
             "zalo_forget_session" => Ok(json!(zalo_forget_session_impl(self.host.clone(), &self.worker, text("account").ok())?)),
             "zalo_cleanup_sessions" => { zalo_cleanup_sessions_impl(self.host.clone(), &self.worker, &[])?; Ok(Value::Null) },
             "zalo_stop" => { zalo_stop_impl(&self.worker)?; Ok(Value::Null) },
-            "zalo_download_attachment" => Ok(zalo_download_attachment_impl(&self.worker, text("threadId")?, boolean("group")?, text("messageId")?)?),
+            "zalo_download_attachment" => {
+                let expected = match args.get("account") { None | Some(Value::Null) => None, Some(v) => Some(v.as_str().ok_or_else(invalid)?) };
+                Ok(zalo_download_attachment_impl(&self.worker, text("threadId")?, boolean("group")?, text("messageId")?, expected, optional_u32("maxBytes")?)?)
+            },
             "zalo_verify_direct" => Ok(json!(zalo_verify_direct_impl(self.host.clone(), &self.worker, text("threadId")?)?)),
+            "zalo_phone_sync" => { phone_sync_impl(&self.worker, &text("account")?)?; Ok(Value::Null) },
             "zalo_groups_sync" => { zalo_groups_sync_impl(&self.worker)?; Ok(Value::Null) },
             "zalo_group_history" => { zalo_group_history_impl(&self.worker, text("threadId")?)?; Ok(Value::Null) },
-            "zalo_typing" => { typing_impl(&self.worker, text("account")?, text("threadId")?, boolean("group")?)?; Ok(Value::Null) },
+            "zalo_typing" => { typing_impl(&self.worker, text("account")?, text("threadId")?, boolean("group")?, automated()?)?; Ok(Value::Null) },
             "zalo_react" => { react_impl(&self.worker, text("account")?, text("threadId")?, boolean("group")?, text("messageId")?, text("emoji")?, text("requestId")?)?; Ok(Value::Null) },
-            "zalo_send" => { zalo_send_impl(&self.worker, text("threadId")?, boolean("group")?, text("text")?, text("requestId")?, match args.get("quoteId") { None | Some(Value::Null) => None, Some(v) => Some(v.as_str().map(str::to_owned).ok_or_else(invalid)?) })?; Ok(Value::Null) },
+            "zalo_undo" => { undo_impl(&self.worker, text("account")?, text("threadId")?, boolean("group")?, text("messageId")?, text("requestId")?)?; Ok(Value::Null) },
+            "zalo_send" => { let supplied = match args.get("account") { None | Some(Value::Null) => None, Some(v) => Some(v.as_str().ok_or_else(invalid)?.to_owned()) }; let automated = automated()?; if automated && supplied.is_none() { return Err("Tài khoản chưa kết nối.".into()); } let expected = supplied.or_else(|| worker_account(&self.worker)); zalo_send_impl(&self.worker, expected.as_deref(), text("threadId")?, boolean("group")?, text("text")?, text("requestId")?, match args.get("quoteId") { None | Some(Value::Null) => None, Some(v) => Some(v.as_str().map(str::to_owned).ok_or_else(invalid)?) }, automated)?; Ok(Value::Null) },
             "zalo_send_file" => { zalo_send_file_impl(&self.worker, text("threadId")?, boolean("group")?, text("filename")?, text("data")?, optional_u32("width")?, optional_u32("height")?, text("requestId")?)?; Ok(Value::Null) },
             _ => Err(invalid()),
         }
+    }
+}
+
+#[cfg(test)]
+mod read_only_tests {
+    use super::*;
+    #[test]
+    fn allows_only_configured_accounts() {
+        set_permissions(vec!["111".into()], vec![], vec![]).unwrap();
+        assert!(!read_only("111"));
+        assert!(read_only("222"));
+        assert!(guard_origin(Some("222"), "333", false, false).is_ok());
+        assert!(guard_origin(Some("222"), "333", false, true).is_err());
+        assert!(guard_origin(None, "333", false, true).is_err());
+        assert!(guard_origin(Some("111"), "333", false, true).is_ok());
+        let worker = ZaloWorker::default();
+        *worker.4.lock().unwrap() = Some("222".into());
+        let send = |automated| zalo_send_impl(&worker, Some("222"), "333".into(), false, "hello".into(), "req-1".into(), None, automated);
+        assert_eq!(send(true).unwrap_err(), "Hội thoại chưa được nhận trong phiên này.");
+        assert_eq!(send(false).unwrap_err(), "Hội thoại chưa được nhận trong phiên này.");
+        assert!(set_permissions(vec!["abc".into()], vec![], vec![]).is_err());
+        assert!(!read_only("111"));
+        set_permissions(vec![], vec![WritableThread { account: "222".into(), thread_id: "333".into(), group: false }], vec![]).unwrap();
+        assert!(guard_origin(Some("222"), "333", false, true).is_ok());
+        assert!(guard_origin(Some("222"), "333", true, true).is_err());
+        assert!(guard_origin(Some("222"), "334", false, true).is_err());
+        assert!(guard_origin(Some("111"), "333", false, true).is_err());
+        assert!(set_permissions(vec![], vec![WritableThread { account: "222".into(), thread_id: "abc".into(), group: false }], vec![]).is_err());
+        assert!(guard_origin(Some("222"), "333", false, true).is_ok());
+        // Hold the lifecycle lock while the sender begins, then change the session.
+        // The callback represents the worker write and must never run on stale state.
+        let racing = Arc::new(ZaloWorker::default());
+        *racing.4.lock().unwrap() = Some("222".into());
+        racing.1.lock().unwrap().insert(("333".into(), false));
+        let held = racing.0.lock().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let target = Arc::clone(&racing);
+        let send_after_pick = std::thread::spawn(move || {
+            tx.send(()).unwrap();
+            with_verified_send(&target, 0, Some("222"), "333", false, true, |_, _| Ok(()))
+        });
+        rx.recv().unwrap();
+        *racing.4.lock().unwrap() = Some("444".into());
+        drop(held);
+        assert_eq!(send_after_pick.join().unwrap().unwrap_err(), "Phiên tài khoản đã thay đổi.");
+        *racing.4.lock().unwrap() = Some("222".into());
+        set_permissions(vec!["222".into()], vec![], vec![]).unwrap();
+        let held = racing.0.lock().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let target = Arc::clone(&racing);
+        let send_after_revoke = std::thread::spawn(move || {
+            tx.send(()).unwrap();
+            with_verified_send(&target, 0, Some("222"), "333", false, true, |_, _| Ok(()))
+        });
+        rx.recv().unwrap();
+        set_permissions(vec!["222".into()], vec![], vec![WritableThread { account: "222".into(), thread_id: "333".into(), group: false }]).unwrap();
+        drop(held);
+        assert!(guard_origin(Some("222"), "333", false, true).is_err());
+        assert!(guard_origin(Some("222"), "333", true, true).is_ok());
+        assert!(guard_origin(Some("222"), "334", false, true).is_ok());
+        set_permissions(vec!["222".into()], vec![WritableThread { account: "222".into(), thread_id: "333".into(), group: false }], vec![WritableThread { account: "222".into(), thread_id: "333".into(), group: false }]).unwrap();
+        assert!(guard_origin(Some("222"), "333", false, true).is_err());
+        assert_eq!(send_after_revoke.join().unwrap().unwrap_err(), "Tài khoản đang ở chế độ chỉ đọc.");
+        assert!(with_verified_send(&racing, 0, Some("222"), "333", false, false, |_, _| Ok(())).is_ok());
+        assert!(with_verified_send(&racing, 0, Some("444"), "333", false, false, |_, _| Ok(())).is_err());
+        assert!(with_verified_send(&racing, 0, Some("222"), "333", true, false, |_, _| Ok(())).is_err());
+        *racing.2.lock().unwrap() = 1;
+        assert_eq!(with_verified_send(&racing, 0, Some("222"), "333", false, false, |_, _| Ok(())).unwrap_err(), "Phiên Zalo đã thay đổi.");
+        set_permissions(vec![], vec![], vec![]).unwrap();
+        assert!(read_only("111"));
+    }
+}
+
+#[cfg(test)]
+mod text_attachment_limit_tests {
+    use super::*;
+    #[test]
+    fn bounds_preview_and_checks_expected_account_before_loading() {
+        assert_eq!(bounded_attachment_limit("test.txt", Some(1_048_576)).unwrap(), 1_048_576);
+        assert!(bounded_attachment_limit("test.txt", Some(0)).is_err());
+        assert_eq!(bounded_attachment_limit("test.txt", Some(u32::MAX)).unwrap(), attachment_limit("test.txt") as usize);
+        let worker = ZaloWorker::default();
+        *worker.4.lock().unwrap() = Some("111".into());
+        let result = zalo_download_attachment_impl(&worker, "222".into(), false, "333".into(), Some("444"), Some(1_048_576));
+        assert_eq!(result.unwrap_err(), "Tài khoản Zalo đã thay đổi.");
     }
 }

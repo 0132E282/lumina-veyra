@@ -381,17 +381,58 @@ fn track_self_updates(previous: &Option<Value>, next: &mut Value, now: u64) {
 fn notify_new_messages(app: &AppHandle, previous: &Option<Value>, next: &Value) {
     let Some(prev) = previous else { return };
     if prev["accountId"] != next["accountId"] { return; }
+    let owner_id = next["accountId"].as_str().unwrap_or_default();
+    // Nhóm: mặc định ("mentions") chỉ báo khi tin nhắc tên tài khoản; "all" báo mọi tin chỉ báo khi tin nhắc tên tài khoản (chat 1-1 luôn báo).
+    let mentions_only = crate::notify::notify_scope(&format!("messenger:personal:{owner_id}"), "mentions") == "mentions";
+    let account_name = next["name"].as_str().unwrap_or_default();
+    let skipped = |group: bool, text: &str| group && mentions_only && mentions_account(text, account_name) == Some(false);
     let (Some(old), Some(new)) = (prev["threads"].as_array(), next["threads"].as_array()) else { return };
     let by_id: HashMap<_, _> = old.iter().filter_map(|t| Some((t["id"].as_str()?, t))).collect();
     for t in new {
         let Some(id) = t["id"].as_str() else { continue };
         if t["unread"] != true || t["preview"].as_str().is_some_and(is_own_preview) { continue; }
+        if skipped(t["group"] == true, t["preview"].as_str().unwrap_or_default()) { continue; }
         let changed = by_id.get(id).is_none_or(|o| o["preview"] != t["preview"] || o["unread"] != true);
         let owner = next["accountId"].as_str().unwrap_or_default();
         if changed && !crate::notify::personal_muted(owner, id) {
-            crate::notify::message_with_avatar(app, &format!("messenger:personal:{owner}"), id, t["name"].as_str().unwrap_or("Messenger"), t["preview"].as_str().unwrap_or(""), t["avatar"].as_str().filter(|a| a.starts_with("data:image/jpeg;base64,")));
+            crate::notify::message_with_avatar(app, &format!("messenger:personal:{owner}"), id, t["name"].as_str().unwrap_or("Messenger"), t["preview"].as_str().unwrap_or(""), t["avatar"].as_str().filter(|a| a.starts_with("data:image/jpeg;base64,")), crate::notify::NotificationTarget::new("messenger", &format!("personal:{owner}"), id, Some(t["group"] == true)).as_ref());
         }
     }
+    // The background browser keeps the last opened chat open, and Messenger marks messages arriving there as read (no unread row): report them from the chat itself.
+    if let Some((id, _sender, text)) = new_incoming_in_open_chat(prev, next) {
+        let owner = next["accountId"].as_str().unwrap_or_default();
+        let row = new.iter().find(|t| t["id"].as_str() == Some(id.as_str()));
+        // A row already unread was handled by the loop above.
+        if row.is_some_and(|t| t["unread"] != true) && !crate::notify::personal_muted(owner, &id) && !skipped(row.is_some_and(|t| t["group"] == true), &text) {
+            let row = row.unwrap_or(&Value::Null);
+            crate::notify::message_with_avatar(app, &format!("messenger:personal:{owner}"), &id, row["name"].as_str().unwrap_or("Messenger"), &text, row["avatar"].as_str().filter(|a| a.starts_with("data:image/jpeg;base64,")), crate::notify::NotificationTarget::new("messenger", &format!("personal:{owner}"), &id, Some(row["group"] == true)).as_ref());
+        }
+    }
+}
+
+/// Whether `text` mentions the account: "@<name>" or the full name written in it (Messenger shows a mention as the plain name).
+/// None when the account name is unknown or too short to tell, so the caller keeps notifying.
+fn mentions_account(text: &str, name: &str) -> Option<bool> {
+    let name = name.trim().to_lowercase();
+    if name.chars().count() < 2 { return None; }
+    Some(text.to_lowercase().contains(&name))
+}
+
+/// The open chat of the same account and thread got a message from someone else that the previous snapshot did not have.
+/// Returns (thread id, sender, text). Counts equal (sender, text) pairs so timestamps never matter.
+fn new_incoming_in_open_chat(prev: &Value, next: &Value) -> Option<(String, String, String)> {
+    if prev["accountId"] != next["accountId"] { return None; }
+    let id = next["chat"]["id"].as_str().filter(|i| !i.is_empty())?;
+    if prev["chat"]["id"].as_str() != Some(id) { return None; }
+    let (old, new) = (prev["chat"]["messages"].as_array()?, next["chat"]["messages"].as_array()?);
+    if new.len() <= old.len() { return None; }
+    let last = new.last()?;
+    if last["self"] == true { return None; }
+    let text = last["text"].as_str().map(str::trim).filter(|t| !t.is_empty()).unwrap_or("[Ảnh]");
+    if text == "[Ảnh]" && last["hasImage"] != true && last["image"].as_str().is_none_or(str::is_empty) { return None; }
+    let same = |m: &&Value| m["sender"] == last["sender"] && m["text"] == last["text"] && m["self"] != true;
+    if new.iter().filter(same).count() <= old.iter().filter(same).count() { return None; }
+    Some((id.to_owned(), last["sender"].as_str().unwrap_or_default().to_owned(), text.to_owned()))
 }
 
 /// Publishes only what changed between two snapshots.
@@ -491,7 +532,7 @@ let last = '', busy = false, rescan = false, listed = [];
     let h = +hm[1]; const tag = (hm[3] || '').toLowerCase();
     if ((tag === 'ch' || tag === 'pm') && h < 12) h += 12; else if ((tag === 'sáng' || tag === 'am') && h === 12) h = 0;
     const d = new Date(); d.setHours(h, +hm[2], 0, 0);
-    const full = s.match(/(\d{1,2}) Tháng (\d{1,2}), (\d{4})/);
+    const full = s.match(/(\d{1,2}) (?:[Tt]háng|[Tt]hg) (\d{1,2}), (\d{4})/);
     if (full) { d.setFullYear(+full[3], +full[2] - 1, +full[1]); return d.getTime(); }
     const low = s.toLowerCase(), w = Object.keys(DOW).find((k) => low.includes(k));
     if (w) { d.setDate(d.getDate() - ((d.getDay() - DOW[w] + 7) % 7)); if (d.getTime() > Date.now()) d.setDate(d.getDate() - 7); }
@@ -625,7 +666,7 @@ let last = '', busy = false, rescan = false, listed = [];
       const previous = owners.get(el);
       if (previous && previous.id !== id && previous.label === label) continue;
       if (!previous || previous.id !== id || previous.label !== label) owners.set(el, { id, label, token: targetSession + '-' + (++nextTarget) });
-      const x = label.match(/^(?:Lúc|At) ((?:\d{1,2}:\d{2}\S*\s+\d{1,2} Tháng \d{1,2}, \d{4})|[^,]+?), (.+?): ([\s\S]*)$/);
+      const x = label.match(/^(?:Lúc|At) ((?:\d{1,2}:\d{2}\S*\s+\d{1,2} (?:[Tt]háng|[Tt]hg) \d{1,2}, \d{4})|[^,]+?), (.+?): ([\s\S]*)$/);
       if (x && x[3].includes('Tin nhắn và cuộc gọi mới được bảo mật') && x[3].includes('mã hóa đầu cuối') && /^\d{4},?$/.test(x[2].trim())) continue;
       if (x && x[3].trim()) {
         const self = /^(Bạn|You|Bạn đã gửi|You sent)$/i.test(x[2].trim());
@@ -728,6 +769,56 @@ let last = '', busy = false, rescan = false, listed = [];
       if (buttons.length === 1) { buttons[0].click(); return; }
     }
   };
+  // Types the recovery PIN the app hands over into the page's own PIN dialog. The PIN is never stored or reported back; only ok/reason leave the page.
+  let pinning = false;
+  window.__luminaPin = async pin => {
+    const done = (ok, reason) => { void window.__luminaBridge('pin', NONCE, JSON.stringify({ ok, reason: reason || '' })); };
+    if (pinning) return;
+    pinning = true;
+    try {
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const shown = el => el.getClientRects().length && !el.closest('[hidden],[inert],[aria-hidden="true"]') && getComputedStyle(el).visibility === 'visible';
+      const pinWords = /pin|mã pin|khôi phục|restore/i;
+      const findDialog = () => {
+        const roots = [...document.querySelectorAll('[role="dialog"]')].filter(shown);
+        for (const root of roots.length ? roots : [document.body]) {
+          const inputs = [...root.querySelectorAll('input')].filter(i => shown(i) && !i.disabled && !i.readOnly &&
+            (['password', 'tel', 'text', 'number'].includes(i.type) || /numeric/i.test(i.inputMode || '')));
+          if (inputs.length && pinWords.test(root.innerText || '')) return { root, inputs };
+        }
+        return null;
+      };
+      const found = findDialog();
+      if (!found) return done(false, 'no-dialog');
+      const { root, inputs } = found;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      const fill = (input, value) => {
+        input.focus();
+        setter.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      const cells = inputs.filter(i => i.maxLength === 1);
+      if (cells.length >= 4) [...pin].slice(0, cells.length).forEach((digit, i) => fill(cells[i], digit));
+      else fill(inputs[0], pin);
+      await wait(300);
+      const label = b => (b.getAttribute('aria-label') || b.innerText || '').trim();
+      const buttons = [...root.querySelectorAll('button,[role="button"]')].filter(b => shown(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true' &&
+        /^(xác nhận|tiếp tục|gửi|confirm|continue|submit|next|ok|done|xong)/i.test(label(b)));
+      if (buttons.length) buttons[0].click();
+      else {
+        const target = cells.length >= 4 ? cells[cells.length - 1] : inputs[0];
+        for (const type of ['keydown', 'keypress', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+      }
+      await wait(5000);
+      const stuck = !!findDialog();
+      done(!stuck, stuck ? 'rejected' : '');
+    } catch (_) {
+      done(false, 'rejected');
+    } finally {
+      pinning = false;
+    }
+  };
   window.__luminaReact = async (id, token, emoji, request) => {
     const done = ok => { void window.__luminaBridge('reaction', NONCE, JSON.stringify({request,ok})); };
     if (reacting || !navigator.onLine) return done(false);
@@ -768,6 +859,64 @@ let last = '', busy = false, rescan = false, listed = [];
         if (options.length === 1) { options[0].click(); ok = true; return; }
       }
     } finally { reacting = false; done(ok); }
+  };
+  // Unsends one of the account's own messages for everyone through the page's own "More" menu. Every step acts only on an element it found.
+  let unsending = false;
+  window.__luminaUnsend = async (id, token, request) => {
+    const done = (ok, reason) => { void window.__luminaBridge('unsend', NONCE, JSON.stringify({ request, ok, reason: reason || '' })); };
+    if (unsending) return done(false, 'busy');
+    const target = reactionTargets.get(token);
+    if (!target) return done(false, 'not-found');
+    const { el, owner } = target;
+    const valid = () => owner.id === id && owners.get(el) === owner && el.getAttribute('aria-label') === owner.label &&
+      window.__luminaPane(id)?.contains(el) && visible(el);
+    if (!window.__luminaPane(id)) return done(false, 'no-chat');
+    if (!valid()) return done(false, 'no-chat');
+    unsending = true;
+    let ok = false, reason = 'not-found';
+    try {
+      const row = el.closest('[role="row"]') || el;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const shown = b => b.getClientRects().length && !b.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"]') && getComputedStyle(b).visibility === 'visible';
+      const label = b => (b.getAttribute('aria-label') || b.innerText || '').trim();
+      const pick = (root, selector, rx) => [...root.querySelectorAll(selector)].filter(b => shown(b) && rx.test(label(b)));
+      const poll = async (find) => {
+        for (let i = 0; i < 12; i++) {
+          if (!valid()) return null;
+          const found = find();
+          if (found.length === 1) return found[0];
+          await wait(150);
+        }
+        return null;
+      };
+      row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      const more = await poll(() => pick(row, 'button,[role="button"]', /^(thêm|more)/i));
+      if (!more) return;
+      const before = new Set(document.querySelectorAll('[role="menuitem"],[role="menu"] [role="button"]'));
+      more.click();
+      const item = await poll(() => pick(document, '[role="menuitem"],[role="menu"] [role="button"]', /^(gỡ|xóa|remove|unsend|thu hồi)/i).filter(b => !before.has(b)));
+      if (!item) return;
+      item.click();
+      let dialog = null;
+      for (let i = 0; i < 12 && !dialog; i++) {
+        await wait(150);
+        dialog = [...document.querySelectorAll('[role="dialog"]')].filter(shown).pop() || null;
+      }
+      if (!dialog) return;
+      const choices = pick(dialog, 'input[type="radio"],[role="radio"],label', /(thu hồi|unsend).*(mọi người|everyone)/i);
+      if (choices.length > 1) return;
+      if (choices.length === 1) choices[0].click();
+      else if (pick(dialog, 'input[type="radio"],[role="radio"]', /./).length) return;
+      await wait(200);
+      const confirms = pick(dialog, 'button,[role="button"]', /^(gỡ|xóa|thu hồi|remove|unsend)/i);
+      if (confirms.length !== 1) return;
+      confirms[0].click();
+      reason = 'failed';
+      for (let i = 0; i < 20; i++) {
+        await wait(150);
+        if (!el.isConnected || !visible(el) || el.getAttribute('aria-label') !== owner.label) { ok = true; reason = ''; return; }
+      }
+    } finally { unsending = false; done(ok, reason); }
   };
   window.__luminaScan = () => { void scan(); };
   // Chats older than a week show a date instead of "3 ngày": "20 thg 12", "20/12", "20/12/2025" or a weekday. Returns seconds ago, or null.
@@ -867,9 +1016,10 @@ let last = '', busy = false, rescan = false, listed = [];
       }
       listed = rows;
       if (!rows.length) {
-        // Trang đã đăng nhập nhưng đang ở chỗ khác (bảng tin, video…) do chuyển trang trong Facebook không nạp lại script: quay về hộp thư, mỗi lần cách nhau 15 giây.
+        // Trang đã đăng nhập nhưng đang ở chỗ khác (bảng tin, video…) do chuyển trang trong Facebook không nạp lại script, hoặc kẹt ở trang một thread (kể cả E2EE) không có hàng hội thoại: quay về hộp thư, mỗi lần cách nhau 15 giây.
         if (/(^|\.)facebook\.com$/.test(location.hostname) && /(^|;\s*)c_user=/.test(document.cookie)
-            && !/^\/(messages|login|checkpoint|two_step_verification|recover|device-based|privacy|policies|help)/.test(location.pathname)) {
+            && (!/^\/(messages|login|checkpoint|two_step_verification|recover|device-based|privacy|policies|help)/.test(location.pathname)
+                || /^\/messages\/(?:e2ee\/|requests\/)*t\//.test(location.pathname))) {
           try {
             const lastBack = Number(sessionStorage.getItem('__luminaToMessages') || 0);
             if (Date.now() - lastBack > 15000) { sessionStorage.setItem('__luminaToMessages', String(Date.now())); location.replace('https://www.facebook.com/messages/'); return; }
@@ -878,7 +1028,7 @@ let last = '', busy = false, rescan = false, listed = [];
         // Không đọc được hàng hội thoại nào (chưa đăng nhập, bị Facebook chặn hoặc giao diện đổi): báo về để app ghi log, tối đa mỗi 60 giây.
         if (Date.now() - (window.__luminaEmptyAt || 0) > 60000) {
           window.__luminaEmptyAt = Date.now();
-          void window.__luminaBridge('empty', NONCE, JSON.stringify({ path: location.pathname.slice(0, 40), title: document.title.slice(0, 40), hidden: document.hidden }));
+          void window.__luminaBridge('empty', NONCE, JSON.stringify({ path: location.pathname.slice(0, 40), title: document.title.slice(0, 40), hidden: document.hidden, w: innerWidth, links: document.querySelectorAll('a[href*="/messages/"]').length, rows: document.querySelectorAll(SEL).length, dialog: clip(document.querySelector('[role="dialog"]')?.innerText, 60), main: clip(document.querySelector('[role="main"]')?.innerText, 60) }));
         }
         return;
       }
@@ -933,6 +1083,11 @@ let last = '', busy = false, rescan = false, listed = [];
         }
       }
       const opened = await chat(rows, id);
+      // Temporary diagnostics: a thread is open but no message was read from it; report at most every 30 seconds.
+      if (id && !(opened?.messages || []).length && Date.now() - (window.__luminaChatDiagAt || 0) > 30000) {
+        window.__luminaChatDiagAt = Date.now();
+        void window.__luminaBridge('chatdiag', NONCE, JSON.stringify({ path: location.pathname.slice(0, 40), rows: (opened?.messages || []).length, dialog: clip(document.querySelector('[role="dialog"]')?.innerText, 80), main: clip(document.querySelector('[role="main"]')?.innerText, 80) }));
+      }
       // Two different people other than the user writing in one conversation make it a group.
       if (id && new Set((opened?.messages || []).filter(item => !item.self && item.sender).map(item => item.sender)).size >= 2) groupIds.add(id);
       for (const r of rows) if (groupIds.has(r.id)) r.group = true;
@@ -1125,6 +1280,19 @@ fn write_diag(app: &AppHandle, raw: &str) {
     }
 }
 
+/// Temporary diagnostics: stores the raw "empty" page report per account next to the app data so it can be inspected.
+fn write_empty_diag(app: &AppHandle, prefix: &str, slot: &str, raw: &str) {
+    if slot.is_empty() || !slot.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') || raw.chars().count() > 4_000 { return; }
+    let report = serde_json::from_str::<Value>(raw).unwrap_or_else(|_| json!(raw));
+    if let Some(path) = app.path().app_data_dir().ok().map(|dir| dir.join(format!("messenger-{prefix}-{slot}.json"))) {
+        let same = std::fs::read_to_string(&path).ok().and_then(|old| serde_json::from_str::<Value>(&old).ok()).is_some_and(|old| old["report"] == report);
+        if same { return; }
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+        let _ = std::fs::write(path, json!({ "at": at, "report": report }).to_string());
+    }
+}
+
 fn personal_flag(app: &AppHandle) -> Option<PathBuf> { app.path().app_data_dir().ok().map(|dir| dir.join(PERSONAL_FLAG)) }
 
 /// Browser of one account, opened visible for the login and kept headless afterwards.
@@ -1174,6 +1342,18 @@ fn handle_page_report(app: &AppHandle, slot: &str, kind: &str, raw: &str) {
             let (Some(request), Some(ok)) = (result["request"].as_str().filter(|request| valid_thread_id(request)), result["ok"].as_bool()) else { return };
             let _ = tauri::Emitter::emit(app, "messenger-reaction", json!({ "request": request, "ok": ok }));
         }
+        "unsend" => {
+            let Ok(result) = serde_json::from_str::<Value>(raw) else { return };
+            let (Some(request), Some(ok)) = (result["request"].as_str().filter(|request| valid_thread_id(request)), result["ok"].as_bool()) else { return };
+            let reason = result["reason"].as_str().filter(|reason| matches!(*reason, "not-found" | "failed" | "busy" | "no-chat")).unwrap_or_default();
+            let _ = tauri::Emitter::emit(app, "messenger-unsend", json!({ "request": request, "ok": ok, "reason": reason }));
+        }
+        "pin" => {
+            let Ok(result) = serde_json::from_str::<Value>(raw) else { return };
+            let Some(ok) = result["ok"].as_bool() else { return };
+            let reason = result["reason"].as_str().filter(|reason| matches!(*reason, "no-dialog" | "rejected")).unwrap_or_default();
+            let _ = tauri::Emitter::emit(app, "messenger-pin", json!({ "slot": slot, "ok": ok, "reason": reason }));
+        }
         "file" => {
             let Ok(result) = serde_json::from_str::<Value>(raw) else { return };
             let Some(request) = result["request"].as_str().filter(|request| valid_thread_id(request)).map(str::to_owned) else { return };
@@ -1190,8 +1370,10 @@ fn handle_page_report(app: &AppHandle, slot: &str, kind: &str, raw: &str) {
             });
         }
         "threads" => apply_snapshot(app, slot, raw),
+        "chatdiag" => write_empty_diag(app, "chatdiag", slot, raw),
         "empty" => {
             eprintln!("[messenger] {slot}: không đọc được danh sách hội thoại từ trang Messenger ({raw}) nên không có gì để cập nhật");
+            write_empty_diag(app, "empty", slot, raw);
             // Trang đang ở màn đăng nhập hoặc xác minh: phiên Facebook đã hết hạn hoặc bị yêu cầu xác minh lại, báo cho người dùng thay vì im lặng.
             let path = serde_json::from_str::<Value>(raw).ok().and_then(|v| v["path"].as_str().map(str::to_owned)).unwrap_or_default();
             if ["/login", "/checkpoint", "/two_step_verification", "/recover", "/device-based"].iter().any(|p| path.starts_with(p)) {
@@ -1439,7 +1621,15 @@ fn merge_messages(existing: Vec<Value>, incoming: &[Value]) -> Vec<Value> {
 fn load_history(app: &AppHandle, account: &str, id: &str, legacy: bool) -> Vec<Value> {
     let bytes = history_path(app, account, id).and_then(|p| std::fs::read(p).ok())
         .or_else(|| if legacy { legacy_history_path(app, id).and_then(|p| std::fs::read(p).ok()) } else { None });
-    bytes.and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok()).unwrap_or_default()
+    let mut list = bytes.and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok()).unwrap_or_default();
+    list.retain(|m| !is_corrupt_sender(m["sender"].as_str().unwrap_or("")));
+    list
+}
+
+/// Senders like "2026, Việt" come from a label-parsing bug (year split off the date); hide them without touching the file.
+fn is_corrupt_sender(sender: &str) -> bool {
+    let b = sender.as_bytes();
+    b.len() >= 6 && b[..4].iter().all(u8::is_ascii_digit) && b[4] == b',' && sender[5..].starts_with(char::is_whitespace)
 }
 
 static DB_LAST_WRITE: Mutex<std::collections::BTreeMap<String, std::time::Instant>> = Mutex::new(std::collections::BTreeMap::new());
@@ -1555,6 +1745,16 @@ fn page_eval(slot: &str, script: &str, failure: &str) -> Result<(), String> {
     web_profile::eval(CHANNEL, slot, script).map_err(|_| failure.to_owned())
 }
 
+/// Types the end-to-end chat recovery PIN into the PIN dialog of the account's Messenger page. The PIN only passes through memory:
+/// it is not stored, logged, emitted or put in an error; the page reports just `messenger-pin` {slot, ok, reason}.
+#[tauri::command]
+pub fn messenger_enter_pin(slot: String, pin: String) -> Result<(), String> {
+    if !(4..=12).contains(&pin.len()) || !pin.bytes().all(|byte| byte.is_ascii_digit()) { return Err("Mã PIN chỉ gồm 4–12 chữ số.".into()); }
+    if SLOTS.get(&slot).is_none() { return Err(NO_PERSONAL_PAGE.into()); }
+    let literal = serde_json::to_string(&pin).map_err(|_| "Mã PIN chỉ gồm 4–12 chữ số.".to_owned())?;
+    page_eval(&slot, &format!("window.__luminaPin?.({literal})"), "Không gửi được mã PIN tới trang Messenger.")
+}
+
 /// Opens one conversation inside the personal page (an in-page click on its list entry), then asks the page to report it.
 pub fn open_personal_thread(slot: &str, thread_id: &str) -> Result<(), String> {
     if !valid_thread_id(thread_id) { return Err("Hội thoại không hợp lệ.".into()); }
@@ -1624,6 +1824,18 @@ pub fn messenger_react(thread_id: String, message_id: String, emoji: String, req
     if !web_profile::is_running(CHANNEL, &slot) { return Err("Messenger chưa kết nối.".into()); }
     web_profile::eval(CHANNEL, &slot, &format!("window.__luminaReact?.('{thread_id}','{message_id}','{emoji}','{request_id}')"))
         .map_err(|_| "Không thể gửi cảm xúc.".to_owned())
+}
+
+#[tauri::command]
+pub fn messenger_unsend(thread_id: String, message_id: String, request_id: String, account: Option<String>) -> Result<(), String> {
+    if !valid_thread_id(&thread_id) || !valid_thread_id(&message_id) || !valid_thread_id(&request_id) {
+        return Err("Tin nhắn không hợp lệ.".into());
+    }
+    let wanted = account.as_deref().map(|a| a.strip_prefix("personal:").unwrap_or(a)).filter(|a| *a != "personal");
+    let slot = resolve_personal(wanted).ok_or("Messenger chưa kết nối.")?;
+    if !web_profile::is_running(CHANNEL, &slot) { return Err("Messenger chưa kết nối.".into()); }
+    web_profile::eval(CHANNEL, &slot, &format!("window.__luminaUnsend?.('{thread_id}','{message_id}','{request_id}')"))
+        .map_err(|_| "Không thể thu hồi tin nhắn.".to_owned())
 }
 
 // File cards: the page reports the address, the app downloads it into the user's Downloads folder (only from Facebook's own hosts).
@@ -1757,6 +1969,27 @@ pub async fn send_personal(slot: &str, thread_id: &str, text: &str, typing: bool
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mention_by_account_name() {
+        assert_eq!(mentions_account("Lan: @Minh Anh xem giúp", " Minh Anh "), Some(true));
+        assert_eq!(mentions_account("minh anh ơi", "Minh Anh"), Some(true));
+        assert_eq!(mentions_account("hello cả nhà", "Minh Anh"), Some(false));
+        assert_eq!(mentions_account("hello", ""), None);
+        assert_eq!(mentions_account("hello", "A"), None);
+    }
+
+    #[test]
+    fn open_chat_incoming_detection() {
+        let m = |s: &str, t: &str, own: bool| json!({"sender": s, "text": t, "at": 1, "self": own});
+        let snap = |id: &str, msgs: Vec<Value>| json!({"accountId": "u1", "chat": {"id": id, "messages": msgs}});
+        let prev = snap("7", vec![m("A", "hi", false)]);
+        let got = super::new_incoming_in_open_chat(&prev, &snap("7", vec![m("A", "hi", false), m("A", "yo", false)]));
+        assert_eq!(got, Some(("7".into(), "A".into(), "yo".into())));
+        assert_eq!(super::new_incoming_in_open_chat(&prev, &snap("7", vec![m("A", "hi", false), m("Me", "ok", true)])), None);
+        assert_eq!(super::new_incoming_in_open_chat(&prev, &snap("8", vec![m("A", "hi", false), m("A", "yo", false)])), None);
+        assert_eq!(super::new_incoming_in_open_chat(&prev, &prev.clone()), None);
+    }
+
     use super::*;
 
     #[test]
@@ -1765,6 +1998,14 @@ mod tests {
         assert_eq!(url.host_str(), Some("graph.facebook.com"));
         assert_eq!(url.scheme(), "https");
         assert!(url.as_str().starts_with("https://graph.facebook.com/v21.0/123/conversations?"));
+    }
+
+    #[test]
+    fn corrupt_year_senders_are_detected() {
+        assert!(is_corrupt_sender("2026, Việt"));
+        assert!(!is_corrupt_sender("Việt"));
+        assert!(!is_corrupt_sender("2026"));
+        assert!(!is_corrupt_sender("Bạn, 2026"));
     }
 
     #[test]

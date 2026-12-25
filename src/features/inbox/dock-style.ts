@@ -1,6 +1,6 @@
 // Lớp Tailwind dùng chung cho cửa sổ chat nhỏ (Zalo trong ChatDock và các kênh khác trong ChannelPopups).
 export const dock = {
-  root: 'pointer-events-none fixed right-4 bottom-0 z-[60] flex items-end gap-3 [&>*]:pointer-events-auto',
+  root: 'pointer-events-none fixed right-4 bottom-3 z-[60] flex items-end gap-3 [&>*]:pointer-events-auto',
   windows: 'flex items-end gap-3',
   bubbles: 'flex flex-col-reverse gap-3 pb-32',
   bubble:
@@ -14,9 +14,9 @@ export const dock = {
   bubbleClose:
     'absolute -top-[5px] -left-[5px] hidden size-[18px] cursor-pointer place-items-center rounded-full border border-[#e4e7ec] bg-white p-0 text-[#475467] shadow-[0_1px_4px_rgb(16_24_40/22%)] group-hover/bubble:grid hover:bg-[#f2f4f7] hover:text-[#101828]',
   window:
-    'chat-dock-window relative flex h-[min(460px,calc(100vh-80px))] w-[328px] animate-[dock-window-in_220ms_ease-out_both] flex-col overflow-hidden rounded-t-[14px] border border-b-0 border-[#e4e7ec] bg-white shadow-[0_-2px_4px_rgb(16_24_40/4%),0_12px_32px_rgb(16_24_40/18%)] motion-reduce:animate-none dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)',
+    'chat-dock-window relative flex h-[min(620px,calc(100vh-84px))] w-[min(400px,calc(100vw-32px))] animate-[dock-window-in_220ms_ease-out_both] flex-col overflow-hidden rounded-t-[14px] border border-b-0 border-[#e4e7ec] bg-white shadow-[0_2px_4px_rgb(16_24_40/4%),0_12px_32px_rgb(16_24_40/18%)] transition-[border-radius] duration-[120ms] motion-reduce:transition-none motion-reduce:animate-none data-[floating]:rounded-[14px] data-[floating]:border-b data-[floating]:shadow-[0_12px_32px_rgb(16_24_40/22%)] dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)',
   header:
-    'flex items-center gap-1 border-b border-[#e4e7ec] bg-white py-2.5 pr-2.5 pl-3 dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) [&_[data-avatar]]:mr-1.5 [&_[data-avatar]]:size-[30px] [&_[data-avatar]]:text-[13px] [&_button]:grid [&_button]:size-[30px] [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:rounded-lg [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:text-[#667085] [&_button:hover]:bg-[#f2f4f7] [&_button:hover]:text-[#101828]',
+    'cursor-grab touch-none select-none data-[dragging]:cursor-grabbing focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#0068ff] flex items-center gap-1 border-b border-[#e4e7ec] bg-white py-2.5 pr-2.5 pl-3 dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) [&_[data-avatar]]:mr-1.5 [&_[data-avatar]]:size-[30px] [&_[data-avatar]]:text-[13px] [&_button]:grid [&_button]:size-[30px] [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:rounded-lg [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:text-[#667085] [&_button:hover]:bg-[#f2f4f7] [&_button:hover]:text-[#101828]',
   title:
     'min-w-0 flex-1 overflow-hidden text-[15px] font-semibold text-ellipsis whitespace-nowrap text-[#101828] dark:text-(--ink)',
   call: 'text-[#175cd3]! hover:bg-[#eff6ff]! hover:text-[#175cd3]!',

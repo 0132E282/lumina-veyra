@@ -1,6 +1,8 @@
+import { makeVeyraThreadContext } from '@/features/agent/thread-context';
 import { ui } from '@/components/ui';
 import { useThreadAgentContext } from '@/features/agent/useThreadAgentContext';
 import { BulkBar } from '@/features/inbox/BulkBar';
+import { connectPanelLayout, shouldShowConnectPanel } from '@/features/inbox/connect-panel';
 import {
   compareThreads,
   hasMultipleSenders,
@@ -32,11 +34,12 @@ import { messageCopy, saveImage } from '@/features/inbox/clipboard';
 import { ConversationAvatar } from '@/features/inbox/ConversationAvatar';
 import { ConversationChatArea } from '@/features/inbox/ConversationChatArea';
 import { ConversationChatInput } from '@/features/inbox/ConversationChatInput';
+import { chatEmptyState } from '@/features/inbox/chat-empty-state';
 import { ConversationEmpty } from '@/features/inbox/ConversationEmpty';
 import { flashRow } from '@/features/inbox/flash-row';
 import { MailReader } from '@/features/inbox/MailReader';
 import type { MessageFolder } from '@/features/inbox/MessageFolders';
-import { openPopupChat } from '@/features/inbox/popup-chats';
+import { openPopupChat, setMainOpenChat } from '@/features/inbox/popup-chats';
 import { ProfileAvatar, type Profile } from '@/features/inbox/ProfileAvatar';
 import { RichTextComposer, type RichComposerHandle, type RichValue } from '@/features/inbox/RichTextComposer';
 import { scrollListToTop } from '@/features/inbox/scroll-top';
@@ -68,6 +71,7 @@ const CHANNEL_LOGO: Record<string, string> = {
   mail: '/brand-icons/gmail.png',
   linkedin: '/brand-icons/linkedin.png',
   discord: '/brand-icons/discord.svg',
+  telegram: '/brand-icons/telegram.svg',
 };
 export function ChannelInbox({
   filters,
@@ -77,6 +81,8 @@ export function ChannelInbox({
   spaceId,
   connecting,
   onAddAccount,
+  connectPanel,
+  onDismissConnect,
   focus,
   panel,
   prefs,
@@ -93,6 +99,8 @@ export function ChannelInbox({
     string | null;
   connecting: boolean;
   onAddAccount: () => void;
+  /** Replaces the chat area (inline sign-in card, no dialog). */ connectPanel?: ReactNode;
+  /** Closes the inline sign-in card when the user opens a conversation. */ onDismissConnect?: () => void;
   /** Opens this conversation when it changes (used by the all-channels list). */ focus?: {
     accountId: string;
     threadId: string;
@@ -189,6 +197,10 @@ export function ChannelInbox({
     [threads],
   );
   const current = selected ? threadsByKey.get(messageKey(selected.accountId, selected.threadId)) : undefined;
+  // Opening a conversation closes the sign-in card so it never hides that conversation's messages.
+  useEffect(() => {
+    if (current && connectPanel) onDismissConnect?.();
+  }, [current, connectPanel, onDismissConnect]);
   const sendable = current && controller.canSendTo ? controller.canSendTo(current.accountId) : canSend;
   const key = selected ? messageKey(selected.accountId, selected.threadId) : '';
   // The way back only belongs to the conversation it was offered in.
@@ -196,6 +208,21 @@ export function ChannelInbox({
     setJumpedFrom(null);
   }, [key]);
   const conversation = messages[key] ?? EMPTY_MESSAGES;
+  // Messages the service confirmed as unsent in this session (a Lumina-side mark; the service stays the source of truth).
+  const [unsent, setUnsent] = useState<ReadonlySet<string>>(new Set());
+  const unsentKey = (accountId: string, threadId: string, token: string) =>
+    JSON.stringify([accountId, threadId, token]);
+  const shownConversation = useMemo(
+    () =>
+      unsent.size && current
+        ? conversation.map((message) =>
+            message.reactionToken && unsent.has(unsentKey(current.accountId, current.id, message.reactionToken))
+              ? { ...message, recalled: true }
+              : message,
+          )
+        : conversation,
+    [conversation, unsent, current],
+  );
   const typingLine = (controller.typing?.[key] ?? '').replace(/[.…\s]+$/, '')
     ? `${(controller.typing?.[key] ?? '').replace(/[.…\s]+$/, '')}…`
     : '';
@@ -401,7 +428,19 @@ export function ChannelInbox({
         Chọn hội thoại bên trái để xem nội dung.
       </ConversationEmpty>
     ) : conversation.length === 0 ? (
-      <ConversationEmpty title={loadingThread === key ? 'Đang tải tin nhắn…' : 'Chưa có tin nhắn'} />
+      <ConversationEmpty
+        title={
+          chatEmptyState(
+            0,
+            controller.isLoadingThread
+              ? controller.isLoadingThread(selected!.accountId, selected!.threadId)
+              : loadingThread === key,
+          ) === 'loading'
+            ? 'Đang tải tin nhắn…'
+            : 'Chưa có tin nhắn'
+        }
+        action={controller.restoreForm?.(selected!.accountId)}
+      />
     ) : undefined;
   return (
     <>
@@ -487,7 +526,8 @@ export function ChannelInbox({
         <nav
           ref={listRef}
           aria-label={`Hội thoại ${controller.label}`}
-          className="min-h-0 overflow-y-auto dark:bg-(--base) dark:text-(--ink)"
+          tabIndex={controller.channel === 'discord' ? 0 : undefined}
+          className={'min-h-0 overflow-y-auto dark:bg-(--base) dark:text-(--ink)' + (controller.channel === 'discord' ? ' flex-1 max-[920px]:max-h-[50dvh] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--blue)' : '')}
         >
           {visible.length === 0 && (
             <p className={listNote}>
@@ -622,7 +662,9 @@ export function ChannelInbox({
             </small>
           </div>
         )}
-        {composeOpen && controller.ComposeForm ? (
+        {shouldShowConnectPanel({ hasConversation: Boolean(current), hasPanel: Boolean(connectPanel) }) ? (
+          <div className={connectPanelLayout}>{connectPanel}</div>
+        ) : composeOpen && controller.ComposeForm ? (
           <section
             className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white dark:bg-(--surface) dark:text-(--ink)"
             aria-label="Thư mới"
@@ -653,6 +695,14 @@ export function ChannelInbox({
               prefs={prefs}
               onPref={onPref}
               backgroundId={backgroundId}
+              aiAccounts={
+                controller.channel === 'mail'
+                  ? undefined
+                  : accounts.flatMap((item) => {
+                      const id = chatAccount(controller.channel, item.id, item.backgroundId);
+                      return id ? [{ id, name: item.name || item.id }] : [];
+                    })
+              }
               labelKey={current && controller.channel !== 'mail' ? threadPrefId(current) : undefined}
               manageLabels={onManageLabels}
               replySettings={
@@ -672,7 +722,8 @@ export function ChannelInbox({
               subtitle={current ? `${controller.label} · ${accountName(current.accountId)}` : controller.label}
               onPopout={
                 current && controller.channel === 'messenger'
-                  ? () =>
+                  ? () => {
+                      setMainOpenChat(null);
                       openPopupChat({
                         key: `messenger:${current.accountId}:${current.id}`,
                         channel: 'messenger',
@@ -681,7 +732,9 @@ export function ChannelInbox({
                         threadId: current.id,
                         accountId: current.accountId,
                         group,
-                      })
+                      });
+                      setSelected(null);
+                    }
                   : undefined
               }
               open={!!panel?.open}
@@ -710,7 +763,7 @@ export function ChannelInbox({
                     ? { channel: 'messenger', account: current.accountId, threadId: current.id, group: false }
                     : undefined
                 }
-                messages={conversation}
+                messages={shownConversation}
                 resetKey={key}
                 empty={empty}
                 showSenderNames={showNames}
@@ -725,7 +778,10 @@ export function ChannelInbox({
                     />
                   )
                 }
-                renderBody={(message: ChannelMessage) => <ChannelMessageBody message={message} />}
+                renderBody={(message: ChannelMessage) => {
+                  const download = current && controller.fileDownload?.(current.accountId, current.id, message);
+                  return <ChannelMessageBody message={message} brightText={controller.channel === 'discord'} textFileCards={controller.channel !== 'mail'} onDownloadFile={download ? async () => { const path = await download(); showChatNotice(`Đã tải về: ${path}`); } : undefined} />;
+                }}
                 canReply={!!sendable && !controller.richText}
                 onReply={quote.start}
                 downloadOf={(message) => {
@@ -752,10 +808,32 @@ export function ChannelInbox({
                     : null
                 }
                 ownActionsOf={(message) => {
+                  const recaller = controller.recall;
+                  if (
+                    recaller &&
+                    message.self &&
+                    current &&
+                    !message.delivery &&
+                    !message.recalled &&
+                    message.reactionToken &&
+                    recaller.canRecall(current.accountId, current.id, message)
+                  ) {
+                    const { accountId, id } = current;
+                    const token = message.reactionToken;
+                    return {
+                      recallNote: recaller.note,
+                      recall: () =>
+                        void recaller.run(accountId, id, message).then((error) => {
+                          if (error) showChatNotice(error);
+                          else setUnsent((old) => new Set(old).add(unsentKey(accountId, id, token)));
+                        }),
+                    };
+                  }
                   if (
                     !message.self ||
                     !current ||
                     message.delivery ||
+                    message.recalled ||
                     !controller.editMessage ||
                     !controller.deleteMessage
                   )
@@ -763,10 +841,11 @@ export function ChannelInbox({
                   const { accountId, id } = current;
                   return {
                     edit: () => setEditing({ accountId, threadId: id, messageId: message.id, text: message.text }),
-                    remove: () => {
-                      if (window.confirm('Xóa tin nhắn này trên Discord? Người khác cũng không còn thấy nó.'))
-                        void controller.deleteMessage?.(accountId, id, message.id);
-                    },
+                    recallNote: 'Tin sẽ bị xóa với mọi người trên Discord.',
+                    recall: () =>
+                      void controller.deleteMessage?.(accountId, id, message.id).then((done) => {
+                        if (done === false) showChatNotice('Không thu hồi được. Thử lại sau.');
+                      }),
                   };
                 }}
                 typeLabel={(message) =>
@@ -857,7 +936,7 @@ export function ChannelInbox({
             )}
             {typingLine && (
               <div
-                className="flex items-center gap-2 border-t border-[#e4e7ec] bg-white px-6 py-1 text-xs text-[#667085] dark:border-(--line) dark:bg-(--surface) dark:text-(--muted)"
+                className="flex items-center gap-2 px-6 py-1 text-xs text-[#667085] dark:text-(--muted)"
                 role="status"
                 aria-live="polite"
               >
@@ -910,6 +989,7 @@ export function ChannelInbox({
               />
             ) : (
               <ConversationChatInput
+                aiContext={makeVeyraThreadContext({ channel: controller.channel, accountId: current?.accountId, threadId: current?.id, name: current?.name, messages: conversation })}
                 media={() => conversation.map((message) => message.image)}
                 accountKey={backgroundId}
                 threadKey={current?.id}

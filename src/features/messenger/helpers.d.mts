@@ -26,3 +26,7 @@ export function personalAccountId(key: string): string;
 export function isPersonalAccountId(id: string | null | undefined): boolean;
 export function personalAccountKey(id: string): string;
 export function personalOwner(facebookId: string | null | undefined): string | undefined;
+export function personalOwnerFor(
+  facebookId: string | null | undefined,
+  slot: string | null | undefined,
+): string | undefined;

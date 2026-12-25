@@ -1,9 +1,10 @@
 import { Icon } from '@/components/Icon';
 import { ui } from '@/components/ui';
+import { ComposerVeyraActive } from '@/features/inbox/ComposerPopupContext';
 import { EmojiPicker } from '@/features/inbox/EmojiPicker';
 import { MediaHints } from '@/features/inbox/ReactionPicker';
 import { VoiceRecorder, toolButton } from '@/features/inbox/VoiceRecorder';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 
 // Browser speech recognition (not available in every webview); turns speech into text typed into the message box.
 type Recognition = {
@@ -49,6 +50,10 @@ export function ChatInputTools({
   insert.current = onInsert;
   const [speechError, report] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const veyraActive = useContext(ComposerVeyraActive);
+  useEffect(() => {
+    if (veyraActive) setEmojiOpen(false);
+  }, [veyraActive]);
   const [linkOpen, setLinkOpen] = useState(false);
   const [link, setLink] = useState('');
   const [error, setError] = useState('');
@@ -153,16 +158,17 @@ export function ChatInputTools({
           type="button"
           className={toolButton + ' text-[22px]! text-[#1d2939]!'}
           aria-label="Chọn emoji"
-          aria-expanded={emojiOpen}
-          disabled={disabled}
+          title={veyraActive ? 'Kết thúc lệnh Veyra để chọn biểu cảm' : undefined}
+          aria-expanded={emojiOpen && !veyraActive}
+          disabled={disabled || veyraActive}
           onClick={() => {
             setEmojiOpen((value) => !value);
           }}
         >
           <Icon name="sticker" size={21} />
         </button>
-        {!emojiOpen && !disabled && <MediaHints />}
-        {emojiOpen && !disabled && (
+        {!emojiOpen && !disabled && !veyraActive && <MediaHints />}
+        {emojiOpen && !disabled && !veyraActive && (
           <EmojiPicker
             onPick={(emoji) => {
               onInsert(emoji);

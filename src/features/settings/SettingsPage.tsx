@@ -3,6 +3,7 @@ import { ui } from '@/components/ui';
 import { useAgentContext } from '@/features/agent/agent-context';
 import { refreshProviders, useAi } from '@/features/ai/aiCli';
 import { AI, aiIds, ProviderKeys } from '@/features/ai/ProviderKeys';
+import { TelegramConnect } from '@/features/telegram/TelegramConnect';
 import { DiscordConnect } from '@/features/discord/DiscordConnect';
 import { AccountChatSettings } from '@/features/inbox/AccountChatSettings';
 import { NotificationSettings } from '@/features/inbox/NotificationSettings';
@@ -52,6 +53,7 @@ const services = {
   instagram: { name: 'Instagram', icon: 'instagram.svg' },
   whatsapp: { name: 'WhatsApp', icon: 'whatsapp.svg' },
   discord: { name: 'Discord', icon: 'discord.svg' },
+  telegram: { name: 'Telegram', icon: 'telegram.svg' },
   facebook: { name: 'Facebook', icon: 'facebook.svg' },
   facebook_groups: { name: 'Facebook Nhóm', icon: 'facebook.svg' },
   linkedin: { name: 'LinkedIn', icon: 'linkedin.png' },
@@ -69,6 +71,7 @@ const descriptions: Record<Service, string> = {
   instagram: 'Mở tin nhắn Instagram trên web',
   whatsapp: 'Trò chuyện qua WhatsApp Web',
   discord: 'Tin nhắn trực tiếp và nhóm chat Discord',
+  telegram: 'Tài khoản Telegram cá nhân và bot',
   facebook: 'Đăng bài trên trang cá nhân',
   facebook_groups: 'Mở và quản lý nhóm Facebook',
   linkedin: 'Đăng bài trên LinkedIn',
@@ -83,7 +86,7 @@ const sites: Partial<Record<Service, string>> = {
 };
 const categories: [string, Service[]][] = [
   ['AI Agents', aiIds],
-  ['Dịch vụ liên lạc', ['gmail', 'outlook', 'zalo', 'messenger', 'page', 'instagram', 'whatsapp', 'discord']],
+  ['Dịch vụ liên lạc', ['gmail', 'outlook', 'zalo', 'messenger', 'page', 'instagram', 'whatsapp', 'discord', 'telegram']],
   ['Dịch vụ đăng bài', ['facebook', 'facebook_groups', 'linkedin']],
 ];
 
@@ -134,6 +137,8 @@ function Manage({ id }: { id: Service }) {
       return <ZaloConnect />;
     case 'discord':
       return <DiscordConnect />;
+    case 'telegram':
+      return <TelegramConnect />;
     case 'page':
     case 'messenger':
       return <MessengerConnect fanpage={id === 'page'} />;

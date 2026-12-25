@@ -34,6 +34,8 @@ export type DiscordConversation = {
   avatar?: string | null;
   /** Server channels: the category header they sit under, how far they are indented, and the server's icon. */ category?: string;
   depth?: number;
+  /** A thread listed under the channel `parentId`. */ thread?: boolean;
+  parentId?: string;
   guildIcon?: string | null;
   guildId?: string;
   guildName: string;

@@ -2,19 +2,33 @@ import { Icon } from '@/components/Icon';
 import { useDropPaste } from '@/components/useDropPaste';
 import { askAgent } from '@/features/agent/agent-context';
 import { draftChatNote } from '@/features/agent/chatAssist';
+import type { VeyraThreadContext } from '@/features/agent/thread-context';
 import { parseSchedule, type ParsedSchedule } from '@/features/agent/scheduleWithAI';
-import { suggestReplies } from '@/features/agent/suggestReplies';
-import { matchingVeyraCommands, veyraIntent, type VeyraCommand } from '@/features/agent/veyraCommands';
+import { aiSourceLabel, suggestReplies } from '@/features/agent/suggestReplies';
+import { createVeyraDebounce } from '@/features/agent/veyraDebounce';
+import { alternativeSuggestionRequest, autoMessageReviewText, replyReviewRequest, composerSuggestionRequest, matchingVeyraCommands, mergeSuggestionDraft, mergeSuggestionOptions, suggestionFromDraft, veyraIntent, type VeyraCommand } from '@/features/agent/veyraCommands';
 import { parseCommand, parseMention } from '@/features/chat/ai-commands';
 import { showChatNotice } from '@/features/inbox/ChatNotice';
 import { addChatNote } from '@/features/inbox/ChatOrganizer';
+import { ComposerVeyraActive } from '@/features/inbox/ComposerPopupContext';
 import { ConversationAvatar } from '@/features/inbox/ConversationAvatar';
 import { RegisterQuick } from '@/features/inbox/ConversationTools';
 import { MediaContext } from '@/features/inbox/ReactionPicker';
 import { ReplyComposerPreview } from '@/features/inbox/ReplyComposerPreview';
 import { StagedFilesBar, useStagedFiles } from '@/features/inbox/StagedFiles';
 import { OpenAIChat, findSources, sourceSnapshot, subscribeSources, type Source } from '@/features/inbox/ai-sources';
-import { useVietnameseTypos } from '@/features/inbox/spellcheck';
+import { emoticonsEnabled } from '@/features/inbox/emoticon-setting';
+import { replaceEmoticon } from '@/features/inbox/emoticons';
+import { learnSentText, suggestNextWord, useNextWordEnabled } from '@/features/inbox/next-word-store';
+import { SpellMenu } from '@/features/inbox/SpellMenu';
+import {
+  addPersonalWord,
+  pickTypoForTab,
+  suggestionsFor,
+  useSpeller,
+  useVietnameseTypos,
+  type Typo,
+} from '@/features/inbox/spellcheck';
 import {
   useContext,
   useEffect,
@@ -42,6 +56,7 @@ export const composerStyle = {
 
 type Props = {
   media?: () => (string | undefined)[];
+  aiContext: VeyraThreadContext | null;
   accountKey?: string;
   threadKey?: string;
   draft: string;
@@ -71,10 +86,11 @@ type Props = {
 const SHORTCUT_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 export function ConversationChatInput({
   media,
+  aiContext,
   accountKey,
   threadKey,
-  draft,
-  onDraftChange,
+  draft: savedDraft,
+  onDraftChange: saveDraft,
   onSubmit,
   inputRef,
   inputId,
@@ -95,69 +111,128 @@ export function ConversationChatInput({
 }: Props) {
   const register = useContext(RegisterQuick);
   const openAI = useContext(OpenAIChat);
-  const staging = useStagedFiles(onPasteFiles, JSON.stringify([accountKey, threadKey]));
+  const scopeKey = JSON.stringify([accountKey, threadKey]);
+  const staging = useStagedFiles(onPasteFiles, scopeKey);
   const drop = useDropPaste({ ...(onPasteFiles ? { onFiles: staging.add } : {}) });
-  const [index, setIndex] = useState(0);
-  const [dismissed, dismiss] = useState(false);
-  const [veyraIndex, setVeyraIndex] = useState(0);
-  const [veyraDismissed, dismissVeyra] = useState('');
-  const commands = useMemo(() => (disabled ? null : matchingVeyraCommands(draft)) ?? [], [draft, disabled]);
-  const veyraOpen = commands.length > 0 && veyraDismissed !== draft;
-  useEffect(() => {
-    setVeyraIndex(0);
-  }, [draft]);
   // Phương án trả lời do AI chạy nền soạn, hiện ngay trên ô soạn tin (không mở khung Agent, không gửi cho người chat).
-  const [suggest, setSuggest] = useState<{
+  const suggestOwner = useRef(scopeKey);
+  const [suggestState, setSuggest] = useState<{
     label: string;
     status: 'loading' | 'ready' | 'error';
     options: string[];
     message?: string;
+    alternative?: boolean;
+    autoReview?: boolean;
     request: string;
     kind?: 'schedule' | 'note';
     schedule?: ParsedSchedule;
     text?: string;
   } | null>(null);
+  const suggest = suggestOwner.current === scopeKey ? suggestState : null;
+  const [suggestInput, setSuggestInput] = useState('');
+  const suggestMode = !!suggest && !suggest.kind && !suggest.autoReview;
+  const draft = suggestMode ? suggestInput : savedDraft;
+  const onDraftChange = suggestMode ? setSuggestInput : saveDraft;
+  const [index, setIndex] = useState(0);
+  const [dismissed, dismiss] = useState(false);
+  const [veyraIndex, setVeyraIndex] = useState(0);
+  const [veyraDismissed, dismissVeyra] = useState('');
+  const commands = useMemo(() => (disabled || suggestMode ? null : matchingVeyraCommands(draft)) ?? [], [draft, disabled, suggestMode]);
+  const veyraOpen = commands.length > 0 && veyraDismissed !== draft;
+  useEffect(() => {
+    setVeyraIndex(0);
+  }, [draft]);
   const suggestAbort = useRef<AbortController | null>(null);
+  const reviewDebounce = useMemo(() => createVeyraDebounce(), []);
+  const automaticRequest = useRef<string | null>(null);
+  const dismissedAutomatic = useRef<string | null>(null);
+  const currentAutomaticKey = JSON.stringify([scopeKey, savedDraft]);
+  const latestAutomatic = useRef({ key: currentAutomaticKey, enabled: false });
+  latestAutomatic.current = { key: currentAutomaticKey, enabled: !disabled && !!aiContext && !suggestMode };
   const [suggestIndex, setSuggestIndex] = useState(0);
+  const [reviewText, setReviewText] = useState('');
+  // Nguồn AI chốt ở lần gợi ý gần nhất (cùng logic chọn với askModel); đổi nền tảng thì lần gợi ý kế tiếp cập nhật.
+  const [suggestSource, setSuggestSource] = useState<string | null>(null);
   function applyOption(option: string) {
-    onDraftChange(option);
+    const merged = mergeSuggestionDraft(savedDraft, option, maxLength);
+    if (merged === null) {
+      showChatNotice('Bản nháp và phương án vượt giới hạn. Hãy rút ngắn bản nháp trước khi chọn.');
+      return;
+    }
+    saveDraft(merged);
     closeSuggest();
     requestAnimationFrame(() => inputRef.current?.focus());
   }
-  function closeSuggest() {
+  function resetSuggest() {
+    automaticRequest.current = null;
     suggestAbort.current?.abort();
     suggestAbort.current = null;
     setSuggest(null);
+    setSuggestInput('');
+    setReviewText('');
   }
-  function runSuggest(request: string) {
+  function closeSuggest() {
+    dismissedAutomatic.current = currentAutomaticKey;
+    reviewDebounce.cancel();
+    resetSuggest();
+  }
+  function runSuggest(request: string, previous: readonly string[] = [], autoReview = false) {
+    suggestOwner.current = scopeKey;
     suggestAbort.current?.abort();
     const controller = new AbortController();
     suggestAbort.current = controller;
+    setSuggestSource(aiSourceLabel());
     const label = request.split(':')[0]!;
+    const alternative = previous.length > 0;
+    const prompt = alternative ? alternativeSuggestionRequest(request, previous) : request;
     setSuggestIndex(0);
-    setSuggest({ label, status: 'loading', options: [], request });
-    suggestReplies(request, controller.signal, reply)
+    setSuggest({ label, status: 'loading', options: [...previous], request, alternative, autoReview });
+    suggestReplies(prompt, controller.signal, reply, aiContext)
       .then((options) => {
-        if (!controller.signal.aborted) setSuggest({ label, status: 'ready', options, request });
+        if (!controller.signal.aborted) {
+          const merged = mergeSuggestionOptions(previous, options);
+          setSuggest({
+            label,
+            status: 'ready',
+            options: merged,
+            request,
+            alternative,
+            autoReview,
+            ...(alternative && merged.length === previous.length ? { message: 'Chưa có phương án mới. Bạn có thể thử lại.' } : {}),
+          });
+        }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
           setSuggest({
             label,
             status: 'error',
-            options: [],
+            options: [...previous],
             message: error instanceof Error ? error.message : 'Không lấy được gợi ý.',
             request,
+            alternative,
+            autoReview,
           });
       });
   }
+  function startSuggest(instruction: string, review = false) {
+    reviewDebounce.cancel();
+    automaticRequest.current = null;
+    const { reviewText: source, request } = suggestionFromDraft(savedDraft, instruction, review);
+    setReviewText(source);
+    setSuggestInput('');
+    runSuggest(request);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
   // "/đặt lịch …": AI đọc thời gian và việc, hiện thẻ xác nhận; người dùng bấm xác nhận mới tạo nhắc hẹn (chỉ lưu trong Lumina).
   function runSchedule(request: string) {
+    suggestOwner.current = scopeKey;
     suggestAbort.current?.abort();
     const controller = new AbortController();
     suggestAbort.current = controller;
+    setSuggestSource(aiSourceLabel());
     setSuggest({ label: 'Đặt lịch', status: 'loading', options: [], request, kind: 'schedule' });
-    parseSchedule(request, controller.signal)
+    parseSchedule(request, controller.signal, aiContext)
       .then((schedule) => {
         if (!controller.signal.aborted)
           setSuggest({ label: 'Đặt lịch', status: 'ready', options: [], request, kind: 'schedule', schedule });
@@ -176,9 +251,11 @@ export function ConversationChatInput({
   }
   // Câu hỏi về hội thoại ("/hỏi có ai hỏi tôi không?") và ghi chú bằng AI: kết quả là văn bản hiện ngay trên ô soạn tin, chỉ lưu khi người dùng bấm.
   function runText(kind: 'note', label: string, request: string, job: (signal: AbortSignal) => Promise<string>) {
+    suggestOwner.current = scopeKey;
     suggestAbort.current?.abort();
     const controller = new AbortController();
     suggestAbort.current = controller;
+    setSuggestSource(aiSourceLabel());
     setSuggest({ label, status: 'loading', options: [], request, kind });
     job(controller.signal)
       .then((text) => {
@@ -196,7 +273,7 @@ export function ConversationChatInput({
           });
       });
   }
-  const runNote = (request: string) => runText('note', 'Ghi chú', request, (signal) => draftChatNote(request, signal));
+  const runNote = (request: string) => runText('note', 'Ghi chú', request, (signal) => draftChatNote(request, signal, aiContext));
   function saveNote(text: string) {
     const scope = JSON.stringify([accountKey, threadKey]);
     if (accountKey && threadKey && addChatNote(scope, text, 'Veyra AI')) {
@@ -213,22 +290,44 @@ export function ConversationChatInput({
     closeSuggest();
   }
   useEffect(() => {
-    closeSuggest();
+    reviewDebounce.cancel();
+    resetSuggest();
   }, [accountKey, threadKey]);
-  useEffect(() => () => suggestAbort.current?.abort(), []);
-  function runIntent(intent: NonNullable<ReturnType<typeof veyraIntent>>) {
+  useEffect(() => {
+    const text = autoMessageReviewText(savedDraft);
+    if (!text || disabled || !aiContext || suggestMode || dismissedAutomatic.current === currentAutomaticKey || automaticRequest.current === currentAutomaticKey) return;
+    reviewDebounce.schedule(() => {
+      if (latestAutomatic.current.key !== currentAutomaticKey || !latestAutomatic.current.enabled) return;
+      automaticRequest.current = currentAutomaticKey;
+      setReviewText(text);
+      runSuggest(replyReviewRequest(text, ''), [], true);
+    });
+    return () => reviewDebounce.cancel();
+  }, [savedDraft, scopeKey, disabled, aiContext?.id, suggestMode, reviewDebounce]);
+  useEffect(() => () => { reviewDebounce.cancel(); suggestAbort.current?.abort(); }, [reviewDebounce]);
+  function runIntent(intent: NonNullable<ReturnType<typeof veyraIntent>>): boolean {
+    if ((intent.kind === 'schedule' || intent.kind === 'note') && (!accountKey || !threadKey)) {
+      showChatNotice('Chưa xác định tài khoản và hội thoại cho thao tác này.');
+      return false;
+    }
     if (intent.kind === 'schedule') runSchedule(intent.text);
     else if (intent.kind === 'note') runNote(intent.text);
-    else if (intent.kind === 'ask')
-      askAgent(intent.text); // Tóm tắt / hỏi AI: mở khung Agent bên phải để đọc câu trả lời và chat tiếp.
-    else runSuggest(intent.text ? `Gợi ý câu trả lời: ${intent.text}` : 'Gợi ý câu trả lời');
+    else if (intent.kind === 'ask') {
+      if (!aiContext || !askAgent(intent.text, aiContext.id)) {
+        showChatNotice('Chưa xác định đúng hội thoại cho AI. Hãy chọn lại hội thoại rồi thử lại.');
+        return false;
+      }
+    } else if (!(intent.mode === 'review' && automaticRequest.current === currentAutomaticKey && suggest?.autoReview && suggest.status !== 'error')) {
+      startSuggest(intent.text, intent.mode === 'review');
+    }
+    return true;
   }
   function pickVeyra(command: VeyraCommand) {
     dismissVeyra('');
     setVeyraIndex(0);
     if (command.now) {
-      onDraftChange('');
-      runIntent(veyraIntent(command.now)!);
+      const intent = veyraIntent(command.now)!;
+      if (runIntent(intent) && intent.kind !== 'reply') onDraftChange('');
       return;
     }
     onDraftChange(command.fill);
@@ -244,7 +343,7 @@ export function ConversationChatInput({
       .toLowerCase();
   const typedCommand = parseCommand(draft);
   const tag =
-    groupMembers && !veyraOpen && !disabled && !(typedCommand.local || typedCommand.instruction)
+    groupMembers && !suggestMode && !veyraOpen && !disabled && !(typedCommand.local || typedCommand.instruction)
       ? /(^|\s)@([^\s@]{0,40})$/.exec(draft)
       : null;
   // "@" chỉ dùng để tag người trong cuộc; lệnh AI dùng dấu "/".
@@ -274,15 +373,17 @@ export function ConversationChatInput({
   const mention =
     accountKey &&
     openAI &&
+    !suggestMode &&
     !dismissed &&
     !veyraOpen &&
+    !veyraIntent(draft) &&
     (!groupMembers || !!(typedCommand.local || typedCommand.instruction))
       ? parseMention(draft)
       : undefined;
   const command = parseCommand(draft);
   const isCommand = !!(command.local || command.instruction);
   const snapshot = useSyncExternalStore(subscribeSources, sourceSnapshot);
-  const reserved = !!(accountKey && openAI && (isCommand || mention));
+  const reserved = !!(!suggestMode && accountKey && openAI && (isCommand || mention));
   const listing = reserved && !dismissed;
   const sources = useMemo(() => (listing ? (snapshot?.() ?? []) : []), [snapshot, listing]);
   const pool = mention ? sources : sources.filter((row) => row.threadKey === threadKey);
@@ -290,7 +391,74 @@ export function ConversationChatInput({
     ? findSources(pool, mention ?? { start: draft.length, query: '', channel: undefined }, command.name, accountKey)
     : [];
   const active = index < matches.length ? index : 0;
-  const typos = useVietnameseTypos(draft, !disabled && !isCommand && !mention);
+  const spellOn = !disabled && !isCommand && !mention;
+  const foundTypos = useVietnameseTypos(draft, spellOn);
+  const spell = useSpeller(spellOn);
+  const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
+  const typos = useMemo(
+    () => (ignored.size ? foundTypos.filter((typo) => !ignored.has(typo.word.toLowerCase())) : foundTypos),
+    [foundTypos, ignored],
+  );
+  const [caret, setCaret] = useState(0);
+  const [composing, setComposing] = useState(false);
+  const [ghostOff, setGhostOff] = useState('');
+  const nextWordOn = useNextWordEnabled();
+  const [spellMenu, setSpellMenu] = useState<{ typo: Typo; anchor: DOMRect; suggestions: string[] } | null>(null);
+  useEffect(() => setSpellMenu(null), [draft, threadKey]);
+  // Lần đổi ký tự biểu cảm gần nhất, để Backspace ngay sau đó khôi phục ký tự gốc.
+  const emoticonUndo = useRef<{ after: string; caret: number; before: string; restoreCaret: number } | null>(null);
+  const mirrorRef = useRef<HTMLDivElement>(null);
+  // Gợi ý từ tiếp theo (học cục bộ từ tin đã gửi): chỉ hiện khi con trỏ ở cuối văn bản và không có popup/IME/sửa chính tả nào đang dùng phím Tab.
+  const nextWord = useMemo(
+    () => (nextWordOn && !disabled && draft.length < maxLength ? suggestNextWord(draft) : null),
+    [draft, nextWordOn, disabled, maxLength],
+  );
+  const field = inputRef.current;
+  const ghost =
+    nextWord &&
+    !composing &&
+    !isCommand &&
+    !mention &&
+    !reserved &&
+    !veyraOpen &&
+    !tagOpen &&
+    !suggest &&
+    !spellMenu &&
+    ghostOff !== draft &&
+    !draft.trimStart().startsWith('/') &&
+    field &&
+    document.activeElement === field &&
+    field.selectionStart === draft.length &&
+    field.selectionEnd === draft.length &&
+    caret >= 0 &&
+    !pickTypoForTab(typos, draft.length)?.suggestion
+      ? nextWord
+      : null;
+  const openSpellMenu = (typo: Typo | undefined) => {
+    if (!typo || !spell) return false;
+    const mark = mirrorRef.current?.querySelector(`mark[data-typo-start="${typo.start}"]`);
+    if (!mark) return false;
+    const rects = [...mark.getClientRects()];
+    const anchor = rects[rects.length - 1] ?? mark.getBoundingClientRect();
+    setSpellMenu({ typo, anchor, suggestions: suggestionsFor(spell, typo.word, 5) });
+    return true;
+  };
+  const closeSpellMenu = () => {
+    setSpellMenu(null);
+    inputRef.current?.focus();
+  };
+  const applySpell = (typo: Typo, replacement: string) => {
+    const end = typo.start + typo.word.length;
+    if (draft.slice(typo.start, end).normalize('NFC') !== typo.word) return closeSpellMenu();
+    const next = typo.start + replacement.length;
+    onDraftChange(draft.slice(0, typo.start) + replacement + draft.slice(end));
+    setCaret(next);
+    setSpellMenu(null);
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(next, next);
+    });
+  };
   function choose(row: Source) {
     if (!openAI) return;
     const before = mention ? draft.slice(0, mention.start) : draft;
@@ -304,11 +472,10 @@ export function ConversationChatInput({
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
   }, [draft, inputRef]);
-  const mirrorRef = useRef<HTMLDivElement>(null);
   const syncMirror = () => {
     if (mirrorRef.current && inputRef.current) mirrorRef.current.scrollTop = inputRef.current.scrollTop;
   };
-  useLayoutEffect(syncMirror, [draft, typos]);
+  useLayoutEffect(syncMirror, [draft, typos, ghost]);
   // Typos are computed after a debounce: only underline words that still match the current draft.
   const marks: ReactNode[] = [];
   let cursor = 0;
@@ -334,30 +501,58 @@ export function ConversationChatInput({
     if (typo.start < cursor || draft.slice(typo.start, typo.start + typo.word.length).normalize('NFC') !== typo.word)
       continue;
     pushText(cursor, typo.start);
-    marks.push(<mark key={typo.start}>{draft.slice(typo.start, typo.start + typo.word.length)}</mark>);
+    marks.push(
+      <mark key={typo.start} data-typo-start={typo.start}>
+        {draft.slice(typo.start, typo.start + typo.word.length)}
+      </mark>,
+    );
     cursor = typo.start + typo.word.length;
   }
   pushText(cursor, draft.length);
+  if (ghost)
+    marks.push(
+      <span key="ghost" data-next-word className="text-[#98a2b3] dark:text-(--muted)">
+        {ghost}
+      </span>,
+    );
   marks.push('\n');
+  function requestComposerSuggestion() {
+    const intent = veyraIntent(draft);
+    if (intent?.needsText && !intent.text) {
+      showChatNotice('Hãy nhập nội dung yêu cầu trước khi gửi cho Veyra.');
+      return;
+    }
+    runSuggest(composerSuggestionRequest(draft, reviewText));
+  }
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (suggestMode) {
+      requestComposerSuggestion();
+      return;
+    }
     if (reserved) return;
     const intent = veyraIntent(draft);
     if (intent) {
+      if (intent.kind === 'ask' && !aiContext) {
+        showChatNotice('Chưa xác định tài khoản và hội thoại để hỏi AI.');
+        return;
+      }
       // Lệnh cần nội dung (đặt lịch, câu hỏi) mà chưa gõ gì thì giữ nguyên ô để người dùng gõ tiếp.
       if (intent.needsText && !intent.text) return;
-      onDraftChange('');
-      runIntent(intent);
+      if (runIntent(intent) && intent.kind !== 'reply') onDraftChange('');
       return;
     }
     const sentFiles = staging.flush();
-    if (canSend || !sentFiles) onSubmit();
+    if (canSend || !sentFiles) {
+      learnSentText(draft);
+      onSubmit();
+    }
   };
   // Dán tệp vào ô soạn tin được giữ chờ gửi; kéo thả tệp do khung chat bên ngoài (useFileDrop) xử lý nên không xử lý lại ở đây.
   return (
-    <form className={composerStyle.form} onSubmit={submit} onPaste={drop.handlers.onPaste}>
+    <form className={composerStyle.form} onSubmit={submit} onPaste={suggestMode ? undefined : drop.handlers.onPaste}>
       <label className="sr-only" htmlFor={inputId}>
-        {label}
+        {suggestMode ? 'Yêu cầu cho Veyra' : label}
       </label>
       <div
         data-composer-box
@@ -367,23 +562,25 @@ export function ConversationChatInput({
       >
         <StagedFilesBar files={staging.staged} onRemove={staging.remove} />
         {toolbar && (
-          <div className={composerStyle.toolbar}>
-            <MediaContext.Provider
-              key={JSON.stringify([accountKey, threadKey])}
-              value={
-                accountKey && threadKey && onPasteFiles && /^(zalo:|messenger:personal:)/.test(accountKey)
-                  ? {
-                      account: accountKey,
-                      media,
-                      scope: JSON.stringify([accountKey, threadKey]),
-                      draft: reserved ? '' : draft,
-                      send: onPasteFiles,
-                    }
-                  : null
-              }
-            >
-              {toolbar}
-            </MediaContext.Provider>
+          <div className={composerStyle.toolbar + (suggestMode ? ' opacity-50' : '')} inert={suggestMode}>
+            <ComposerVeyraActive.Provider value={!!suggest || veyraOpen || !!veyraIntent(draft)}>
+              <MediaContext.Provider
+                key={JSON.stringify([accountKey, threadKey])}
+                value={
+                  accountKey && threadKey && onPasteFiles && /^(zalo:|messenger:personal:)/.test(accountKey)
+                    ? {
+                        account: accountKey,
+                        media,
+                        scope: JSON.stringify([accountKey, threadKey]),
+                        draft: reserved || suggest || veyraIntent(draft) ? '' : draft,
+                        send: onPasteFiles,
+                      }
+                    : null
+                }
+              >
+                {toolbar}
+              </MediaContext.Provider>
+            </ComposerVeyraActive.Provider>
             {register && (
               <div
                 className="chat-quick-actions ml-auto flex flex-none items-center gap-1.5 empty:hidden"
@@ -396,13 +593,13 @@ export function ConversationChatInput({
         {suggest && (
           <div
             data-veyra-options
-            role="listbox"
-            aria-label="Phương án trả lời"
+            role="region"
+            aria-label="Gợi ý Veyra AI"
             className="absolute bottom-full left-2 z-[8] mb-3.5 max-h-[min(340px,46vh)] w-[min(520px,calc(100%-16px))] overflow-y-auto rounded-2xl border border-(--line) bg-(--surface) p-1.5 text-(--ink) shadow-[0_12px_36px_#10182826]"
           >
             <div className="flex items-center gap-2 px-2.5 py-1.5 text-[13px] opacity-80">
               <span>
-                Veyra AI ·{' '}
+                Veyra AI · {suggestSource ?? 'Chưa kết nối AI'} ·{' '}
                 {suggest.kind === 'note'
                   ? suggest.status === 'loading'
                     ? 'Đang viết ghi chú'
@@ -441,10 +638,20 @@ export function ConversationChatInput({
                 ×
               </button>
             </div>
+            {!suggest.kind && reviewText && (
+              <p className="mx-2.5 my-2 text-sm text-(--ink) [overflow-wrap:anywhere]">
+                <strong>Văn bản cần kiểm tra:</strong> {reviewText}
+              </p>
+            )}
+            {!suggest.kind && (
+              <p className="mx-2.5 my-2 text-xs text-(--muted)">
+                {suggest.autoReview ? 'Chọn phương án để đưa vào bản nháp. Không gửi cho người chat.' : 'Nhập yêu cầu hoặc đoạn văn ở ô bên dưới, rồi nhấn Enter để gửi cho Veyra. Không gửi cho người chat.'}
+              </p>
+            )}
             {suggest.status === 'error' && (
               <div className="px-2.5 pb-2 text-sm">
                 <p className="m-0 mb-2 text-[#b42318]" role="alert">
-                  {suggest.message}
+                  {suggestSource ? suggest.message : 'Chưa kết nối AI. Vào Cài đặt → Kết nối → AI Agents để kết nối.'}
                 </p>
                 <button
                   type="button"
@@ -454,7 +661,7 @@ export function ConversationChatInput({
                       ? runSchedule(suggest.request)
                       : suggest.kind === 'note'
                         ? runNote(suggest.request)
-                        : runSuggest(suggest.request)
+                        : runSuggest(suggest.request, suggest.alternative ? suggest.options : [], !!suggest.autoReview)
                   }
                 >
                   Thử lại
@@ -531,6 +738,8 @@ export function ConversationChatInput({
                 </p>
               </div>
             )}
+            {suggest.options.length > 0 && (
+              <div role="listbox" aria-label="Phương án trả lời">
             {suggest.options.map((option, optionIndex) => (
               <button
                 type="button"
@@ -558,9 +767,23 @@ export function ConversationChatInput({
                 <span className="min-w-0">{option}</span>
               </button>
             ))}
+              </div>
+            )}
+            {suggest.status === 'ready' && !suggest.kind && suggest.message && (
+              <p className="m-0 px-2.5 py-1.5 text-xs text-(--muted)" role="status">{suggest.message}</p>
+            )}
+            {suggest.status === 'ready' && !suggest.kind && suggest.options.length > 0 && (
+              <button
+                type="button"
+                className="mx-1 mb-1 min-h-10 cursor-pointer rounded-lg border border-(--blue-line) bg-transparent px-3 text-sm font-semibold text-(--blue)"
+                onClick={() => runSuggest(suggest.request, suggest.options, !!suggest.autoReview)}
+              >
+                Gợi ý khác
+              </button>
+            )}
             {suggest.status === 'ready' && (
               <p className="m-0 px-2.5 pt-1.5 pb-1 text-[11px] text-(--muted)">
-                ↑ ↓ di chuyển · Enter chọn · 1–{suggest.options.length} chọn nhanh · R tạo lại · Esc đóng
+                Enter gửi yêu cầu cho Veyra · Chọn phương án để đưa vào bản nháp · Esc đóng
               </p>
             )}
           </div>
@@ -620,7 +843,8 @@ export function ConversationChatInput({
           !suggest &&
           (() => {
             const intent = veyraIntent(draft);
-            return !!intent && !intent.text && (intent.kind !== 'ask' || !!intent.needsText);
+            return (!!intent && !intent.text && (intent.kind !== 'ask' || !!intent.needsText)) ||
+              (!!autoMessageReviewText(draft) && dismissedAutomatic.current !== currentAutomaticKey);
           })() && (
             <div
               data-veyra-hint
@@ -631,8 +855,11 @@ export function ConversationChatInput({
               </span>
               <strong>Veyra AI</strong> ·{' '}
               {(() => {
-                const kind = veyraIntent(draft)?.kind;
-                return kind === 'schedule' ? (
+                const intent = veyraIntent(draft);
+                const kind = intent?.kind;
+                return autoMessageReviewText(draft) ? (
+                  aiContext ? <>Ngừng gõ 2 giây để Veyra tự tạo phương án; Enter để tạo ngay.</> : <>Chưa xác định hội thoại cho AI. Hãy chọn lại hội thoại.</>
+                ) : kind === 'schedule' ? (
                   <>
                     Gõ thời gian và việc (ví dụ: <em>ngày mai 9h gọi lại khách</em>) rồi Enter để AI đặt lịch.
                   </>
@@ -642,6 +869,8 @@ export function ConversationChatInput({
                   <>
                     Gõ câu hỏi (ví dụ: <em>có ai hỏi tôi không?</em>) rồi Enter.
                   </>
+                ) : kind === 'reply' && veyraIntent(draft)?.needsText ? (
+                  <>Gõ đoạn tin nhắn cần rà soát; Veyra tự tạo phương án sau 2 giây ngừng gõ, hoặc nhấn Enter để tạo ngay.</>
                 ) : (
                   <>
                     Gõ yêu cầu (ví dụ: <em>từ chối khéo</em>) hoặc Enter ngay để gợi ý trả lời.
@@ -744,40 +973,25 @@ export function ConversationChatInput({
             ))}
           </div>
         )}
-        {typos.length > 0 && (
-          <div
-            className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 py-0.5 text-xs text-[#667085]"
-            role="status"
-            aria-label="Gợi ý chính tả"
-          >
-            <small>Chính tả:</small>
-            {typos.slice(0, 8).map((typo) => (
-              <button
-                type="button"
-                key={`${typo.start}-${typo.word}`}
-                className="min-h-[38px]! cursor-pointer rounded-md! border! border-[#fecdca]! bg-[#fef3f2]! px-1.5! py-px! text-xs! leading-[inherit]! [font-weight:inherit]! text-[#b42318]! disabled:cursor-default disabled:opacity-70"
-                disabled={!typo.suggestion}
-                onClick={() =>
-                  typo.suggestion &&
-                  onDraftChange(
-                    draft.slice(0, typo.start) + typo.suggestion + draft.slice(typo.start + typo.word.length),
-                  )
-                }
-              >
-                <s>{typo.word}</s>
-                {typo.suggestion && (
-                  <>
-                    {' '}
-                    → <strong>{typo.suggestion}</strong>
-                  </>
-                )}
-              </button>
-            ))}
-          </div>
+        {spellMenu && (
+          <SpellMenu
+            anchor={spellMenu.anchor}
+            suggestions={spellMenu.suggestions}
+            onPick={(suggestion) => applySpell(spellMenu.typo, suggestion)}
+            onIgnore={() => {
+              setIgnored((prev) => new Set(prev).add(spellMenu.typo.word.toLowerCase()));
+              closeSpellMenu();
+            }}
+            onAdd={() => {
+              addPersonalWord(spellMenu.typo.word);
+              closeSpellMenu();
+            }}
+            onClose={closeSpellMenu}
+          />
         )}
-        <div className={composerStyle.row(!!hint)}>
+        <div className={composerStyle.row(!!hint && !suggestMode)}>
           <div className="relative flex min-w-0 flex-1">
-            {(typos.length > 0 || tokStart >= 0) && (
+            {(typos.length > 0 || tokStart >= 0 || !!ghost) && (
               <div
                 className={`pointer-events-none absolute inset-0 z-0 box-border overflow-x-hidden overflow-y-auto border-0 px-0 py-2 text-base leading-[1.45] [font:inherit] whitespace-pre-wrap ${tokStart >= 0 ? 'text-[#101828] dark:text-(--ink)' : 'text-transparent'} [overflow-wrap:break-word] [scrollbar-color:transparent_transparent] [word-break:normal] [&::-webkit-scrollbar-thumb]:bg-transparent [&_mark]:bg-transparent ${tokStart >= 0 ? '[&_mark]:text-inherit' : '[&_mark]:text-transparent'} [&_mark]:underline [&_mark]:decoration-[#d92d20] [&_mark]:decoration-wavy [&_mark]:[text-decoration-skip-ink:none] [&_mark]:underline-offset-2`}
                 aria-hidden
@@ -792,22 +1006,102 @@ export function ConversationChatInput({
               ref={inputRef}
               id={inputId}
               aria-describedby={hintId}
-              aria-invalid={overLimit}
+              aria-invalid={suggestMode ? false : overLimit}
               rows={1}
-              placeholder={placeholder}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
+              data-gramm="false"
+              placeholder={suggestMode ? 'Nhập yêu cầu cho Veyra…' : placeholder}
               value={draft}
               onChange={(event) => {
                 dismiss(false);
                 setIndex(0);
-                onDraftChange(event.target.value);
+                const value = event.target.value;
+                if (!suggestMode && automaticRequest.current && value !== savedDraft) {
+                  reviewDebounce.cancel();
+                  resetSuggest();
+                }
+                const at = event.target.selectionStart;
+                emoticonUndo.current = null;
+                const composing = (event.nativeEvent as InputEvent).isComposing;
+                const swap = !suggestMode && !composing && emoticonsEnabled() ? replaceEmoticon(value, at) : null;
+                if (swap) {
+                  emoticonUndo.current = {
+                    after: swap.text,
+                    caret: swap.caret,
+                    before: value,
+                    restoreCaret: at - 1,
+                  };
+                  onDraftChange(swap.text);
+                  setCaret(swap.caret);
+                  const input = event.target;
+                  requestAnimationFrame(() => input.setSelectionRange(swap.caret, swap.caret));
+                  return;
+                }
+                onDraftChange(value);
+                setCaret(at);
+              }}
+              onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={() => setComposing(false)}
+              onBlur={() => setCaret(-1)}
+              onFocus={(event) => setCaret(event.currentTarget.selectionStart)}
+              onContextMenu={(event) => {
+                // Only a misspelled word gets the spelling menu; elsewhere the native menu stays.
+                const hit = [...(mirrorRef.current?.querySelectorAll<HTMLElement>('mark[data-typo-start]') ?? [])].find(
+                  (mark) =>
+                    [...mark.getClientRects()].some(
+                      (r) =>
+                        event.clientX >= r.left &&
+                        event.clientX <= r.right &&
+                        event.clientY >= r.top &&
+                        event.clientY <= r.bottom,
+                    ),
+                );
+                const typo = hit && typos.find((item) => item.start === Number(hit.dataset.typoStart));
+                if (typo && openSpellMenu(typo)) event.preventDefault();
               }}
               disabled={disabled}
               maxLength={maxLength}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) return;
+                if (suggestMode && event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                  return;
+                }
+                const undo = emoticonUndo.current;
+                if (undo && event.key === 'Backspace' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+                  const input = event.currentTarget;
+                  if (
+                    draft === undo.after &&
+                    input.selectionStart === undo.caret &&
+                    input.selectionEnd === undo.caret
+                  ) {
+                    // Bỏ ký tự kết thúc vừa gõ, trả lại ký tự biểu cảm gốc.
+                    event.preventDefault();
+                    emoticonUndo.current = null;
+                    const restored = undo.before.slice(0, undo.restoreCaret) + undo.before.slice(undo.restoreCaret + 1);
+                    onDraftChange(restored);
+                    setCaret(undo.restoreCaret);
+                    requestAnimationFrame(() => input.setSelectionRange(undo.restoreCaret, undo.restoreCaret));
+                    return;
+                  }
+                }
+                emoticonUndo.current = null;
+                if ((event.key === 'F7' || (event.key === 'Enter' && event.altKey)) && !event.shiftKey) {
+                  const at = event.currentTarget.selectionStart;
+                  const typo = typos.find((item) => item.start <= at && at <= item.start + item.word.length);
+                  if (openSpellMenu(typo)) {
+                    event.preventDefault();
+                    return;
+                  }
+                }
                 if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'j') {
                   event.preventDefault();
-                  runSuggest('Gợi ý câu trả lời');
+                  if (suggestMode) requestComposerSuggestion();
+                  else if (!suggest?.autoReview) startSuggest('');
                   return;
                 }
                 if (tagOpen) {
@@ -845,7 +1139,7 @@ export function ConversationChatInput({
                   confirmSchedule(suggest.schedule);
                   return;
                 }
-                if (suggest?.status === 'ready' && suggest.options.length) {
+                if (suggest?.status === 'ready' && suggest.options.length && (!suggestMode || !draft)) {
                   const count = suggest.options.length;
                   if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
                     event.preventDefault();
@@ -935,6 +1229,52 @@ export function ConversationChatInput({
                   choose(matches[active]);
                   return;
                 }
+                if (
+                  event.key === 'Tab' &&
+                  !event.shiftKey &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.altKey &&
+                  !disabled &&
+                  !isCommand &&
+                  !mention
+                ) {
+                  const typo = pickTypoForTab(typos, event.currentTarget.selectionStart);
+                  const end = typo ? typo.start + typo.word.length : 0;
+                  if (typo?.suggestion && draft.slice(typo.start, end).normalize('NFC') === typo.word) {
+                    event.preventDefault();
+                    const next = typo.start + typo.suggestion.length;
+                    onDraftChange(draft.slice(0, typo.start) + typo.suggestion + draft.slice(end));
+                    setCaret(next);
+                    requestAnimationFrame(() => inputRef.current?.setSelectionRange(next, next));
+                    return;
+                  }
+                }
+                if (ghost) {
+                  const input = event.currentTarget;
+                  if (event.key === 'Escape') {
+                    event.stopPropagation();
+                    setGhostOff(draft);
+                    return;
+                  }
+                  const plain = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
+                  if (
+                    plain &&
+                    (event.key === 'Tab' || event.key === 'ArrowRight') &&
+                    input.selectionStart === draft.length &&
+                    input.selectionEnd === draft.length
+                  ) {
+                    // Từ kế tiếp thì thêm khoảng trắng; phần còn lại của từ đang gõ thì nối thẳng.
+                    const next = draft + ghost + (/\s$/u.test(draft) ? ' ' : '');
+                    if (next.length <= maxLength) {
+                      event.preventDefault();
+                      onDraftChange(next);
+                      setCaret(next.length);
+                      requestAnimationFrame(() => input.setSelectionRange(next.length, next.length));
+                      return;
+                    }
+                  }
+                }
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
@@ -945,9 +1285,9 @@ export function ConversationChatInput({
           <button
             type="submit"
             className={composerStyle.send}
-            disabled={(!canSend && !staging.staged.length) || reserved}
-            aria-label={sending ? 'Đang gửi' : 'Gửi'}
-            title={sending ? 'Đang gửi…' : 'Gửi (Enter) · Shift+Enter xuống dòng'}
+            disabled={suggestMode ? disabled : (!canSend && !staging.staged.length) || reserved}
+            aria-label={suggestMode ? 'Gửi yêu cầu cho Veyra' : sending ? 'Đang gửi' : 'Gửi'}
+            title={suggestMode ? 'Gửi yêu cầu cho Veyra (Enter)' : sending ? 'Đang gửi…' : 'Gửi (Enter) · Shift+Enter xuống dòng'}
           >
             <Icon name="plane" size={22} />
           </button>
@@ -958,7 +1298,7 @@ export function ConversationChatInput({
             composerStyle.hint + ' data-[over-limit=true]:text-[#b42318] max-[600px]:data-[over-limit=true]:block'
           }
           data-over-limit={overLimit}
-          hidden={!hint}
+          hidden={suggestMode || !hint}
         >
           {hint}
         </span>

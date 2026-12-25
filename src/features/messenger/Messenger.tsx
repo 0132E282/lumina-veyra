@@ -295,14 +295,26 @@ export function startMessengerPolling() {
 }
 /** The inbox calls this with true while the Messenger channel is on screen and false when it is left. */
 let active = false;
+/** Kept on while at least one page is connected, so new messages still notify when the channel is not on screen. */
+let background = false;
 export function setMessengerActive(next: boolean) {
   active = next;
   if (!next) {
-    stopMessengerPolling();
+    if (!background) stopMessengerPolling();
     return;
   }
   // Accounts first, so the first list refresh already has a page to query.
   void loadMessengerAccounts().then(() => {
-    if (active) startMessengerPolling();
+    if (active && !releasePolling) startMessengerPolling();
+  });
+}
+export function setMessengerBackground(next: boolean) {
+  background = next;
+  if (!next) {
+    if (!active) stopMessengerPolling();
+    return;
+  }
+  void loadMessengerAccounts().then(() => {
+    if (background && !releasePolling && modelStore.get().accounts.length) startMessengerPolling();
   });
 }

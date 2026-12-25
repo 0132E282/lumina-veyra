@@ -9,7 +9,7 @@ export const fold = (text: string) =>
 
 export type SearchResult = {
   key: string;
-  channel: 'zalo' | 'messenger' | 'mail' | 'linkedin' | 'discord';
+  channel: 'zalo' | 'messenger' | 'mail' | 'linkedin' | 'discord' | 'telegram';
   accountId: string;
   threadId: string;
   name: string;

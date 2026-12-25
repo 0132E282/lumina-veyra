@@ -1,11 +1,15 @@
+import { isZaloPopupAccountActive } from '@/features/inbox/zalo-attachment-scope';
 import { ui } from '@/components/ui';
+import { decodeTextPreview, MAX_TEXT_PREVIEW_BYTES, textPreviewFromBytes } from '@/features/inbox/txt-preview';
 import { AccountChatSettings } from '@/features/inbox/AccountChatSettings';
+import { ZaloSyncStatus } from '@/features/zalo/ZaloSyncStatus';
 import { validChatFile } from '@/features/inbox/chat-file';
 import { toMs } from '@/features/inbox/chat-time';
 import { ConversationZaloPersonalView } from '@/features/inbox/ConversationZaloPersonalView';
 import { chatMuted } from '@/features/inbox/notification-settings';
 import { bubbleForIncoming } from '@/features/inbox/popup-chats';
 import { receiveReaction } from '@/features/inbox/reactions';
+import { receiveUndo } from '@/features/inbox/recalled';
 import { receiveLocalMessage } from '@/features/inbox/thread-preferences';
 import { LogoutButton } from '@/features/settings/LogoutButton';
 import { acceptsAttempt, statusAfterStop } from '@/features/zalo/attempt.mjs';
@@ -15,15 +19,32 @@ import { DESKTOP_REQUIRED } from '@/features/zalo/desktop-only.mjs';
 import { forgetThenStop } from '@/features/zalo/disconnect.mjs';
 import { mergeGroupSnapshot } from '@/features/zalo/merge-groups.mjs';
 import { mergeMessages } from '@/features/zalo/merge-messages.mjs';
-import { loadPreviews, savePreview } from '@/features/zalo/preview-store';
+import {
+  accountsToRefresh,
+  createPriorityQueue,
+  otherOpenPlan,
+  shouldLoadOnDemand,
+} from '@/features/zalo/other-accounts.mjs';
+import {
+  activityEpoch,
+  isUserIdle,
+  lastUserActivityAt,
+  shouldYieldToUser,
+  touchUserActivity,
+} from '@/features/zalo/user-activity.mjs';
+import { isZaloSystemPlaceholder } from '@/features/zalo/system-placeholder.mjs';
+import { deletePreviews, loadPreviews, savePreview } from '@/features/zalo/preview-store';
 import { createSessionQueue } from '@/features/zalo/session-queue.mjs';
+import { startZaloReadOnlySync } from '@/features/inbox/read-only-sync';
 import { hasNativeBridge, invoke, listenToZalo, listenToZaloBackground } from '@/features/zalo/transport';
 import type { JsonValue } from '@/shared/json';
 import { createStore } from '@/store/createStore';
 import { useEffect, useRef, useState } from 'react';
 
 type Message = {
+  historical?: boolean;
   senderId?: string;
+  mentions?: { uid: string; pos: number; len: number }[];
   threadId: string;
   group: boolean;
   id: string;
@@ -43,6 +64,7 @@ type Attachment = {
   available: boolean;
   preview?: string;
   previewStatus?: 'loading' | 'error' | 'ready';
+  textPreview?: { lines: string[]; truncated: boolean };
 };
 type ThreadProfile = {
   gender?: 'male' | 'female';
@@ -50,6 +72,7 @@ type ThreadProfile = {
   image?: string;
   /** Member portraits of a group without a picture, and its member count (a collage like the Zalo app's). */ collage?: string[];
   members?: number;
+  /** Group that only admins may write in, and this account is not one (read from Zalo's group settings). */ sendRestricted?: boolean;
 };
 type AccountInfo = { id: string; name: string | null; connected: boolean };
 type CachedSnapshot = {
@@ -78,6 +101,7 @@ type ZaloEvent = {
   messageIds?: string[];
   state?: string;
   gender?: string;
+  sendRestricted?: boolean;
   actor?: string;
   emoji?: string;
   ids?: JsonValue[];
@@ -88,6 +112,7 @@ type ZaloEvent = {
   pendingSends?: boolean;
   kind?: string;
   image?: string;
+  account?: string;
   message?: Message | string;
   requestId?: string;
   messageId?: string | null;
@@ -107,11 +132,14 @@ type ZaloEvent = {
   profile?: { name?: string | null; statusText?: string | null } | null;
 };
 type Model = {
+  phoneSync?: { state: string; count: number; code?: string };
+  messageSync?: { state: string; count: number };
   friendNames: Record<string, string>;
   status: string;
   qr: string | null;
   messages: Message[];
   error: string | null;
+  restoreFailed?: boolean;
   sending: boolean;
   deadline: number | null;
   accountName: string | null;
@@ -122,7 +150,13 @@ type Model = {
   groups: { id: string; name: string | null }[];
   groupSync: 'idle' | 'loading' | 'partial' | 'empty' | 'ready' | 'error';
   groupSyncError: string | null;
+  groupSyncStartedAt: number | null;
+  groupSyncAt: number | null;
+  groupSyncNote: string | null;
+  // Set only by a user-initiated connect; ZaloInbox asks once whether to sync after it connects.
+  syncPromptAt: number | null;
   history: Record<string, 'loading' | 'partial' | 'error'>;
+  prefetch: { done: number; total: number } | null;
   directVerification: Record<string, string>;
   selectedThread: string;
   verifiedGroups: string[];
@@ -139,6 +173,8 @@ type Model = {
     string,
     { name: string | null; groups: { id: string; name: string | null }[]; messages: Message[] }
   >;
+  // "<account>|<u|g>:<thread>" -> trạng thái nạp riêng hội thoại của tài khoản khác.
+  otherThreads: Record<string, 'loading' | 'done'>;
 };
 const modelStore = createStore<Model>('zalo', {
   status: 'Chưa kết nối',
@@ -155,7 +191,12 @@ const modelStore = createStore<Model>('zalo', {
   groups: [],
   groupSync: 'idle',
   groupSyncError: null,
+  groupSyncStartedAt: null,
+  groupSyncAt: null,
+  groupSyncNote: null,
+  syncPromptAt: null,
   history: {},
+  prefetch: null,
   directVerification: {},
   selectedThread: '',
   verifiedGroups: [],
@@ -170,16 +211,19 @@ const modelStore = createStore<Model>('zalo', {
   friendNames: {},
   accountAvatars: {},
   otherAccounts: {},
+  otherThreads: {},
 });
-const pending = new Map<string, { message: Message; preview?: string; resolve: (sent: boolean) => void }>();
+const pending = new Map<string, { message: Message; preview?: string; textPreview?: { lines: string[]; truncated: boolean }; owner?: string; fileSize?: number; resolve: (sent: boolean) => void }>();
 let initialized: Promise<void> | undefined;
 let activeAttempt: string | null = null;
 const connectionQueue = createSessionQueue();
 let initialCache: Promise<void> | null = null;
 let autoRestoreStarted = false;
+const syncPromptBtn =
+  'inline-flex min-h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-transparent px-[18px] text-base leading-tight font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus) max-[420px]:w-full';
 // Hộp QR: khung trạng thái và nút trong hộp thoại.
 const qrPlaceholder =
-  'mx-auto my-[18px] flex size-52 flex-col items-center justify-center gap-3 rounded-lg border border-[#e4e7ec] p-4 text-base leading-normal text-[#475467]';
+  'mx-auto my-[18px] flex aspect-square w-52 max-w-full shrink-0 flex-col items-center justify-center gap-3 rounded-lg border border-[#e4e7ec] p-4 text-base leading-normal text-[#475467] dark:border-[#475467] dark:text-[#cbd5e1]';
 const qrButton = 'min-h-11! px-[18px]! py-2.5! text-base!';
 
 function update(patch: Partial<Model>) {
@@ -199,7 +243,72 @@ function mergeIncoming(incoming: Message[]) {
   return { messages: merged, history };
 }
 const useZalo = () => modelStore.use();
+// A user-initiated connect only counts for the sync prompt for this long (enough to scan a QR code).
+const SYNC_PROMPT_WINDOW_MS = 5 * 60_000;
+const SESSION_EXPIRED_ERROR = 'Phiên của tài khoản này đã hết hạn. Hãy thêm lại tài khoản bằng mã QR.';
 // Tin lấy bù sau khi nối lại kết nối là tin cũ: không báo thông báo hay bong bóng cho chúng.
+const GROUP_SYNC_STUCK_MS = 45_000;
+const GROUP_SYNC_NOTE_MS = 8_000;
+const PREFETCH_MAX = 15;
+const PREFETCH_GAP_MS = 800;
+const PREFETCH_WAIT_MS = 20_000;
+const PREFETCH_MAX_ERRORS = 3;
+let prefetchRunning = false;
+let prefetchForce = false;
+const prefetchedAccounts = new Set<string>();
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const waitForIdle = async (alive: () => boolean) => {
+  while (alive() && !isUserIdle(lastUserActivityAt(), Date.now())) await sleep(500);
+  return alive();
+};
+async function prefetchGroupHistory(account: string, loadHistory: (threadId: string) => Promise<void>) {
+  const alive = () =>
+    modelStore.get().status === 'Đã kết nối · thử nghiệm' && modelStore.get().selectedAccount === account;
+  if (prefetchRunning || !alive()) return;
+  prefetchRunning = true;
+  try {
+    const start = modelStore.get();
+    const withMessages = new Set(start.messages.filter((message) => message.group).map((message) => message.threadId));
+    const queue = start.groups
+      .map((group) => group.id)
+      .filter((id) => start.verifiedGroups.includes(id) && !withMessages.has(id) && start.history[id] !== 'partial')
+      .slice(0, PREFETCH_MAX);
+    let failures = 0;
+    for (let index = 0; index < queue.length && alive(); index++) {
+      // Yield to the user: start a group only once they have been idle, so the single worker stays free.
+      if (!(await waitForIdle(alive))) break;
+      update({ prefetch: { done: index + 1, total: queue.length } });
+      const id = queue[index];
+      if (!id) continue;
+      const epoch = activityEpoch();
+      await loadHistory(id);
+      const began = Date.now();
+      while (
+        alive() &&
+        modelStore.get().history[id] === 'loading' &&
+        Date.now() - began < PREFETCH_WAIT_MS &&
+        !shouldYieldToUser(epoch, activityEpoch())
+      )
+        await sleep(200);
+      // The user acted: stop waiting (the request may still finish on its own) and pause until idle again.
+      if (shouldYieldToUser(epoch, activityEpoch()) && modelStore.get().history[id] === 'loading') continue;
+      if (modelStore.get().history[id] === 'loading')
+        update({ history: { ...modelStore.get().history, [id]: 'error' } });
+      failures = modelStore.get().history[id] === 'error' ? failures + 1 : 0;
+      if (failures >= PREFETCH_MAX_ERRORS) break;
+      await sleep(PREFETCH_GAP_MS);
+    }
+  } finally {
+    prefetchRunning = false;
+    update({ prefetch: null });
+  }
+}
+const GROUP_SYNC_STUCK_MESSAGE = 'Đồng bộ nhóm quá lâu không phản hồi (hết thời gian chờ). Hãy thử lại.';
+let groupNoteTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleGroupNoteClear() {
+  clearTimeout(groupNoteTimer);
+  groupNoteTimer = setTimeout(() => update({ groupSyncNote: null }), GROUP_SYNC_NOTE_MS);
+}
 const FRESH_MESSAGE_MS = 120_000;
 let backgroundListening = false;
 function initBackground() {
@@ -212,12 +321,14 @@ function initBackground() {
       !message ||
       typeof message !== 'object' ||
       typeof message.threadId !== 'string' ||
-      message.self
+      (message.self && !message.historical) ||
+      isZaloSystemPlaceholder(message.text)
     )
       return;
     const key = `${message.group ? 'group' : 'user'}:${message.threadId}`;
-    receiveLocalMessage(account + '|' + key, toMs(String(message.timestamp)));
-    if (Date.now() - toMs(String(message.timestamp)) < FRESH_MESSAGE_MS && !chatMuted('zalo:' + account, key))
+    if (!message.historical) receiveLocalMessage(account + '|' + key, toMs(String(message.timestamp)));
+    if (!message.historical && !!modelStore.get().selectedAccount &&
+          Date.now() - toMs(String(message.timestamp)) < FRESH_MESSAGE_MS && !chatMuted('zalo:' + account, key))
       void invoke('notifications_message', {
         accountId: 'zalo:' + account,
         eventId: message.id,
@@ -261,6 +372,10 @@ function init() {
       receiveReaction(modelStore.get().selectedAccount ?? '', { ...event, messageId: event.messageId ?? undefined });
       return;
     }
+    if (event.type === 'undo' || event.type === 'undo_error') {
+      receiveUndo(modelStore.get().selectedAccount ?? '', event);
+      return;
+    }
     if (event.type === 'delivery') {
       if (modelStore.get().selectedAccount && event.threadId)
         receiveDelivery(modelStore.get().selectedAccount!, {
@@ -269,6 +384,15 @@ function init() {
           messageIds: event.messageIds,
           state: event.state,
         });
+      return;
+    }
+    if (event.type === 'phone_sync' && event.state && typeof event.count === 'number') {
+      update({ phoneSync: { state: event.state, count: event.count, code: event.code } });
+      if (event.count && ['done', 'partial'].includes(event.state)) loadSelectedHistory();
+      return;
+    }
+    if (event.type === 'message_sync' && event.state && typeof event.count === 'number') {
+      update({ messageSync: { state: event.state, count: event.count } });
       return;
     }
     if (event.type === 'login') {
@@ -282,7 +406,7 @@ function init() {
         update({ qr: event.image, status: 'Quét mã QR bằng Zalo', error: null, messages: [] });
       else if (event.kind === 'scanned') update({ status: 'Đã quét, chờ xác nhận', qr: null });
       else if (event.kind === 'expired' || event.kind === 'declined')
-        update({ status: 'Mã QR hết hạn hoặc bị từ chối', qr: null });
+        update({ status: 'Mã QR hết hạn hoặc bị từ chối', qr: null, syncPromptAt: null });
     } else if (event.type === 'profile' && modelStore.get().status === 'Đã kết nối · thử nghiệm')
       update({
         accountName: typeof event.profile?.name === 'string' ? event.profile.name : modelStore.get().accountName,
@@ -298,13 +422,16 @@ function init() {
       event.image.length <= 1_398_200 &&
       /^data:image\/(png|jpeg|webp);base64,/.test(event.image)
     ) {
+      const image = event.image;
+      const selected = modelStore.get().selectedAccount;
+      // Ảnh thuộc tài khoản trong event; chỉ khi event không nêu tài khoản mới dùng tài khoản đang chọn (tương thích).
+      const owner =
+        typeof event.account === 'string' && /^\d{1,128}$/.test(event.account) ? event.account : (selected ?? null);
       update({
-        accountAvatar: event.image,
-        ...(modelStore.get().selectedAccount
-          ? { accountAvatars: { ...modelStore.get().accountAvatars, [modelStore.get().selectedAccount!]: event.image } }
-          : {}),
+        ...(!owner || owner === selected ? { accountAvatar: image } : {}),
+        ...(owner ? { accountAvatars: { ...modelStore.get().accountAvatars, [owner]: image } } : {}),
       });
-      if (modelStore.get().selectedAccount) void savePreview(`avatar:${modelStore.get().selectedAccount}`, event.image);
+      if (owner) void savePreview(`avatar:${owner}`, image);
     } else if (
       (event.type === 'attachment' ||
         event.type === 'attachment_preview' ||
@@ -325,10 +452,13 @@ function init() {
         event.filename.length <= 360 &&
         typeof event.available === 'boolean'
       ) {
-        if (previous || Object.keys(modelStore.get().attachments).length < 100)
+        {
+          const current = modelStore.get().attachments;
+          const retained = previous ? Object.keys(current) : Object.keys(current).slice(-99);
+          const base = Object.fromEntries(retained.flatMap((id) => (current[id] ? [[id, current[id]] as const] : [])));
           update({
             attachments: {
-              ...modelStore.get().attachments,
+              ...base,
               [key]: {
                 kind: event.kind,
                 filename: event.filename,
@@ -338,6 +468,7 @@ function init() {
                     : null,
                 available: event.available,
                 preview: previous?.preview,
+                textPreview: event.kind === 'file' && event.filename === previous?.filename ? previous.textPreview : undefined,
                 previewStatus:
                   event.kind === 'image'
                     ? previous?.preview
@@ -351,6 +482,7 @@ function init() {
               },
             },
           });
+        }
       } else if (
         event.type === 'attachment_preview' &&
         previous &&
@@ -405,7 +537,16 @@ function init() {
             : !event.group && (event.gender === 'male' || event.gender === 'female')
               ? event.gender
               : undefined;
-        update({ threadProfiles: { ...modelStore.get().threadProfiles, [key]: { name, image, gender } } });
+        const sendRestricted =
+          event.type === 'thread_profile' && event.group && typeof event.sendRestricted === 'boolean'
+            ? event.sendRestricted
+            : prior.sendRestricted;
+        update({
+          threadProfiles: {
+            ...modelStore.get().threadProfiles,
+            [key]: { name, image, gender, ...(sendRestricted === undefined ? {} : { sendRestricted }) },
+          },
+        });
       }
     } else if (
       event.type === 'thread_collage' &&
@@ -495,7 +636,7 @@ function init() {
     ) {
       const message = event.message;
       // Someone wrote in a conversation that is not on screen: a bubble appears at the corner (unless the Zalo inbox is open).
-      if (!message.self && typeof message.threadId === 'string') {
+      if (!message.historical && !message.self && typeof message.threadId === 'string') {
         const key = `${message.group ? 'group' : 'user'}:${message.threadId}`;
         if (modelStore.get().selectedAccount)
           receiveLocalMessage(modelStore.get().selectedAccount + '|' + key, toMs(String(message.timestamp)));
@@ -503,11 +644,13 @@ function init() {
           ? modelStore.get().groups.find((group) => group.id === message.threadId)?.name || `Nhóm ${message.threadId}`
           : message.sender || `Hội thoại ${message.threadId}`;
         if (
+          !!modelStore.get().selectedAccount &&
           Date.now() - toMs(String(message.timestamp)) < FRESH_MESSAGE_MS &&
           !chatMuted('zalo:' + modelStore.get().selectedAccount, key)
         )
           bubbleForIncoming('zalo', {
-            key: `zalo:${key}`,
+            key: `zalo:${modelStore.get().selectedAccount}:${key}`,
+            accountId: modelStore.get().selectedAccount!,
             channel: 'zalo',
             name,
             threadId: message.threadId,
@@ -539,17 +682,33 @@ function init() {
     else if (event.type === 'session_cleanup_warning') update({ cleanupWarning: true });
     else if (event.type === 'session_cleanup_ok') update({ cleanupWarning: false });
     else if (event.type === 'groups_loading' && modelStore.get().status === 'Đã kết nối · thử nghiệm')
-      update({ groupSync: 'loading', groupSyncError: null });
+      update({ groupSync: 'loading', groupSyncError: null, groupSyncStartedAt: Date.now() });
     else if (
       event.type === 'groups' &&
       modelStore.get().status === 'Đã kết nối · thử nghiệm' &&
       Array.isArray(event.groups)
     ) {
       const merged = mergeGroupSnapshot(modelStore.get().groups, modelStore.get().verifiedGroups, event.groups);
-      update({ ...merged, groupSync: event.complete === false ? 'loading' : event.empty ? 'empty' : 'partial' });
+      const done = event.complete !== false;
+      const count = merged.groups?.length ?? event.groups.length;
+      const before = modelStore.get().groups.length;
+      update({
+        ...merged,
+        groupSync: !done ? 'loading' : event.empty ? 'empty' : 'partial',
+        ...(done
+          ? {
+              groupSyncStartedAt: null,
+              groupSyncAt: Date.now(),
+              groupSyncNote: `Đã đồng bộ ${count} nhóm${count > before && before > 0 ? ` (+${count - before} mới)` : ''}`,
+            }
+          : {}),
+      });
+      if (done) scheduleGroupNoteClear();
     } else if (event.type === 'groups_error' && modelStore.get().status === 'Đã kết nối · thử nghiệm')
       update({
         groupSync: 'error',
+        groupSyncStartedAt: null,
+        groupSyncNote: null,
         groupSyncError:
           event.code === 'group_timeout'
             ? 'Zalo phản hồi quá chậm (GROUPS_TIMEOUT). Hãy thử đồng bộ lại.'
@@ -621,6 +780,13 @@ function init() {
             },
           });
         }
+        if (message.textPreview && message.owner && message.owner === modelStore.get().selectedAccount) {
+          const key = `${message.message.group ? 'group' : 'user'}:${message.message.threadId}:${event.messageId || message.message.id}`;
+          const existing = modelStore.get().attachments[key];
+          if (!existing || (existing.kind === 'file' && existing.filename === message.message.text)) {
+            update({ attachments: { ...modelStore.get().attachments, [key]: { ...existing, kind: 'file', filename: message.message.text, size: existing?.size ?? message.fileSize ?? null, available: existing?.available ?? false, textPreview: message.textPreview } } });
+          }
+        }
         message.resolve(true);
         const canPlace = !!event.messageId || !!message.message.kind;
         update({
@@ -649,6 +815,8 @@ function init() {
     } else if (event.type === 'error')
       update({
         status: 'Kết nối thất bại',
+        restoreFailed: event.code === 'restore_failed',
+        syncPromptAt: null,
         qr: null,
         accountName: modelStore.get().cacheStatus === 'ready' ? modelStore.get().accountName : null,
         accountStatusText: modelStore.get().cacheStatus === 'ready' ? modelStore.get().accountStatusText : null,
@@ -705,7 +873,7 @@ function init() {
             });
           if (saved) void hydratePreviews(saved.messages);
           if (saved?.accountId && !modelStore.get().selectedAccount) update({ selectedAccount: saved.accountId });
-          void loadAccounts();
+          return loadAccounts();
         })
         .catch(() => {
           if (modelStore.get().status === 'Chưa kết nối') update({ cacheStatus: 'error' });
@@ -744,87 +912,200 @@ export async function loadAccounts() {
       running.find((item) => item.id === modelStore.get().selectedAccount) ??
       (running.length === 1 ? running[0] : undefined);
     const saved = await loadPreviews(clean.map((item) => `avatar:${item.id}`));
+    // Hai tài khoản thật không thể cùng ảnh: nhóm trùng là dữ liệu hỏng đã lưu từ trước, bỏ và xóa khỏi kho.
+    const keysByImage = new Map<string, string[]>();
+    for (const [key, image] of Object.entries(saved)) keysByImage.set(image, [...(keysByImage.get(image) ?? []), key]);
+    const corrupt = new Set<string>();
+    for (const keys of keysByImage.values()) if (keys.length >= 2) keys.forEach((key) => corrupt.add(key));
+    if (corrupt.size) void deletePreviews([...corrupt]);
     const avatars = { ...modelStore.get().accountAvatars };
     for (const item of clean) {
       const image = saved[`avatar:${item.id}`];
-      if (image) avatars[item.id] = image;
+      if (image && !corrupt.has(`avatar:${item.id}`)) avatars[item.id] = image;
     }
-    if (connected && modelStore.get().accountAvatar) {
+    if (connected && connected.id === modelStore.get().selectedAccount && modelStore.get().accountAvatar) {
       avatars[connected.id] = modelStore.get().accountAvatar!;
       void savePreview(`avatar:${connected.id}`, modelStore.get().accountAvatar!);
     }
-    update({ accounts: clean, accountAvatars: avatars, ...(connected ? { selectedAccount: connected.id } : {}) });
+    // Giữ lựa chọn hiện tại nếu còn trong danh sách (kể cả chưa kết nối); chỉ tự chọn khi chưa chọn hoặc đã bị xóa.
+    const keepSelected = clean.some((item) => item.id === modelStore.get().selectedAccount);
+    update({
+      accounts: clean,
+      accountAvatars: avatars,
+      ...(connected && !keepSelected ? { selectedAccount: connected.id } : {}),
+    });
   } catch {
     /* The list is a convenience; keep the previous one. */
   }
 }
-// Cached snapshots of the other accounts, for the read-only "all accounts" view.
-// Bộ nhớ đệm trong RAM: mỗi tài khoản chỉ đọc lại từ SQLite khi hết hạn (TTL) hoặc khi có tin mới của chính nó; tin nền dồn lại trong 1,5 giây.
+// Cached snapshots of other accounts for the "all accounts" view. Loaded ONLY on a user action (opening a thread of
+// that account); never preloaded or synced in bulk. Source: local SQLite cache (zalo_cached_load); kept in RAM only.
+// A new message only marks an already-loaded account stale; refresh touches already-loaded accounts only.
 const OTHERS_TTL_MS = 60_000;
 const OTHERS_DEBOUNCE_MS = 1_500;
+const OTHER_THREAD_LIMIT = 200;
 const otherLoadedAt = new Map<string, number>();
+const otherFull = new Set<string>();
 const otherStale = new Set<string>();
-let loadingOthers = false;
+const otherInflight = new Set<string>();
+const otherQueue = createPriorityQueue(2);
 let othersTimer: ReturnType<typeof setTimeout> | undefined;
+const perfOn = () => typeof localStorage !== 'undefined' && !!localStorage.getItem('lumina.debug.perf');
+// changed: a message arrived for that account (ignored unless the user already loaded it). No argument: refresh loaded ones.
 function loadOtherAccounts(changed?: string) {
   if (!hasNativeBridge()) return;
-  if (changed) otherStale.add(changed);
+  if (changed) {
+    if (!otherFull.has(changed)) return;
+    otherStale.add(changed);
+  }
   if (othersTimer) return;
   othersTimer = setTimeout(
     () => {
       othersTimer = undefined;
-      void refreshOtherAccounts();
+      refreshOtherAccounts();
     },
     changed ? OTHERS_DEBOUNCE_MS : 0,
   );
 }
-async function refreshOtherAccounts() {
-  if (loadingOthers) {
-    othersTimer ??= setTimeout(() => {
-      othersTimer = undefined;
-      void refreshOtherAccounts();
-    }, OTHERS_DEBOUNCE_MS);
-    return;
-  }
-  const ids = modelStore
-    .get()
-    .accounts.map((accountInfo) => accountInfo.id)
-    .filter((id) => id !== modelStore.get().selectedAccount)
-    .slice(0, 10);
-  const now = Date.now();
-  const due = ids.filter(
-    (id) =>
-      otherStale.has(id) || !modelStore.get().otherAccounts[id] || now - (otherLoadedAt.get(id) ?? 0) > OTHERS_TTL_MS,
-  );
-  const keep = Object.fromEntries(Object.entries(modelStore.get().otherAccounts).filter(([id]) => ids.includes(id)));
-  if (!due.length) {
-    if (Object.keys(keep).length !== Object.keys(modelStore.get().otherAccounts).length)
-      update({ otherAccounts: keep });
-    return;
-  }
-  loadingOthers = true;
-  const found: Model['otherAccounts'] = { ...keep };
-  for (const id of due) {
-    otherStale.delete(id);
-    try {
-      const saved = await invoke<CachedSnapshot | null>('zalo_cached_load', { account: id });
-      if (saved && Array.isArray(saved.messages)) {
-        found[id] = {
-          name: saved.accountName,
-          groups: saved.groups ?? [],
-          messages: mergeMessages([], saved.messages),
-        };
-        otherLoadedAt.set(id, Date.now());
-      }
-    } catch {
-      /* Skip an unreadable account. */
-    }
-  }
-  loadingOthers = false;
-  update({ otherAccounts: found });
+function mergeOther(id: string, saved: CachedSnapshot) {
+  const previous = modelStore.get().otherAccounts[id];
+  update({
+    otherAccounts: {
+      ...modelStore.get().otherAccounts,
+      [id]: {
+        name: saved.accountName ?? previous?.name ?? null,
+        groups: saved.groups ?? previous?.groups ?? [],
+        messages: mergeMessages(previous?.messages ?? [], saved.messages),
+      },
+    },
+  });
 }
-// Switching signs the worker out of the current account and restores the saved session of another one.
-export function switchAccount(id: string) {
+function refreshOtherAccounts() {
+  const known = modelStore.get().accounts.map((accountInfo) => accountInfo.id);
+  for (const id of [...otherFull]) if (!known.includes(id)) otherFull.delete(id);
+  const current = modelStore.get().otherAccounts;
+  const keep = Object.fromEntries(Object.entries(current).filter(([id]) => known.includes(id)));
+  if (Object.keys(keep).length !== Object.keys(current).length) update({ otherAccounts: keep });
+  for (const id of accountsToRefresh({
+    loaded: [...otherFull],
+    selected: modelStore.get().selectedAccount ?? undefined,
+    known,
+    stale: otherStale,
+    loadedAt: otherLoadedAt,
+    now: Date.now(),
+    ttlMs: OTHERS_TTL_MS,
+  }))
+    loadAccountOnDemand(id);
+}
+// Full snapshot of ONE account, requested by the user. Deduped (one in flight) and reused for 60 seconds.
+function loadAccountOnDemand(id: string) {
+  if (!hasNativeBridge() || !/^\d{1,128}$/.test(id)) return;
+  if (
+    !shouldLoadOnDemand({
+      id,
+      selected: modelStore.get().selectedAccount ?? undefined,
+      inflight: otherInflight,
+      loaded: otherFull,
+      stale: otherStale,
+      loadedAt: otherLoadedAt,
+      now: Date.now(),
+      ttlMs: OTHERS_TTL_MS,
+    })
+  )
+    return;
+  otherInflight.add(id);
+  otherStale.delete(id);
+  void otherQueue
+    .enqueue(
+      'full:' + id,
+      async () => {
+        const saved = await invoke<CachedSnapshot | null>('zalo_cached_load', { account: id });
+        if (saved && Array.isArray(saved.messages) && id !== modelStore.get().selectedAccount) {
+          mergeOther(id, saved);
+          otherFull.add(id);
+          otherLoadedAt.set(id, Date.now());
+        }
+      },
+      'low',
+    )
+    .catch(() => {
+      /* Skip an unreadable account; opening it again retries. */
+    })
+    .finally(() => otherInflight.delete(id));
+}
+// Open a thread of another account (user click): load just that thread first (200 latest messages, high priority),
+// then this account's full snapshot once in the background. Other accounts are never touched.
+export function openOtherThread(account: string, threadKey: string, startedAt = performance.now()) {
+  if (!/^\d{1,128}$/.test(account) || !/^[ug]:\d{1,128}$/.test(threadKey)) return;
+  const stateKey = account + '|' + threadKey;
+  const [kind, threadId] = threadKey.split(':');
+  const model = modelStore.get();
+  const count = (model.otherAccounts[account]?.messages ?? []).filter(
+    (message) => message.threadId === threadId && message.group === (kind === 'g'),
+  ).length;
+  if (!hasNativeBridge()) {
+    if (model.otherThreads[stateKey] !== 'done')
+      update({ otherThreads: { ...model.otherThreads, [stateKey]: 'done' } });
+    return;
+  }
+  if (otherOpenPlan({ threadMessages: count, threadLoaded: model.otherThreads[stateKey] === 'done' }) === 'none') {
+    loadAccountOnDemand(account);
+    return;
+  }
+  if (model.otherThreads[stateKey] === 'loading') return;
+  update({ otherThreads: { ...model.otherThreads, [stateKey]: 'loading' } });
+  void otherQueue
+    .enqueue(
+      'thr:' + stateKey,
+      async () => {
+        const saved = await invoke<CachedSnapshot | null>('zalo_cached_load', {
+          account,
+          thread: threadKey,
+          limit: OTHER_THREAD_LIMIT,
+        });
+        if (
+          saved &&
+          Array.isArray(saved.messages) &&
+          saved.messages.length &&
+          account !== modelStore.get().selectedAccount
+        )
+          mergeOther(account, saved);
+      },
+      'high',
+    )
+    .catch(() => {
+      /* Treated as empty below: the user sees the empty state, never a blank area. */
+    })
+    .finally(() => {
+      update({ otherThreads: { ...modelStore.get().otherThreads, [stateKey]: 'done' } });
+      if (perfOn())
+        console.debug('[perf] zalo other thread ready', stateKey, Math.round(performance.now() - startedAt) + 'ms');
+      loadAccountOnDemand(account);
+    });
+}
+// Native restore acknowledges startup first. The worker can still reject the session later.
+function useRestoreOrScan(state: Model, scan: () => void) {
+  const pendingScan = useRef<{ account: string; attempt: string | null } | null>(null);
+  const needsScan = state.error === SESSION_EXPIRED_ERROR ||
+    (state.status === 'Kết nối thất bại' && state.restoreFailed === true);
+  useEffect(() => {
+    const request = pendingScan.current;
+    if (!request || state.status === 'Đang khôi phục kết nối…') return;
+    pendingScan.current = null;
+    if (needsScan && state.selectedAccount === request.account &&
+        (activeAttempt === request.attempt || (activeAttempt === null && state.error === SESSION_EXPIRED_ERROR))) scan();
+  }, [state.status, state.selectedAccount, state.error, needsScan, scan]);
+
+  return (account: string) => {
+    if (state.selectedAccount === account && needsScan) return scan();
+    update({ syncPromptAt: Date.now() });
+    void switchAccount(account);
+    pendingScan.current = { account, attempt: activeAttempt };
+  };
+}
+
+export function switchAccount(id: string): Promise<void> {
+  touchUserActivity();
   if (
     !hasNativeBridge() ||
     !/^\d{1,128}$/.test(id) ||
@@ -833,24 +1114,29 @@ export function switchAccount(id: string) {
       modelStore.get().status !== 'Kết nối thất bại' &&
       modelStore.get().status !== 'Đã ngắt kết nối')
   )
-    return;
+    return Promise.resolve();
   const current = connectionQueue.next();
   const attemptId = crypto.randomUUID();
   activeAttempt = attemptId;
   autoRestoreStarted = true;
   pending.forEach((item) => item.resolve(false));
   pending.clear();
+  // Dữ liệu đã nạp nền của tài khoản này hiện ngay; bản đầy đủ từ SQLite thay thế sau.
+  const preloaded = modelStore.get().otherAccounts[id];
   update({
     status: 'Đang khôi phục kết nối…',
+    restoreFailed: false,
     qr: null,
     error: null,
     deadline: null,
     selectedAccount: id,
+    messageSync: undefined,
+    phoneSync: undefined,
     friends: null,
     friendNames: {},
-    messages: [],
+    messages: preloaded?.messages ?? [],
     attachments: {},
-    groups: [],
+    groups: preloaded?.groups ?? [],
     groupSync: 'idle',
     history: {},
     directVerification: {},
@@ -864,9 +1150,9 @@ export function switchAccount(id: string) {
     notice: null,
     sessionWarning: null,
     sending: false,
-    cacheStatus: 'loading',
+    cacheStatus: preloaded ? 'ready' : 'loading',
   });
-  void connectionQueue.enqueue(async () => {
+  return connectionQueue.enqueue(async () => {
     if (!connectionQueue.current(current)) return;
     try {
       // Settings can open before the inbox: without the listener, worker errors never reach the screen.
@@ -891,19 +1177,42 @@ export function switchAccount(id: string) {
         activeAttempt = null;
         update({
           status: 'Chưa kết nối',
-          error: 'Phiên của tài khoản này đã hết hạn. Hãy thêm lại tài khoản bằng mã QR.',
+          syncPromptAt: null,
+          error: SESSION_EXPIRED_ERROR,
         });
       }
     } catch (error) {
       if (connectionQueue.current(current) && acceptsAttempt(activeAttempt, attemptId)) {
         activeAttempt = null;
-        update({ status: 'Chưa kết nối', error: errorText(error) });
+        update({ status: 'Chưa kết nối', syncPromptAt: null, error: errorText(error) });
       }
     }
   });
 }
-// Re-attach previews saved from earlier sessions to cached image messages (they carry no remote URL).
-async function hydratePreviews(messages: Message[]) {
+// The global snapshot can omit older messages of the selected thread.
+function loadSelectedHistory() {
+  const { selectedAccount: account, selectedThread } = modelStore.get();
+  const attempt = activeAttempt;
+  if (!account || !/^(user|group):[0-9]+$/.test(selectedThread)) return;
+  const thread = selectedThread.replace(/^user:/, 'u:').replace(/^group:/, 'g:');
+  void invoke<CachedSnapshot | null>('zalo_cached_load', { account, thread, limit: 500 })
+    .then((snapshot) => {
+      const now = modelStore.get();
+      if (!snapshot?.messages.length || snapshot.accountId !== account || now.selectedAccount !== account ||
+          now.selectedThread !== selectedThread || activeAttempt !== attempt) return;
+      update({ messages: mergeMessages(snapshot.messages, now.messages, selectedThread) });
+      hydratePreviews(snapshot.messages);
+    })
+    .catch(() => {});
+}
+
+function hydratePreviews(messages: Message[]) {
+  // Text renders first; image previews (IndexedDB) fill in afterwards.
+  const run = () => void hydratePreviewsNow(messages);
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 500 });
+  else setTimeout(run, 0);
+}
+async function hydratePreviewsNow(messages: Message[]) {
   const keyFor = (message: Message) => `${message.group ? 'group' : 'user'}:${message.threadId}:${message.id}`;
   const images = messages
     .filter(
@@ -939,32 +1248,103 @@ async function autoRestore() {
   const current = connectionQueue.next();
   const attemptId = crypto.randomUUID();
   activeAttempt = attemptId;
-  update({ status: 'Đang khôi phục kết nối…', error: null });
+  update({ status: 'Đang khôi phục kết nối…', error: null, restoreFailed: false });
   await connectionQueue.enqueue(async () => {
     if (!connectionQueue.current(current)) return;
     try {
       // A reload can lose React state while the native worker remains alive: restoring replaces the shown account's worker.
       if (!connectionQueue.current(current)) return;
-      const started = await invoke<boolean>('zalo_restore', { attemptId });
+      const started = await invoke<boolean>('zalo_restore', { attemptId, account: modelStore.get().selectedAccount });
       if (!started && connectionQueue.current(current) && acceptsAttempt(activeAttempt, attemptId)) {
         activeAttempt = null;
-        update({ status: 'Chưa kết nối' });
+        update({ status: 'Chưa kết nối', syncPromptAt: null });
       }
     } catch (error) {
       if (connectionQueue.current(current) && acceptsAttempt(activeAttempt, attemptId)) {
         activeAttempt = null;
-        update({ status: 'Chưa kết nối', error: errorText(error) });
+        update({ status: 'Chưa kết nối', syncPromptAt: null, error: errorText(error) });
       }
     }
   });
 }
-/** `startOpen` shows only the QR dialog and starts the login at once (used from the inbox); `onClosed` fires when that dialog is gone. */
-export function ZaloConnect({ startOpen = false, onClosed }: { startOpen?: boolean; onClosed?: () => void } = {}) {
+/** `startOpen` shows only the QR dialog and starts the login at once (used from the inbox); `onClosed` fires when that dialog is gone. `inline` renders the same content in a plain block instead of a modal. */
+/** Cancels a pending QR sign-in (same path as the Cancel button); a live connection is left alone. */
+export function cancelZaloConnect() {
+  if (modelStore.get().status === 'Đã kết nối · thử nghiệm') return;
+  activeAttempt = null;
+  update({ syncPromptAt: null });
+  const current = connectionQueue.next();
+  void connectionQueue.enqueue(async () => {
+    try {
+      await invoke('zalo_stop', { qrOnly: true });
+      if (connectionQueue.current(current))
+        update({
+          status: 'Đã ngắt kết nối',
+          qr: null,
+          deadline: null,
+          accountName: null,
+          accountStatusText: null,
+          accountAvatar: null,
+        });
+    } catch (error) {
+      if (connectionQueue.current(current)) update({ error: errorText(error) });
+    }
+  });
+}
+
+async function syncFromPhone(account: string) {
+  const current = modelStore.get();
+  const attempt = activeAttempt;
+  if (current.selectedAccount !== account || current.status !== 'Đã kết nối · thử nghiệm' || current.phoneSync?.state === 'preparing' || current.phoneSync?.state === 'waiting' || current.phoneSync?.state === 'loading') return;
+  update({ phoneSync: { state: 'preparing', count: 0 } });
+  try {
+    await invoke('zalo_phone_sync', { account });
+  } catch {
+    if (activeAttempt === attempt && modelStore.get().selectedAccount === account)
+      update({ phoneSync: { state: 'error', count: 0 } });
+  }
+}
+async function refreshGroups(account: string | null) {
+  const current = modelStore.get();
+  if (!account || current.selectedAccount !== account) return;
+  if (current.status !== 'Đã kết nối · thử nghiệm') {
+    update({
+      groupSync: 'error',
+      groupSyncNote: null,
+      groupSyncError: 'Zalo chưa kết nối, hãy kết nối lại trước khi đồng bộ.',
+    });
+    return;
+  }
+  if (current.groupSync === 'loading') {
+    if (Date.now() - (current.groupSyncStartedAt ?? 0) < GROUP_SYNC_STUCK_MS) return;
+    update({ groupSync: 'error', groupSyncStartedAt: null, groupSyncError: GROUP_SYNC_STUCK_MESSAGE });
+  }
+  prefetchForce = true;
+  update({ groupSync: 'loading', groupSyncError: null, groupSyncNote: null, groupSyncStartedAt: Date.now() });
+  const attempt = activeAttempt;
+  try {
+    await invoke('zalo_groups_sync', { account });
+  } catch (error) {
+    if (activeAttempt !== attempt || modelStore.get().selectedAccount !== account) return;
+    update({
+      groupSync: 'error',
+      groupSyncStartedAt: null,
+      groupSyncError: typeof error === 'string' && error ? error : 'Không bắt đầu được đồng bộ nhóm. Hãy thử lại.',
+    });
+  }
+}
+
+export function ZaloConnect({
+  startOpen = false,
+  inline = false,
+  onClosed,
+}: { startOpen?: boolean; inline?: boolean; onClosed?: () => void } = {}) {
   const state = useZalo();
   const [open, setOpen] = useState(startOpen);
   const [signedOut, setSignedOut] = useState(new Set<string>());
   const [now, setNow] = useState(() => Date.now());
   const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const queue = useRef(connectionQueue);
   const desktop = hasNativeBridge();
   const active = state.status === 'Đã kết nối · thử nghiệm';
@@ -973,13 +1353,19 @@ export function ZaloConnect({ startOpen = false, onClosed }: { startOpen?: boole
     state.status === 'Đã quét, chờ xác nhận' ||
     state.status === 'Đang khôi phục kết nối…';
   useEffect(() => {
+    startZaloReadOnlySync();
+  }, []);
+  useEffect(() => {
     if (!startOpen && hasNativeBridge() && !loading) void loadAccounts();
   }, [startOpen, loading, state.status]);
   useEffect(() => {
-    if (open && !active && !dialog.current?.open) dialog.current?.showModal();
-  }, [open, active]);
+    if (open && !active && !inline && !dialog.current?.open) dialog.current?.showModal();
+  }, [open, active, inline]);
   useEffect(() => {
-    if (active && open) {
+    if (inline && open) heading.current?.focus();
+  }, [inline, open]);
+  useEffect(() => {
+    if (active && open && modelStore.get().status === state.status) {
       dialog.current?.close();
       setOpen(false);
     }
@@ -1001,7 +1387,11 @@ export function ZaloConnect({ startOpen = false, onClosed }: { startOpen?: boole
     const attemptId = crypto.randomUUID();
     activeAttempt = attemptId;
     update({
+      syncPromptAt: Date.now(),
       status: 'Đang tạo mã QR…',
+      messageSync: undefined,
+      phoneSync: undefined,
+      restoreFailed: false,
       qr: null,
       error: null,
       deadline: null,
@@ -1025,22 +1415,26 @@ export function ZaloConnect({ startOpen = false, onClosed }: { startOpen?: boole
     enqueue(async () => {
       try {
         await init();
-        // A reload can lose React state while the native worker remains alive.
-        await invoke('zalo_stop');
+        if (!queue.current.current(current)) return;
+        await invoke('zalo_stop', { qrOnly: true });
         if (!queue.current.current(current)) return;
         await invoke('zalo_start', { attemptId });
       } catch (error) {
-        if (queue.current.current(current)) update({ status: 'Kết nối thất bại', error: errorText(error) });
+        if (queue.current.current(current))
+          update({ status: 'Kết nối thất bại', syncPromptAt: null, error: errorText(error) });
       }
     });
   }
+  const restoreOrScan = useRestoreOrScan(state, openDialog);
   function openDialog() {
     if (!desktop) return;
     setOpen(true);
     connect();
   }
+  const started = useRef(false);
   useEffect(() => {
-    if (startOpen) {
+    if (startOpen && !started.current) {
+      started.current = true;
       if (desktop) connect();
       else setOpen(false);
     }
@@ -1051,26 +1445,7 @@ export function ZaloConnect({ startOpen = false, onClosed }: { startOpen?: boole
   function closeDialog() {
     setOpen(false);
     dialog.current?.close();
-    if (modelStore.get().status !== 'Đã kết nối · thử nghiệm') {
-      activeAttempt = null;
-      const current = queue.current.next();
-      enqueue(async () => {
-        try {
-          await invoke('zalo_stop');
-          if (queue.current.current(current))
-            update({
-              status: 'Đã ngắt kết nối',
-              qr: null,
-              deadline: null,
-              accountName: null,
-              accountStatusText: null,
-              accountAvatar: null,
-            });
-        } catch (error) {
-          if (queue.current.current(current)) update({ error: errorText(error) });
-        }
-      });
-    }
+    cancelZaloConnect();
   }
   function disconnect(account?: string) {
     const current = queue.current.next();
@@ -1137,8 +1512,71 @@ export function ZaloConnect({ startOpen = false, onClosed }: { startOpen?: boole
       update({ error: errorText(error) });
     }
   }
+  const content = (
+    <>
+      <button
+        type="button"
+        className="absolute top-2.5 right-3 size-11 cursor-pointer border-0 bg-transparent text-[28px]! text-[#475467]! dark:text-[#98a2b3]!"
+        aria-label="Đóng"
+        onClick={closeDialog}
+      >
+        ×
+      </button>
+      <h2 id="zalo-dialog-title" ref={heading} tabIndex={-1} className="outline-none">
+        {inline ? 'Kết nối Zalo' : 'Kết nối Zalo cá nhân'}
+      </h2>
+      {!state.error && (state.qr || state.status === 'Đã quét, chờ xác nhận') && (
+        <p className="text-base leading-[1.6] text-[#475467] dark:text-[#98a2b3]">
+          {state.qr ? 'Quét mã QR bằng ứng dụng Zalo trên điện thoại.' : 'Xác nhận đăng nhập trên ứng dụng Zalo.'}
+        </p>
+      )}
+      {state.qr && !state.error ? (
+        <img
+          className="mx-auto my-[18px] aspect-square w-52 max-w-full shrink-0 rounded-lg border border-[#e4e7ec] bg-white object-contain"
+          src={state.qr}
+          alt="Mã QR đăng nhập Zalo"
+        />
+      ) : loading ? (
+        <div className={qrPlaceholder} role="status">
+          <span
+            className="size-7 animate-[zalo-spin_1s_linear_infinite] rounded-full border-3 border-[#dbeafe] border-t-[#0068ff] motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {state.status}
+        </div>
+      ) : (
+        <div className={qrPlaceholder} role="status">
+          {state.status}
+        </div>
+      )}
+      {(loading || state.qr || (state.error && state.deadline !== null)) && (
+        <p className="mt-2 mb-3.5 text-[15px] leading-[1.6] text-[#475467] [&_strong]:text-[#101828] dark:text-[#98a2b3] dark:[&_strong]:text-[#f2f4f7] [&_strong]:tabular-nums">
+          Thời gian chờ:{' '}
+          <strong aria-label={`Còn ${Math.floor(seconds / 60)} phút ${seconds % 60} giây`}>{countdown}</strong>
+        </p>
+      )}
+      {state.error && (
+        <p
+          className="rounded-lg bg-[#fef3f2] p-2.5 dark:bg-[#3b1d1a] dark:text-[#fda29b] text-left text-base leading-[1.6] text-[#b42318]"
+          role="alert"
+        >
+          {state.error}
+        </p>
+      )}
+      {!loading && !state.qr && !active && (
+        <button type="button" className={`${qrButton}`} onClick={connect}>
+          Thử lại
+        </button>
+      )}
+      <div className={ui.dialogActions + (inline ? ' mt-5 justify-center!' : ' mt-5')}>
+        <button type="button" className={`${qrButton}`} onClick={closeDialog}>
+          {inline ? 'Hủy' : 'Đóng'}
+        </button>
+      </div>
+    </>
+  );
   return (
-    <div>
+    <div className={inline ? 'contents' : undefined}>
       {!startOpen && (
         <>
           <div className={ui.connectToolbar}>
@@ -1158,7 +1596,7 @@ export function ZaloConnect({ startOpen = false, onClosed }: { startOpen?: boole
             const image = state.accountAvatars[account.id] || (current && active ? state.accountAvatar : undefined);
             const name = account.name || (current && state.accountName) || 'Zalo …' + account.id.slice(-4);
             return (
-              <article key={account.id} className={ui.accountCard}>
+              <article key={account.id} className={ui.accountCard + ' flex-wrap'}>
                 <span className={ui.accountAvatar}>{image ? <img src={image} alt="" /> : name.slice(0, 1)}</span>
                 <div className={ui.accountInfo}>
                   <strong>{name}</strong>
@@ -1175,12 +1613,28 @@ export function ZaloConnect({ startOpen = false, onClosed }: { startOpen?: boole
                 </div>
                 <div className={ui.accountActions}>
                   <AccountChatSettings account={'zalo:' + account.id} name={name} />
+                  <ZaloSyncStatus
+                    name={name}
+                    selected={current}
+                    connected={current && active}
+                    groupSync={current ? state.groupSync : 'idle'}
+                    groupSyncError={current ? state.groupSyncError : null}
+                    groupSyncNote={current ? state.groupSyncNote : null}
+                    groupSyncAt={current ? state.groupSyncAt : null}
+                    phoneSync={current && active ? state.phoneSync : undefined}
+                    messageSync={current && active ? state.messageSync : undefined}
+                    prefetch={current ? state.prefetch : null}
+                    cacheStatus={current ? state.cacheStatus : 'none'}
+                    sessionWarning={current ? state.sessionWarning : null}
+                    onSyncFromPhone={() => syncFromPhone(account.id)}
+                    onRefreshGroups={() => refreshGroups(account.id)}
+                  />
                   {!(current && active) && !account.connected && (
                     <button
                       type="button"
                       className={ui.btnSecondary}
                       disabled={loading || !desktop}
-                      onClick={() => (signedOut.has(account.id) ? openDialog() : switchAccount(account.id))}
+                      onClick={() => (signedOut.has(account.id) ? openDialog() : restoreOrScan(account.id))}
                     >
                       {signedOut.has(account.id) ? 'Đăng nhập' : 'Kết nối'}
                     </button>
@@ -1205,6 +1659,20 @@ export function ZaloConnect({ startOpen = false, onClosed }: { startOpen?: boole
               {state.error}
             </p>
           )}
+          {desktop && state.error && !open && (state.selectedAccount || state.error === SESSION_EXPIRED_ERROR) && (
+            <button
+              type="button"
+              className={ui.btnSecondary}
+              disabled={loading}
+              onClick={() =>
+                state.selectedAccount && state.error !== SESSION_EXPIRED_ERROR
+                  ? restoreOrScan(state.selectedAccount)
+                  : openDialog()
+              }
+            >
+              {state.selectedAccount && state.error !== SESSION_EXPIRED_ERROR ? 'Kết nối lại' : 'Quét lại mã QR'}
+            </button>
+          )}
           {state.sessionWarning && (
             <p className={ui.settingsError} role="status">
               {state.sessionWarning}
@@ -1220,73 +1688,38 @@ export function ZaloConnect({ startOpen = false, onClosed }: { startOpen?: boole
           )}
         </>
       )}
-      {open && (
-        <dialog
-          ref={dialog}
-          className={
-            ui.dialog +
-            ' relative w-[min(460px,calc(100%-32px))]! text-center [&_h2]:mx-8! [&_h2]:mt-1! [&_h2]:mb-3! [&_h2]:text-[22px]! [&_h2]:leading-[1.35]'
-          }
-          aria-labelledby="zalo-dialog-title"
-          onCancel={(event) => {
-            event.preventDefault();
-            closeDialog();
-          }}
-        >
-          <button
-            type="button"
-            className="absolute top-2.5 right-3 size-11 cursor-pointer border-0 bg-transparent text-[28px]! text-[#475467]!"
-            aria-label="Đóng"
-            onClick={closeDialog}
+      {open &&
+        (inline ? (
+          <section
+            className="relative m-auto flex w-[min(460px,calc(100%-32px))] min-w-0 shrink-0 flex-col rounded-2xl border border-[#e4e7ec] bg-white p-6 text-center shadow-sm dark:border-[#344054] dark:bg-[#1d2939] [&_h2]:mx-8! [&_h2]:mt-1! [&_h2]:mb-3! [&_h2]:text-[22px]! [&_h2]:leading-[1.35]"
+            role="region"
+            aria-label="Kết nối Zalo bằng mã QR"
+            aria-live="polite"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                closeDialog();
+              }
+            }}
           >
-            ×
-          </button>
-          <h2 id="zalo-dialog-title">Kết nối Zalo cá nhân</h2>
-          {state.qr && !state.error ? (
-            <>
-              <p className="text-base leading-[1.6] text-[#475467]">Quét mã QR bằng ứng dụng Zalo trên điện thoại.</p>
-              <img
-                className="mx-auto my-[18px] size-52 rounded-lg border border-[#e4e7ec]"
-                src={state.qr}
-                alt="Mã QR đăng nhập Zalo"
-              />
-            </>
-          ) : loading ? (
-            <div className={qrPlaceholder} role="status">
-              <span
-                className="size-7 animate-[zalo-spin_1s_linear_infinite] rounded-full border-3 border-[#dbeafe] border-t-[#0068ff] motion-reduce:animate-none"
-                aria-hidden="true"
-              />
-              {state.status}
-            </div>
-          ) : (
-            <div className={qrPlaceholder} role="status">
-              {state.status}
-            </div>
-          )}
-          {(loading || state.qr || (state.error && state.deadline !== null)) && (
-            <p className="mt-2 mb-3.5 text-[15px] leading-[1.6] text-[#475467] [&_strong]:text-[#101828] [&_strong]:tabular-nums">
-              Thời gian chờ:{' '}
-              <strong aria-label={`Còn ${Math.floor(seconds / 60)} phút ${seconds % 60} giây`}>{countdown}</strong>
-            </p>
-          )}
-          {state.error && (
-            <p className="rounded-lg bg-[#fef3f2] p-2.5 text-left text-base leading-[1.6] text-[#b42318]" role="alert">
-              {state.error}
-            </p>
-          )}
-          {!loading && !state.qr && !active && (
-            <button type="button" className={`${qrButton}`} onClick={connect}>
-              Thử lại
-            </button>
-          )}
-          <div className={ui.dialogActions + ' mt-5'}>
-            <button type="button" className={`${qrButton}`} onClick={closeDialog}>
-              Đóng
-            </button>
-          </div>
-        </dialog>
-      )}
+            {content}
+          </section>
+        ) : (
+          <dialog
+            ref={dialog}
+            className={
+              ui.dialog +
+              ' relative w-[min(460px,calc(100%-32px))]! text-center [&_h2]:mx-8! [&_h2]:mt-1! [&_h2]:mb-3! [&_h2]:text-[22px]! [&_h2]:leading-[1.35]'
+            }
+            aria-labelledby="zalo-dialog-title"
+            onCancel={(event) => {
+              event.preventDefault();
+              closeDialog();
+            }}
+          >
+            {content}
+          </dialog>
+        ))}
     </div>
   );
 }
@@ -1294,16 +1727,22 @@ const VIDEO = /\.(mp4|mov|webm|m4v)$/i;
 async function fetchAttachment(
   thread: Pick<Message, 'threadId' | 'group'>,
   messageId: string,
+  expectedAccount?: string,
+  maximumBytes?: number,
 ): Promise<{ filename: string; bytes: Uint8Array<ArrayBuffer> }> {
   if (modelStore.get().status !== 'Đã kết nối · thử nghiệm') throw new Error('Zalo chưa kết nối.');
+  if (expectedAccount && modelStore.get().selectedAccount !== expectedAccount) throw new Error('Tài khoản Zalo đã thay đổi.');
   const result = await invoke<{ filename: string; data: string; size: number }>('zalo_download_attachment', {
     threadId: thread.threadId,
     group: thread.group,
     messageId,
+    ...(expectedAccount ? { account: expectedAccount } : {}),
+    ...(maximumBytes ? { maxBytes: maximumBytes } : {}),
   });
+  if (expectedAccount && modelStore.get().selectedAccount !== expectedAccount) throw new Error('Tài khoản Zalo đã thay đổi.');
   if (typeof result.data !== 'string' || typeof result.filename !== 'string')
     throw new Error('Tệp trả về không hợp lệ.');
-  const limit = VIDEO.test(result.filename) ? 64 * 1024 * 1024 : 8 * 1024 * 1024;
+  const limit = Math.min(VIDEO.test(result.filename) ? 64 * 1024 * 1024 : 8 * 1024 * 1024, maximumBytes ?? Infinity);
   if (result.data.length > Math.ceil(limit / 3) * 4 + 8) throw new Error('Tệp vượt giới hạn dung lượng.');
   const binary = atob(result.data);
   if (binary.length > limit) throw new Error('Tệp vượt giới hạn dung lượng.');
@@ -1312,11 +1751,19 @@ async function fetchAttachment(
     bytes: Uint8Array.from(binary, (character) => character.charCodeAt(0)) as Uint8Array<ArrayBuffer>,
   };
 }
+/** Explicit preview of a TXT attachment, scoped to the account that owns the conversation. */
+export async function loadZaloText(thread: Pick<Message, 'threadId' | 'group'>, messageId: string, account: string): Promise<string> {
+  if (!/^\d{1,128}$/.test(account)) throw new Error('Chưa xác định tài khoản Zalo.');
+  const { filename, bytes } = await fetchAttachment(thread, messageId, account, MAX_TEXT_PREVIEW_BYTES);
+  if (!/\.txt$/i.test(filename)) throw new Error('Tệp không phải TXT.');
+  return decodeTextPreview(bytes);
+}
 export async function downloadZaloAttachment(
   thread: Pick<Message, 'threadId' | 'group'>,
   messageId: string,
+  expectedAccount?: string,
 ): Promise<void> {
-  const { filename, bytes } = await fetchAttachment(thread, messageId);
+  const { filename, bytes } = await fetchAttachment(thread, messageId, expectedAccount);
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
   const link = document.createElement('a');
   link.href = url;
@@ -1333,8 +1780,8 @@ function audioType(bytes: Uint8Array): string {
   return 'audio/mp4';
 }
 // Videos play inline from a temporary object URL; the caller revokes it.
-export async function loadZaloVideo(thread: Pick<Message, 'threadId' | 'group'>, messageId: string): Promise<string> {
-  const { filename, bytes } = await fetchAttachment(thread, messageId);
+export async function loadZaloVideo(thread: Pick<Message, 'threadId' | 'group'>, messageId: string, expectedAccount?: string): Promise<string> {
+  const { filename, bytes } = await fetchAttachment(thread, messageId, expectedAccount);
   return URL.createObjectURL(
     new Blob([bytes], {
       type: /\.webm$/i.test(filename)
@@ -1354,8 +1801,13 @@ export async function sendZaloText(
   text: string,
   quoteId?: string,
   replyTo?: { sender: string; text: string },
+  automated = false,
+  expectedAccount?: string,
 ): Promise<boolean> {
-  if (!text.trim() || modelStore.get().sending || modelStore.get().status !== 'Đã kết nối · thử nghiệm') return false;
+  touchUserActivity();
+  const account = modelStore.get().selectedAccount;
+  if ((automated && !expectedAccount) || (expectedAccount && account !== expectedAccount)) return false;
+  if (!account || !text.trim() || modelStore.get().sending || modelStore.get().status !== 'Đã kết nối · thử nghiệm') return false;
   const requestId = crypto.randomUUID();
   const message: Message = {
     threadId: thread.threadId,
@@ -1376,6 +1828,8 @@ export async function sendZaloText(
       text,
       requestId,
       quoteId: quoteId ?? null,
+      account,
+      automated,
     }).catch((event: Error | string) => {
       pending.delete(requestId);
       update({ error: errorText(event), sending: false });
@@ -1388,7 +1842,10 @@ export async function sendZaloFile(
   file: File,
   width?: number,
   height?: number,
+  expectedAccount?: string,
 ): Promise<boolean> {
+  touchUserActivity();
+  if (expectedAccount && modelStore.get().selectedAccount !== expectedAccount) return false;
   if (modelStore.get().status !== 'Đã kết nối · thử nghiệm' || modelStore.get().sending || !validChatFile(file))
     return false;
   const owner = modelStore.get().selectedAccount;
@@ -1414,6 +1871,10 @@ export async function sendZaloFile(
     modelStore.get().sending
   )
     return false;
+  let textPreview: { lines: string[]; truncated: boolean } | undefined;
+  if (/\.txt$/i.test(file.name)) {
+    try { textPreview = textPreviewFromBytes(Uint8Array.from(atob(data), (character) => character.charCodeAt(0))); } catch { /* Invalid text remains a normal file. */ }
+  }
   const requestId = crypto.randomUUID();
   const message: Message = {
     threadId: thread.threadId,
@@ -1430,6 +1891,7 @@ export async function sendZaloFile(
     pending.set(requestId, {
       message,
       resolve,
+      ...(textPreview ? { textPreview, owner, fileSize: file.size } : {}),
       preview:
         file.name === 'voice.m4a'
           ? 'data:audio/mp4;base64,' + data
@@ -1484,36 +1946,79 @@ export async function verifyDirect(threadId: string) {
   }
 }
 
-export function useZaloThread(thread: Pick<Message, 'threadId' | 'group'>) {
+export function useZaloThread(thread: Pick<Message, 'threadId' | 'group'> & { accountId?: string }) {
   const zalo = useZalo();
+  const scoped = isZaloPopupAccountActive(thread.accountId, zalo.selectedAccount);
   return {
-    threadProfiles: zalo.threadProfiles,
-    verifiedDirect: zalo.verifiedDirect,
+    threadProfiles: scoped ? zalo.threadProfiles : {},
+    verifiedDirect: scoped ? zalo.verifiedDirect : [],
     selectedAccount: zalo.selectedAccount,
-    messages: zalo.messages.filter((message) => message.threadId === thread.threadId && message.group === thread.group),
-    attachments: zalo.attachments,
-    connected: zalo.status === 'Đã kết nối · thử nghiệm',
+    messages: scoped ? zalo.messages.filter((message) => message.threadId === thread.threadId && message.group === thread.group) : [],
+    attachments: scoped ? zalo.attachments : {},
+    connected: scoped && zalo.status === 'Đã kết nối · thử nghiệm',
     sending: zalo.sending,
     error: zalo.error,
   };
 }
 
-export function ZaloInbox({ onOpenSettings, visible = true }: { onOpenSettings: () => void; visible?: boolean }) {
+export function ZaloInbox({ visible = true }: { onOpenSettings: () => void; visible?: boolean }) {
   const state = useZalo();
   const [addingAccount, setAddingAccount] = useState(false);
+  // Bumped only when the connect card opens, so closing it keeps the selected conversation mounted.
+  const [connectNonce, setConnectNonce] = useState(0);
+  const openConnect = () => {
+    setConnectNonce((n) => n + 1);
+    setAddingAccount(true);
+  };
+  const dismissConnect = () => {
+    if (!addingAccount) return;
+    cancelZaloConnect();
+    setAddingAccount(false);
+  };
+  const [syncPromptOpen, setSyncPromptOpen] = useState(false);
+  const syncPrompt = useRef<HTMLDialogElement>(null);
+  const syncConfirmBtn = useRef<HTMLButtonElement>(null);
+  const connected = state.status === 'Đã kết nối · thử nghiệm';
+  // A sync that never reports back must not keep the button disabled forever.
+  useEffect(() => {
+    if (state.groupSync !== 'loading') return;
+    const wait = Math.max(0, GROUP_SYNC_STUCK_MS - (Date.now() - (state.groupSyncStartedAt ?? Date.now())));
+    const timer = setTimeout(
+      () => update({ groupSync: 'error', groupSyncStartedAt: null, groupSyncError: GROUP_SYNC_STUCK_MESSAGE }),
+      wait,
+    );
+    return () => clearTimeout(timer);
+  }, [state.groupSync, state.groupSyncStartedAt]);
+  // Ask once after a user-initiated connect (valid for 5 minutes); waits until the inbox is visible.
+  useEffect(() => {
+    if (!visible || !connected || state.syncPromptAt === null) return;
+    const fresh = Date.now() - state.syncPromptAt <= SYNC_PROMPT_WINDOW_MS;
+    update({ syncPromptAt: null });
+    if (fresh) setSyncPromptOpen(true);
+  }, [visible, connected, state.syncPromptAt]);
+  useEffect(() => {
+    if (syncPromptOpen && visible && !syncPrompt.current?.open) {
+      syncPrompt.current?.showModal();
+      syncConfirmBtn.current?.focus();
+    }
+  }, [syncPromptOpen, visible]);
   // Loads the local cache, then reconnects the saved account once per session so new messages arrive without a click.
   // Only development builds can restore a session (they keep it in a local file); packaged builds never touch the OS keychain here.
   useEffect(() => {
     if (!hasNativeBridge()) return;
     void init()
+      .then(() => initialCache)
       .then(() => {
         if (modelStore.get().accounts.length > 0) return autoRestore();
       })
       .catch(() => {});
   }, []);
-  // Restoring reads the OS keychain, so it only runs on an explicit reconnect click; otherwise fall back to the QR page.
-  function reconnect() {
+  const restoreOrScan = useRestoreOrScan(state, openConnect);
+  function reconnect(account = modelStore.get().selectedAccount) {
+    if (account) return restoreOrScan(account);
+    if (state.restoreFailed) return openConnect();
     autoRestoreStarted = false;
+    update({ syncPromptAt: Date.now() });
     void autoRestore()
       .catch(() => {})
       .then(() => {
@@ -1521,20 +2026,31 @@ export function ZaloInbox({ onOpenSettings, visible = true }: { onOpenSettings: 
           modelStore.get().status !== 'Đã kết nối · thử nghiệm' &&
           modelStore.get().status !== 'Đang khôi phục kết nối…'
         )
-          onOpenSettings();
+          openConnect();
       });
   }
   const send = sendZaloText;
   const sendFile = sendZaloFile;
-  async function refreshGroups() {
-    if (modelStore.get().status !== 'Đã kết nối · thử nghiệm' || modelStore.get().groupSync === 'loading') return;
-    update({ groupSync: 'loading', groupSyncError: null });
-    try {
-      await invoke('zalo_groups_sync');
-    } catch {
-      update({ groupSync: 'error' });
-    }
+  function closeSyncPrompt() {
+    syncPrompt.current?.close();
+    setSyncPromptOpen(false);
   }
+  // Fills previews for groups that have no messages yet: first PREFETCH_MAX groups in the list order, one at a time.
+  // Groups carry no activity timestamp, so the list order is the only signal; groups with messages are skipped.
+  useEffect(() => {
+    if (!connected) {
+      prefetchedAccounts.clear();
+      prefetchForce = false;
+      return;
+    }
+    const account = state.selectedAccount;
+    if (!account || !state.groupSyncAt || (state.groupSync !== 'partial' && state.groupSync !== 'ready')) return;
+    if (!prefetchForce && prefetchedAccounts.has(account)) return;
+    if (prefetchRunning) return;
+    prefetchForce = false;
+    prefetchedAccounts.add(account);
+    void prefetchGroupHistory(account, loadHistory);
+  }, [connected, state.selectedAccount, state.groupSync, state.groupSyncAt]);
   async function loadHistory(threadId: string) {
     if (
       modelStore.get().status !== 'Đã kết nối · thử nghiệm' ||
@@ -1545,7 +2061,7 @@ export function ZaloInbox({ onOpenSettings, visible = true }: { onOpenSettings: 
       return;
     update({ history: { ...modelStore.get().history, [threadId]: 'loading' } });
     try {
-      await invoke('zalo_group_history', { threadId });
+      await invoke('zalo_group_history', { threadId, account: modelStore.get().selectedAccount });
     } catch {
       update({ history: { ...modelStore.get().history, [threadId]: 'error' } });
     }
@@ -1555,21 +2071,33 @@ export function ZaloInbox({ onOpenSettings, visible = true }: { onOpenSettings: 
       <ConversationZaloPersonalView
         friendNames={state.friendNames}
         visible={visible}
-        key={activeAttempt || 'offline'}
-        onOpenSettings={reconnect}
-        onAddAccount={() => setAddingAccount(true)}
+        key={addingAccount ? `qr:${connectNonce}` : activeAttempt || 'offline'}
+        onDismissConnect={dismissConnect}
+        connectPanel={
+          visible && addingAccount ? (
+            <ZaloConnect startOpen inline onClosed={() => setAddingAccount(false)} />
+          ) : undefined
+        }
+        onOpenSettings={() => reconnect()}
+        onAddAccount={() => openConnect()}
         accounts={state.accounts}
         selectedAccount={state.selectedAccount}
-        onSwitchAccount={switchAccount}
+        onSwitchAccount={(id) => {
+          if (state.accounts.some((item) => item.id === id && !item.connected)) reconnect(id);
+          else void switchAccount(id);
+        }}
         otherAccounts={state.otherAccounts}
         friends={state.friends}
         accountAvatars={state.accountAvatars}
         onLoadAllAccounts={() => loadOtherAccounts()}
+        otherThreads={state.otherThreads}
+        onOpenOtherThread={openOtherThread}
         accountName={state.accountName}
         accountAvatar={state.accountAvatar}
         threadProfiles={state.threadProfiles}
         attachments={state.attachments}
         onDownloadAttachment={downloadZaloAttachment}
+        onLoadTextAttachment={loadZaloText}
         onLoadVideo={loadZaloVideo}
         cacheStatus={state.cacheStatus}
         verifiedGroups={state.verifiedGroups}
@@ -1577,25 +2105,65 @@ export function ZaloInbox({ onOpenSettings, visible = true }: { onOpenSettings: 
         directVerification={state.directVerification}
         onVerifyDirect={verifyDirect}
         groups={state.groups}
-        groupSync={state.groupSync}
-        groupSyncError={state.groupSyncError}
-        onRefreshGroups={refreshGroups}
         history={state.history}
         onSelectThread={(thread) => {
           update({ selectedThread: `${thread.group ? 'group' : 'user'}:${thread.threadId}` });
+          loadSelectedHistory();
           if (!thread.group) void verifyDirect(thread.threadId);
         }}
         onLoadHistory={loadHistory}
         status={state.status}
         messages={state.messages}
-        sessionWarning={state.sessionWarning}
         notice={state.notice}
         error={hasNativeBridge() ? state.error : null}
         sending={state.sending}
         onSend={send}
         onSendFile={sendFile}
       />
-      {visible && addingAccount && <ZaloConnect startOpen onClosed={() => setAddingAccount(false)} />}
+      {visible && syncPromptOpen && (
+        <dialog
+          ref={syncPrompt}
+          className={ui.dialog}
+          aria-labelledby="zalo-sync-title"
+          aria-describedby="zalo-sync-info"
+          onCancel={(event) => {
+            event.preventDefault();
+            closeSyncPrompt();
+          }}
+        >
+          <h2 className="mb-2 text-[17px]! font-semibold text-(--ink)" id="zalo-sync-title">
+            Đồng bộ tin nhắn Zalo?
+          </h2>
+          <p className="mb-5 text-sm leading-normal text-(--muted)" id="zalo-sync-info">
+            Tải tin nhắn gần đây và danh sách nhóm từ Zalo. Chỉ đọc, không gửi gì tới Zalo.
+          </p>
+          {state.groupSync === 'loading' && (
+            <p className="mb-3 text-xs text-(--muted)" role="status">
+              Đang đồng bộ nhóm…
+            </p>
+          )}
+          <footer className="mt-1 flex justify-end gap-2 max-[420px]:flex-col-reverse">
+            <button
+              type="button"
+              className={`${syncPromptBtn} border-(--line) bg-transparent text-(--ink) hover:bg-black/5 dark:hover:bg-white/10`}
+              onClick={closeSyncPrompt}
+            >
+              Để sau
+            </button>
+            <button
+              type="button"
+              ref={syncConfirmBtn}
+              className={`${syncPromptBtn} bg-(--focus) text-white dark:bg-(--blue-dark)`}
+              onClick={() => {
+                closeSyncPrompt();
+                void refreshGroups(modelStore.get().selectedAccount);
+              }}
+            >
+              Đồng bộ
+            </button>
+          </footer>
+        </dialog>
+      )}
     </>
   );
 }

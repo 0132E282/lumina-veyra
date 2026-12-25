@@ -71,8 +71,34 @@ impl Store {
         if ids.len() > 100 { return Err(StoreError::InvalidInput("too many zalo accounts")); }
         Ok(ids)
     }
+    /// Removes everything stored for one Zalo account (cache, profiles, pictures, contacts) in one transaction.
+    /// Rows are found by following the foreign keys from `accounts`, so tables added later are covered too.
+    pub fn delete_zalo_account(&self, remote_account: &str) -> Result<()> {
+        if !valid_id(remote_account) { return Err(StoreError::InvalidInput("zalo account")); }
+        let mut conn = self.conn.lock().map_err(|_| StoreError::Io("cache lock".into()))?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let ids = {
+            let mut query = tx.prepare("SELECT id FROM accounts WHERE provider='zalo' AND account_kind='personal' AND remote_user_id=?1")?;
+            let rows = query.query_map([remote_account], |row| row.get::<_, String>(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+            rows
+        };
+        for id in ids {
+            delete_rows(&tx, "accounts", "id = ?1", &id, &mut Vec::new())?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
     /// All rows are scoped to a backend-validated provider identity and committed atomically.
     pub fn upsert_zalo_cache(&self, remote_account: &str, display_name: Option<&str>, groups: &[ZaloCachedGroup], messages: &[ZaloCachedMessage], replace_groups: bool) -> Result<()> {
+        self.write_zalo_cache(remote_account, display_name, groups, messages, replace_groups, false).map(|_| ())
+    }
+
+    /// Phone history fills gaps only. Never replace an existing message or its richer attachment metadata.
+    pub fn import_zalo_history(&self, account: &str, messages: &[ZaloCachedMessage]) -> Result<usize> {
+        self.write_zalo_cache(account, None, &[], messages, false, true)
+    }
+
+    fn write_zalo_cache(&self, remote_account: &str, display_name: Option<&str>, groups: &[ZaloCachedGroup], messages: &[ZaloCachedMessage], replace_groups: bool, missing_only: bool) -> Result<usize> {
         if !valid_id(remote_account) || groups.len() > 500 || messages.len() > 50 || groups.iter().any(|g| !valid_id(&g.id)) || messages.iter().any(|m| !valid_id(&m.thread_id) || m.id.is_empty() || m.id.len() > 128 || !m.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || m.text.len() > 100_000 || m.sender.len() > 1024 || m.sender_id.as_deref().is_some_and(|id| !valid_id(id)) || !matches!(m.kind.as_deref(), None | Some("file") | Some("image"))) { return Err(StoreError::InvalidInput("zalo cache")); }
         let mut conn = self.conn.lock().map_err(|_| StoreError::Io("cache lock".into()))?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -86,14 +112,20 @@ impl Store {
             let id = format!("zalo-conv:{}", super::sha256_hex(format!("{}:{account}:{remote}", account.len()).as_bytes()));
             tx.execute("INSERT INTO conversations(id,account_id,remote_id,kind,subject,zalo_membership) VALUES (?1,?2,?3,'group',?4,'active') ON CONFLICT(account_id,remote_id) DO UPDATE SET subject=COALESCE(excluded.subject,conversations.subject),zalo_membership='active'", params![id, account, remote, group.name])?;
         }
+        let mut written = 0;
         for m in messages {
+            if missing_only {
+                let remote = format!("{}:{}", thread_remote(m.group, &m.thread_id), m.id);
+                if tx.query_row("SELECT EXISTS(SELECT 1 FROM messages WHERE account_id=?1 AND remote_id=?2)", params![account, remote], |row| row.get::<_, bool>(0))? { continue; }
+            }
+            written += 1;
             let timestamp = m.timestamp.parse::<i64>().ok().filter(|t| *t > 0).and_then(|t| if t < 1_000_000_000_000 { t.checked_mul(1000) } else { Some(t) });
             let mut participant: Option<String> = None;
             if !m.own { if let Some(sender_id) = m.sender_id.as_deref().filter(|id| *id != remote_account) {
                 let profile_id = format!("zalo-profile:{}", super::sha256_hex(format!("{}:{account}:{sender_id}", account.len()).as_bytes()));
                 participant = Some(tx.query_row(
                     "INSERT INTO participants(id,account_id,remote_id,display_name) VALUES (?1,?2,?3,?4)
-                     ON CONFLICT(account_id,remote_id) DO UPDATE SET display_name=excluded.display_name RETURNING id",
+                     ON CONFLICT(account_id,remote_id) DO UPDATE SET display_name=COALESCE(NULLIF(excluded.display_name,''),participants.display_name) RETURNING id",
                     params![profile_id, account, sender_id, m.sender], |row| row.get(0))?);
                 tx.execute("INSERT INTO profiles(id,social_account_id,provider_contact_id,display_name,observed_at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(social_account_id,provider_contact_id) DO UPDATE SET display_name=excluded.display_name,observed_at=excluded.observed_at WHERE excluded.display_name IS NOT NULL AND (profiles.display_name IS NULL OR excluded.observed_at > profiles.observed_at)", params![profile_id, social_account, sender_id, if m.sender.is_empty() { None } else { Some(m.sender.as_str()) }, timestamp.unwrap_or(0)])?;
             } }
@@ -107,11 +139,18 @@ impl Store {
         }
         tx.execute("INSERT INTO sync_states(account_id,resource_scope,last_success_at,state) VALUES (?1,'zalo_cache',?2,'partial') ON CONFLICT(account_id,resource_scope) DO UPDATE SET last_success_at=excluded.last_success_at,state='partial'", params![account, now_ms()])?;
         tx.commit()?;
-        Ok(())
+        Ok(written)
     }
 
     pub fn zalo_cache(&self, remote_account: Option<&str>) -> Result<Option<ZaloSnapshot>> {
+        self.zalo_cache_scoped(remote_account, None, None)
+    }
+
+    /// `thread` ("u:<id>" or "g:<id>") limits the snapshot to one conversation (no groups, newest `limit` messages, via idx_messages_conversation).
+    pub fn zalo_cache_scoped(&self, remote_account: Option<&str>, thread: Option<&str>, limit: Option<u32>) -> Result<Option<ZaloSnapshot>> {
         if remote_account.is_some_and(|id| !valid_id(id)) { return Err(StoreError::InvalidInput("zalo account")); }
+        if thread.is_some_and(|t| !t.split_once(':').is_some_and(|(kind, id)| matches!(kind, "u" | "g") && valid_id(id))) { return Err(StoreError::InvalidInput("zalo thread")); }
+        let limit = limit.unwrap_or(1000).clamp(1, 1000);
         let conn = self.conn.lock().map_err(|_| StoreError::Io("cache lock".into()))?;
         let version: i64 = conn.query_row("SELECT COALESCE(MAX(version),0) FROM schema_migrations", [], |row| row.get(0))?;
         let account_query = if version >= 3 {
@@ -124,10 +163,12 @@ impl Store {
         let membership: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('conversations') WHERE name='zalo_membership')", [], |row| row.get(0))?;
         let group_query = if membership { "SELECT remote_id,subject FROM conversations WHERE account_id=?1 AND kind='group' AND remote_id LIKE 'g:%' AND zalo_membership<>'removed' AND deleted_at IS NULL ORDER BY last_activity_at DESC,id LIMIT 500" } else { "SELECT remote_id,subject FROM conversations WHERE account_id=?1 AND kind='group' AND remote_id LIKE 'g:%' AND deleted_at IS NULL ORDER BY last_activity_at DESC,id LIMIT 500" };
         let mut query = conn.prepare(group_query)?;
-        let groups = query.query_map([&account], |r| { let remote: String = r.get(0)?; Ok(ZaloCachedGroup { id: remote.strip_prefix("g:").unwrap_or("").to_owned(), name: r.get(1)? }) })?.collect::<std::result::Result<Vec<_>, _>>()?;
+        let groups = if thread.is_some() { Vec::new() } else { query.query_map([&account], |r| { let remote: String = r.get(0)?; Ok(ZaloCachedGroup { id: remote.strip_prefix("g:").unwrap_or("").to_owned(), name: r.get(1)? }) })?.collect::<std::result::Result<Vec<_>, _>>()? };
         let message_query = if membership { "SELECT c.remote_id,m.remote_id,m.sender_display,m.text,m.remote_at,m.direction,m.content_kind,p.remote_id FROM messages m LEFT JOIN participants p ON p.account_id=m.account_id AND p.id=m.sender_id JOIN conversations c ON c.id=m.conversation_id AND c.account_id=m.account_id WHERE m.account_id=?1 AND (c.remote_id LIKE 'u:%' OR (c.remote_id LIKE 'g:%' AND c.zalo_membership<>'removed')) AND m.remote_id IS NOT NULL AND m.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY m.remote_at DESC,m.id DESC LIMIT 1000" } else { "SELECT c.remote_id,m.remote_id,m.sender_display,m.text,m.remote_at,m.direction,m.content_kind,p.remote_id FROM messages m LEFT JOIN participants p ON p.account_id=m.account_id AND p.id=m.sender_id JOIN conversations c ON c.id=m.conversation_id AND c.account_id=m.account_id WHERE m.account_id=?1 AND (c.remote_id LIKE 'u:%' OR c.remote_id LIKE 'g:%') AND m.remote_id IS NOT NULL AND m.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY m.remote_at DESC,m.id DESC LIMIT 1000" };
-        let mut query = conn.prepare(message_query)?;
-        let messages = query.query_map([&account], |r| {
+        let message_query = message_query.replacen(" ORDER BY m.remote_at", if thread.is_some() { " AND c.remote_id=?2 ORDER BY m.remote_at" } else { " ORDER BY m.remote_at" }, 1).replace("LIMIT 1000", &format!("LIMIT {limit}"));
+        let mut query = conn.prepare(&message_query)?;
+        let args: Vec<&str> = std::iter::once(account.as_str()).chain(thread).collect();
+        let messages = query.query_map(rusqlite::params_from_iter(args), |r| {
             let remote: String = r.get(0)?; let identity: String = r.get(1)?;
             let (kind, thread_id) = remote.split_once(':').unwrap_or(("", ""));
             let id = identity.strip_prefix(&format!("{remote}:")).unwrap_or("").to_owned();
@@ -138,10 +179,68 @@ impl Store {
     }
 }
 
+/// Deletes the rows of `table` matching `condition` (one bound text parameter) after deleting every row that references them.
+fn delete_rows(tx: &rusqlite::Transaction<'_>, table: &str, condition: &str, value: &str, path: &mut Vec<String>) -> Result<()> {
+    if path.len() > 8 { return Err(StoreError::InvalidInput("foreign key depth")); }
+    path.push(table.to_owned());
+    let tables = {
+        let mut query = tx.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")?;
+        let rows = query.query_map([], |row| row.get::<_, String>(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+        rows
+    };
+    for child in tables {
+        if child == table || path.contains(&child) { continue; }
+        let mut keys: Vec<(i64, String, Option<String>)> = Vec::new();
+        {
+            let mut query = tx.prepare(&format!("SELECT id, \"from\", \"to\" FROM pragma_foreign_key_list('{}') WHERE \"table\" = ?1 ORDER BY id, seq", child.replace('\'', "''")))?;
+            let rows = query.query_map([table], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?)))?;
+            for row in rows { keys.push(row?); }
+        }
+        let mut index = 0;
+        while index < keys.len() {
+            let group = keys[index].0;
+            let mut end = index;
+            while end < keys.len() && keys[end].0 == group { end += 1; }
+            let columns = &keys[index..end];
+            index = end;
+            let from = columns.iter().map(|(_, from, _)| format!("\"{from}\"")).collect::<Vec<_>>().join(",");
+            let target = columns.iter().map(|(_, _, to)| format!("\"{}\"", to.clone().unwrap_or_else(|| "rowid".into()))).collect::<Vec<_>>().join(",");
+            let sub = format!("SELECT {target} FROM \"{table}\" WHERE {condition}");
+            let child_condition = format!("({from}) IN ({sub})");
+            delete_rows(tx, &child, &child_condition, value, path)?;
+        }
+    }
+    tx.execute(&format!("DELETE FROM \"{table}\" WHERE {condition}"), [value])?;
+    path.pop();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     fn message(id: &str, text: &str) -> ZaloCachedMessage { ZaloCachedMessage { thread_id: "123".into(), group: true, id: id.into(), sender: "An".into(), sender_id: None, unsupported: false, text: text.into(), timestamp: "1700000000".into(), own: false, kind: None } }
+    #[test]
+    fn phone_sync_only_inserts_missing_rows_for_the_requested_account() {
+        let store = Store::open_in_memory().unwrap();
+        let direct = |text| ZaloCachedMessage { group: false, ..message("1", text) };
+        assert_eq!(store.import_zalo_history("101", &[direct("original")]).unwrap(), 1);
+        assert_eq!(store.import_zalo_history("101", &[direct("duplicate")]).unwrap(), 0);
+        assert_eq!(store.import_zalo_history("202", &[direct("other")]).unwrap(), 1);
+        assert_eq!(store.zalo_cache(Some("101")).unwrap().unwrap().messages[0].text, "original");
+        assert_eq!(store.zalo_cache(Some("202")).unwrap().unwrap().messages[0].text, "other");
+    }
+    #[test]
+    fn deleting_an_account_removes_only_its_rows() {
+        let store = Store::open_in_memory().unwrap();
+        store.upsert_zalo_cache("101", Some("A"), &[ZaloCachedGroup { id: "123".into(), name: Some("G".into()) }], &[message("1", "A")], false).unwrap();
+        store.upsert_zalo_cache("202", Some("B"), &[], &[message("1", "B")], false).unwrap();
+        store.delete_zalo_account("101").unwrap();
+        assert!(store.zalo_cache(Some("101")).unwrap().is_none());
+        assert_eq!(store.zalo_cache(Some("202")).unwrap().unwrap().messages[0].text, "B");
+        assert_eq!(store.zalo_account_ids().unwrap(), vec!["202".to_string()]);
+        store.delete_zalo_account("999").unwrap();
+        assert!(store.delete_zalo_account("abc").is_err());
+    }
     #[test]
     fn account_scopes_and_upserts_are_isolated() {
         let store = Store::open_in_memory().unwrap();
@@ -156,6 +255,19 @@ mod tests {
         assert_eq!(b.messages.len(), 1); assert_eq!(b.messages[0].text, "B"); assert_eq!(b.groups[0].name.as_deref(), Some("Group B"));
         assert_eq!(a.messages[0].timestamp, "1700000000000");
         assert!(store.zalo_cache(Some("303")).unwrap().is_none());
+    }
+    #[test]
+    fn scoped_load_returns_one_thread_newest_first_and_limited() {
+        let store = Store::open_in_memory().unwrap();
+        let mut other = message("9", "other"); other.thread_id = "456".into();
+        store.upsert_zalo_cache("101", None, &[], &[message("1", "a"), message("2", "b"), other], false).unwrap();
+        let scoped = store.zalo_cache_scoped(Some("101"), Some("g:123"), Some(1)).unwrap().unwrap();
+        assert!(scoped.groups.is_empty());
+        assert_eq!(scoped.messages.len(), 1);
+        assert_eq!(scoped.messages[0].thread_id, "123");
+        assert_eq!(store.zalo_cache_scoped(Some("101"), Some("g:123"), None).unwrap().unwrap().messages.len(), 2);
+        assert!(store.zalo_cache_scoped(Some("101"), Some("x:1"), None).is_err());
+        assert!(store.zalo_cache_scoped(Some("101"), Some("g:../1"), None).is_err());
     }
     #[test]
     fn group_senders_survive_cache_and_keep_account_scope() {

@@ -38,8 +38,8 @@ Acceptance evidence goes to tests/native/zalo-acceptance.md (all rows currently 
 
 Install Node 18 or newer and run `npm install --prefix workers/personal/zalo` from the
 project root, then start the desktop development build. Node must be on the desktop
-process PATH. The checked-in `dist/adapter.js` is generated from `src/adapter.ts`;
-regenerate it with the root TypeScript compiler after editing the adapter. Packaged
+process PATH. The ignored `dist/adapter.js` is generated from `src/adapter.ts` by `npm run dev` and
+`npm run build`; run `npm run build:zalo-worker` after editing the adapter when starting the worker separately. Packaged
 builds report that this connector is unavailable.
 
 The prototype caches collected conversations and text messages in the application's
@@ -69,13 +69,19 @@ inherits its parent ACL; an explicit Windows ACL has not been implemented or ver
 After connection it requests up to 500
 group memberships and fetches names in batches of 50. Selecting a group requests one
 page of up to 50 recent messages; only text messages are shown and history may be
-filtered or incomplete. The installed library exposes a phone-assisted `syncMessages` API, but Lumina does not
-enable it: the current library downloads and executes a provider WebAssembly module
-at runtime without a locally pinned digest. Its redistribution rights and trusted
-version have not been verified. The phone must be online and may require confirmation.
-Individual chats currently appear only from messages observed in the current session
-or previously cached messages. None of this has been verified
-against a real account. Sending one PNG, JPG, PDF or UTF-8 TXT up to
+filtered or incomplete. At connection and on manual refresh the listener requests recent direct and group messages.
+Repeated cursors, timeouts and the 20-page limit stop each pass. The provider may return no earlier history.
+
+The separate phone sync button requests the last 14 days for the active account through zca-js.
+The user may need to approve on the phone. Only personal messages with resolved identities and
+global ids are imported into the account's SQLite cache. Existing rows are preserved.
+Recognized media are shown as labels. The phone transfer can include other conversations,
+which are discarded by the worker. No provider module is redistributed. The worker verifies
+the downloaded WebAssembly with a pinned SHA-256 digest before loading it. The postinstall
+script adds the missing wasm-bindgen error constructor to zca-js 2.4.0. If the module changes,
+verify compatibility before updating the pin. The end-to-end phone flow still requires a live test.
+
+Sending one PNG, JPG, PDF or UTF-8 TXT up to
 1 MB is an unverified prototype; the UI passes file bytes, never a local path, and the
 native boundary validates the conversation, size, name and permitted file signatures.
 Only sends acknowledged in the current session appear in the shared-file list. Live stickers use the message image or Zalo sticker catalogue. The native layer validates

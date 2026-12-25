@@ -19,7 +19,7 @@ const SLOTS_FILE: &str = "discord-personal-slots.json";
 const MAX_THREADS: usize = 40;
 const MAX_MESSAGES: usize = 50;
 const MAX_GUILDS: usize = 100;
-const MAX_CHANNELS: usize = 200;
+const MAX_CHANNELS: usize = 400;
 const MAX_TEXT_CHARS: usize = 2000;
 const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
 const DUPLICATE_ACCOUNT: &str = "Tài khoản Discord này đã được kết nối ở một tài khoản Discord cá nhân khác trong Lumina.";
@@ -75,8 +75,8 @@ const SCRIPT: &str = r##"(() => {
   })).then(list => list.filter(guild => /^\d{5,25}$/.test(guild.id) && guild.name).slice(0, 100));
   // Channels come in page order under their category header; threads and forum posts (listed under their parent channel) are indented one step further.
   // Rows are found by their link, wherever the page puts it, so a thread entry counts even when its wrapper carries no list id.
-  const channelsOf = (guildId) => {
-    const out = [], seen = new Set();
+  const channelsOf = (guildId, why) => {
+    const out = [], seen = new Set(), tally = (key) => { if (why) why[key] = (why[key] || 0) + 1; };
     let section = '', base = Infinity;
     const list = document.querySelector('[data-list-id="channels"]') || document;
     const rows = [...list.querySelectorAll('[data-list-item-id^="channels___"], a[href^="/channels/"]')]
@@ -87,18 +87,49 @@ const SCRIPT: &str = r##"(() => {
       const link = linkOf(row);
       if (!link) { if (row.hasAttribute('aria-expanded')) section = plain(row.getAttribute('aria-label') || firstLine(row)).slice(0, 80); continue; }
       const match = /^\/channels\/(\d{5,25})\/(\d{5,25})$/.exec(link.getAttribute('href') || '');
-      if (!match || match[1] !== guildId || seen.has(match[2])) continue;
+      if (!match || match[1] !== guildId) { tally('badHref'); continue; }
+      if (seen.has(match[2])) { tally('duplicate'); continue; }
       const label = link.getAttribute('aria-label') || row.getAttribute('aria-label') || '';
-      if (/voice|stage|thoại|sân khấu/i.test(label)) continue;
+      // The kind sits in the trailing "(…)" of the label; matching the whole label would drop a thread or channel merely named "stage".
+      const VOICE = /voice|stage|thoại|sân khấu/i, kind = /\(([^)]*)\)\s*$/.exec(label);
+      if (kind ? VOICE.test(kind[1]) : VOICE.test(label)) { tally('voiceStage'); continue; }
       const name = plain(label || firstLine(link)).slice(0, 80);
-      if (!name) continue;
+      if (!name) { tally('emptyName'); continue; }
       seen.add(match[2]);
+      tally(out.length >= 400 ? 'overLimit' : 'accepted');
       // A server channel shows a red number badge only for messages that tag the user.
       const badge = link.querySelector('[class*="numberBadge"]') || row.querySelector('[class*="numberBadge"]');
-      out.push({ id: match[2], name, category: section, depth: link.getBoundingClientRect().left > base + 8 ? 1 : 0, mentions: badge ? Math.min(parseInt(badge.innerText, 10) || 1, 999) : 0 });
+      out.push({ id: match[2], name, category: section, depth: link.getBoundingClientRect().left > base + 8 ? 1 : 0, mentions: badge ? Math.min(parseInt(badge.innerText, 10) || 1, 999) : 0, thread: /\([^)]*(?:thread|luồng|chuỗi)[^)]*\)\s*$/i.test(label) });
     }
-    return out.slice(0, 200);
+    return out.slice(0, 400);
   };
+  // Temporary diagnostics: a structure-only snapshot of the channel list (no message text, no full ids), sent as its own report at most once a minute.
+  const diagShape = (why) => {
+    const list = document.querySelector('[data-list-id="channels"]');
+    if (!list) return { listFound: false, why };
+    const idOf = (text) => String(text || '').replace(/\d{8,}/g, digits => '#' + digits.slice(-4));
+    const cut = (text, max) => String(text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+    const picked = [...list.querySelectorAll('[data-list-item-id], a[href^="/channels/"]')].filter(el => el.tagName !== 'A' || !el.closest('[data-list-item-id]')).slice(0, 80);
+    const lefts = picked.map(el => { const link = el.tagName === 'A' ? el : el.querySelector('a[href^="/channels/"]'); return link ? link.getBoundingClientRect().left : null; }).filter(left => left !== null);
+    const base = lefts.length ? Math.min(...lefts) : 0;
+    const rows = picked.map(el => {
+      const link = el.tagName === 'A' ? el : el.querySelector('a[href^="/channels/"]');
+      const href = link ? (link.getAttribute('href') || '').split('/').filter(Boolean) : [];
+      const icon = el.querySelector('svg[aria-label], svg[role="img"]');
+      return {
+        t: el.tagName, r: el.getAttribute('role') || '', i: cut(idOf(el.getAttribute('data-list-item-id')), 60), l: cut(el.getAttribute('aria-label'), 40),
+        a: !!link, h: link ? href.length + ':' + href.slice(1).map(part => part.length).join(',') : '',
+        d: Math.round((link || el).getBoundingClientRect().left - base), k: el.children.length, c: cut(el.getAttribute('class'), 60),
+        ex: el.hasAttribute('aria-expanded'), lv: el.hasAttribute('aria-level'), dn: el.hasAttribute('data-dnd-name'),
+        ic: icon ? cut(icon.getAttribute('aria-label') || icon.getAttribute('role'), 30) : '',
+      };
+    });
+    // The report is capped (about 8000 characters on the Rust side): drop trailing rows until it fits.
+    const body = { listFound: true, total: list.querySelectorAll('[data-list-item-id], a[href^="/channels/"]').length, why, rows };
+    while (rows.length && JSON.stringify(body).length > 7600) rows.pop();
+    return body;
+  };
+  let lastDiag = 0;
   const dmId = (link) => { const match = /^\/channels\/@me\/(\d{5,25})$/.exec(link.getAttribute('href') || ''); return match ? match[1] : ''; };
   // Avatars carry the user id in their address; the page never shows the id as text.
   const avatarOwner = (root) => {
@@ -309,8 +340,12 @@ const SCRIPT: &str = r##"(() => {
           return { id, name: clip(firstLine(link), 80), group: kind.group, members: kind.members, unread: Math.min(unread, 999), avatar: await avatarOf(link) };
         }));
         const open = home ? /^\/channels\/@me\/(\d{5,25})$/.exec(location.pathname) : inGuild && inGuild[2] ? [null, inGuild[2]] : null;
-        const guilds = await guildNav();
-        const guild = inGuild ? { id: inGuild[1], name: (guilds.find(entry => entry.id === inGuild[1]) || {}).name || '', channels: channelsOf(inGuild[1]) } : null;
+        const guilds = await guildNav(), why = {};
+        const guild = inGuild ? { id: inGuild[1], name: (guilds.find(entry => entry.id === inGuild[1]) || {}).name || '', channels: channelsOf(inGuild[1], why) } : null;
+        if (inGuild && Date.now() - lastDiag >= 60000) {
+          lastDiag = Date.now();
+          try { void window.__luminaBridge('chdiag', NONCE, JSON.stringify(diagShape(why))); } catch (failure) { void window.__luminaBridge('chdiag', NONCE, JSON.stringify({ error: String(failure).slice(0, 200) })); }
+        }
         payload = { signedIn: true, view: home ? 'home' : 'guild', self: { id: selfId, name: selfName, avatar: await avatarOf(panel) }, threads: home ? threads : [], guilds, guild, chat: open ? { id: open[1], ...(await readChat(open[1], selfId, selfName)), pins: window.__luminaPinned && window.__luminaPinned.channel === open[1] ? window.__luminaPinned : null } : null };
       }
       const json = JSON.stringify(payload);
@@ -455,6 +490,22 @@ fn parse_chat(chat: &Value) -> Value {
     json!({ "id": id, "messages": messages, "pins": pins, "typing": clean(chat["typing"].as_str().unwrap_or_default(), 100, false), "members": members })
 }
 
+/// Server channels in page order. An indented entry is a thread of the closest channel above it (`parentId`); a thread keeps no parent when none precedes it.
+fn parse_channels(list: &Value) -> Vec<Value> {
+    let mut parent: Option<String> = None;
+    list.as_array().map(|list| list.iter().take(MAX_CHANNELS).filter_map(|item| {
+        let channel = item["id"].as_str().filter(|id| valid_snowflake(id))?;
+        let name = clean(item["name"].as_str().unwrap_or_default(), 80, false);
+        if name.is_empty() { return None; }
+        let nested = item["depth"].as_u64() == Some(1);
+        let owner = if nested { parent.clone() } else { parent = Some(channel.to_owned()); None };
+        let mut entry = json!({ "id": channel, "name": name, "category": clean(item["category"].as_str().unwrap_or_default(), 80, false), "depth": if nested { 1 } else { 0 }, "mentions": item["mentions"].as_u64().filter(|count| (1..=999).contains(count)) });
+        if nested || item["thread"] == true { entry["thread"] = json!(true); }
+        if let Some(owner) = owner { entry["parentId"] = json!(owner); }
+        Some(entry)
+    }).collect()).unwrap_or_default()
+}
+
 /// Validates the payload coming from the page; anything malformed is dropped.
 fn parse_snapshot(raw: &str) -> Option<Value> {
     let Ok(Value::Object(root)) = serde_json::from_str::<Value>(raw) else { return None };
@@ -473,12 +524,7 @@ fn parse_snapshot(raw: &str) -> Option<Value> {
     }).collect()).unwrap_or_default();
     let guild = root.get("guild").filter(|guild| guild.is_object()).and_then(|guild| {
         let id = guild["id"].as_str().filter(|id| valid_snowflake(id))?;
-        let channels: Vec<Value> = guild["channels"].as_array().map(|list| list.iter().take(MAX_CHANNELS).filter_map(|item| {
-            let channel = item["id"].as_str().filter(|id| valid_snowflake(id))?;
-            let name = clean(item["name"].as_str().unwrap_or_default(), 80, false);
-            if name.is_empty() { return None; }
-            Some(json!({ "id": channel, "name": name, "category": clean(item["category"].as_str().unwrap_or_default(), 80, false), "depth": if item["depth"].as_u64() == Some(1) { 1 } else { 0 }, "mentions": item["mentions"].as_u64().filter(|count| (1..=999).contains(count)) }))
-        }).collect()).unwrap_or_default();
+        let channels = parse_channels(&guild["channels"]);
         Some(json!({ "id": id, "name": clean(guild["name"].as_str().unwrap_or_default(), 80, false), "channels": channels }))
     });
     let me = &root["self"];
@@ -512,9 +558,19 @@ fn launch_chrome(app: &AppHandle, slot: &str, mode: Mode) -> Result<(), String> 
 fn chrome_handler(app: &AppHandle, slot: &str) -> web_profile::Handler {
     let (app, slot) = (app.clone(), slot.to_owned());
     Arc::new(move |event| match event {
-        web_profile::Event::Data { kind, data } => { if kind == "snapshot" { apply_snapshot(&app, &slot, &data); } }
+        web_profile::Event::Data { kind, data } => { match kind.as_str() { "snapshot" => apply_snapshot(&app, &slot, &data), "chdiag" => write_channels_diag(&app, &data), _ => {} } }
         web_profile::Event::Closed { lived } => resume_in_background(&app, &slot, lived),
     })
+}
+
+/// Temporary diagnostics: structure of the server channel list as the page shows it, kept next to the app data so it can be inspected.
+fn write_channels_diag(app: &AppHandle, raw: &str) {
+    use tauri::Manager;
+    if raw.len() > 8_000 || serde_json::from_str::<Value>(raw).is_err() { return; }
+    if let Some(path) = app.path().app_data_dir().ok().map(|dir| dir.join("discord-channels-diag.json")) {
+        if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(raw) { let _ = std::fs::write(path, raw); }
+    }
 }
 
 fn report_error(app: &AppHandle, slot: &str, message: &str) {
@@ -571,7 +627,7 @@ fn apply_snapshot(app: &AppHandle, slot: &str, raw: &str) {
     }
     let Ok(mut guard) = state.snapshot.lock() else { return };
     let next = merge_previous(guard.as_ref(), next);
-    if guard.as_ref() == Some(&next) { return; }
+    if guard.as_ref() == Some(&next) { diag_unchanged(app, slot); return; }
     let was_signed_in = guard.as_ref().is_some_and(signed_in);
     let now_signed_in = signed_in(&next);
     notify_unread(app, slot, guard.as_ref(), &next);
@@ -587,11 +643,135 @@ fn apply_snapshot(app: &AppHandle, slot: &str, raw: &str) {
 /// A direct or group conversation whose unread count grew since the previous report raises a notification (the page lists no message text, so it only says how many are new).
 /// The first report after signing in, and reports made while the page shows a server, raise none.
 fn notify_unread(app: &AppHandle, slot: &str, previous: Option<&Value>, next: &Value) {
-    let Some(previous) = previous.filter(|snapshot| signed_in(snapshot)) else { return };
+    let Some(previous) = previous.filter(|snapshot| signed_in(snapshot)) else {
+        crate::notify::diag(app, &format!("discord.unread slot=..{} early_return={} view={}", crate::notify::tail(slot), if previous.is_none() { "previous_none" } else { "previous_not_signed_in" }, next["view"].as_str().unwrap_or("?")));
+        return;
+    };
+    diag_unread_state(app, slot, previous, next);
+    let account = format!("discord:personal:{slot}");
+    // Máy chủ mặc định chỉ báo khi được nhắc; nhóm DM mặc định báo hết (như trước khi có tùy chọn này).
+    let guild_scope = crate::notify::notify_scope(&account, "mentions");
+    let group_scope = crate::notify::notify_scope(&account, "mentions");
+    let mut notified = notify_counts(app, slot, previous, next, &group_scope);
+    crate::notify::diag(app, &format!("discord.counts notified_channels={} guild_scope={guild_scope} group_scope={group_scope}", notified.len()));
+    // The open channel counts a message as read at once, so neither count above grows for it.
+    let open = new_incoming_in_open_chat(previous, next, &guild_scope, &group_scope);
+    match &open {
+        Some((channel, _, _)) => crate::notify::diag(app, &format!("discord.open_chat result=Some channel=..{} already_notified={}", crate::notify::tail(channel), notified.contains(channel))),
+        None => crate::notify::diag(app, &format!("discord.open_chat result=None reason={}", open_chat_none_reason(previous, next, &guild_scope, &group_scope))),
+    }
+    if let Some((channel, sender, text)) = open {
+        if notified.contains(&channel) { return; }
+        let title = open_chat_title(next, &channel);
+        let body = if sender.is_empty() || sender == title { text } else { format!("{sender}: {text}") };
+        let id = next["chat"]["messages"].as_array().and_then(|list| list.last()).and_then(|m| m["id"].as_str()).unwrap_or_default();
+        crate::notify::message(app, &format!("discord:personal:{slot}"), &format!("{channel}:{id}"), &title, &body, crate::notify::NotificationTarget::new("discord", slot, &channel, None).as_ref());
+        notified.insert(channel);
+    }
+}
+
+/// Temporary diagnostics: ids as last 4 chars, counts only.
+fn max_message_id(snapshot: &Value) -> Option<u64> {
+    snapshot["chat"]["messages"].as_array()?.iter().filter_map(|m| m["id"].as_str()?.parse::<u64>().ok()).max()
+}
+
+/// Temporary diagnostics.
+fn diag_unread_state(app: &AppHandle, slot: &str, previous: &Value, next: &Value) {
+    let tail = crate::notify::tail;
+    let id = |v: &Value| tail(v["chat"]["id"].as_str().unwrap_or_default());
+    let count = |v: &Value| v["chat"]["messages"].as_array().map_or(0, Vec::len);
+    let max = |v: &Value| max_message_id(v).map(|n| tail(&n.to_string())).unwrap_or_else(|| "-".into());
+    let unread = |v: &Value| v["threads"].as_array().into_iter().flatten().filter_map(|t| t["unread"].as_u64()).sum::<u64>();
+    crate::notify::diag(app, &format!("discord.unread slot=..{} view={} threads={}->{} unread_sum={}->{} chat=..{}->..{} msgs={}->{} maxid=..{}->..{}",
+        tail(slot), next["view"].as_str().unwrap_or("?"),
+        previous["threads"].as_array().map_or(0, Vec::len), next["threads"].as_array().map_or(0, Vec::len), unread(previous), unread(next),
+        id(previous), id(next), count(previous), count(next), max(previous), max(next)));
+}
+
+/// Temporary diagnostics: a report identical to the stored one, logged at most once per 10 seconds (with how many were skipped).
+fn diag_unchanged(app: &AppHandle, slot: &str) {
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, u32)>> = std::sync::Mutex::new(None);
+    let Ok(mut last) = LAST.lock() else { return };
+    let (at, skipped) = last.get_or_insert((std::time::Instant::now() - std::time::Duration::from_secs(60), 0));
+    *skipped += 1;
+    if at.elapsed() < std::time::Duration::from_secs(10) { return; }
+    let line = format!("discord.report unchanged slot=..{} reports_since_last_line={}", crate::notify::tail(slot), skipped);
+    *at = std::time::Instant::now();
+    *skipped = 0;
+    drop(last);
+    crate::notify::diag(app, &line);
+}
+
+/// Temporary diagnostics: why `new_incoming_in_open_chat` returned None (mirrors its filters in order).
+fn open_chat_none_reason(prev: &Value, next: &Value, guild_scope: &str, group_scope: &str) -> &'static str {
+    let Some(channel) = next["chat"]["id"].as_str().filter(|id| !id.is_empty()) else { return "no_open_chat" };
+    if prev["chat"]["id"].as_str() != Some(channel) { return "different_channel_than_before"; }
+    let Some(old) = prev["chat"]["messages"].as_array() else { return "previous_has_no_messages_array" };
+    let Some(newest) = old.iter().filter_map(|m| m["id"].as_str()?.parse::<u64>().ok()).max() else { return "previous_has_no_message_ids" };
+    let Some(list) = next["chat"]["messages"].as_array() else { return "next_has_no_messages_array" };
+    let fresh: Vec<&Value> = list.iter().filter(|m| m["id"].as_str().and_then(|s| s.parse::<u64>().ok()).is_some_and(|id| id > newest) && !old.iter().any(|o| o["id"] == m["id"])).collect();
+    if fresh.is_empty() { return "no_message_with_greater_id"; }
+    let others: Vec<&Value> = fresh.into_iter().filter(|m| m["self"] != true).collect();
+    if others.is_empty() { return "only_own_messages"; }
+    let in_scope: Vec<&Value> = others.into_iter().filter(|m| {
+        let scope = if next["view"] == "guild" { guild_scope } else if is_group_thread(next, channel) { group_scope } else { return true };
+        scope != "mentions" || mentions_me(m, next["name"].as_str().unwrap_or_default())
+    }).collect();
+    if in_scope.is_empty() { return "scope_mentions_and_not_mentioned"; }
+    if !in_scope.iter().any(|m| m["text"].as_str().is_some_and(|t| !t.trim().is_empty()) || m["attachments"].as_array().is_some_and(|a| !a.is_empty())) { return "no_text_and_no_attachment"; }
+    "unknown"
+}
+
+/// Name shown for a conversation: its entry in the list, else the chat's own name, else the server name.
+fn open_chat_title(next: &Value, channel: &str) -> String {
+    let listed = next["threads"].as_array().into_iter().flatten().find(|t| t["id"].as_str() == Some(channel)).and_then(|t| t["name"].as_str());
+    [listed, next["chat"]["name"].as_str(), next["guild"]["name"].as_str()].into_iter().flatten().map(str::trim).find(|n| !n.is_empty()).unwrap_or("Discord").to_owned()
+}
+
+/// The open channel (same one as before) got a message from someone else newer than every message seen before.
+/// Returns (channel id, sender, text). Older history loaded by scrolling is ignored because its ids are smaller.
+/// In a server channel (scope "mentions") or a group DM (scope "mentions") the message must also mention this account.
+/// Mention detection reads the page's mention chips: "@everyone", "@here" or "@<display name of this account>"; a different server nickname is not recognised.
+fn new_incoming_in_open_chat(prev: &Value, next: &Value, guild_scope: &str, group_scope: &str) -> Option<(String, String, String)> {
+    let channel = next["chat"]["id"].as_str().filter(|id| !id.is_empty())?;
+    if prev["chat"]["id"].as_str() != Some(channel) { return None; }
+    let old = prev["chat"]["messages"].as_array()?;
+    let newest = old.iter().filter_map(|m| m["id"].as_str()?.parse::<u64>().ok()).max()?;
+    let (message, _) = next["chat"]["messages"].as_array()?.iter()
+        .filter_map(|m| Some((m, m["id"].as_str()?.parse::<u64>().ok()?)))
+        .filter(|(m, id)| *id > newest && !old.iter().any(|o| o["id"] == m["id"]))
+        .filter(|(m, _)| m["self"] != true)
+        .filter(|(m, _)| {
+            let scope = if next["view"] == "guild" { guild_scope } else if is_group_thread(next, channel) { group_scope } else { return true };
+            scope != "mentions" || mentions_me(m, next["name"].as_str().unwrap_or_default())
+        })
+        .filter(|(m, _)| m["text"].as_str().is_some_and(|t| !t.trim().is_empty()) || m["attachments"].as_array().is_some_and(|a| !a.is_empty()))
+        .max_by_key(|(_, id)| *id)?;
+    let text = message["text"].as_str().map(str::trim).filter(|t| !t.is_empty()).unwrap_or("[Đính kèm]");
+    Some((channel.to_owned(), message["fromName"].as_str().unwrap_or_default().to_owned(), text.to_owned()))
+}
+
+fn is_group_thread(next: &Value, channel: &str) -> bool {
+    next["threads"].as_array().into_iter().flatten().any(|t| t["id"].as_str() == Some(channel) && t["group"] == true)
+}
+
+fn mentions_me(message: &Value, name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    message["mentions"].as_array().into_iter().flatten().filter_map(|entry| entry.as_str()).any(|entry| {
+        let entry = entry.trim().to_lowercase();
+        entry == "@everyone" || entry == "@here" || (!name.is_empty() && entry == format!("@{name}"))
+    })
+}
+
+/// Direct messages: unread count grew. Servers: the per-channel mention count grew (only with `mentions` on); the page lists no per-channel unread
+/// number for servers, so "all messages" there is limited to the open channel (see `new_incoming_in_open_chat`).
+fn notify_counts(app: &AppHandle, slot: &str, previous: &Value, next: &Value, group_scope: &str) -> std::collections::HashSet<String> {
+    let mut notified = std::collections::HashSet::new();
     if next["view"] == "guild" {
         // Máy chủ: theo cách của Discord chỉ báo khi có người nhắc (@) bạn; so số lần nhắc của từng kênh với lần báo trước (cùng máy chủ).
-        let (Some(id), Some(channels)) = (next["guild"]["id"].as_str(), next["guild"]["channels"].as_array()) else { return };
-        if previous["guild"]["id"].as_str() != Some(id) { return; }
+        // Cả hai chế độ ("all", "mentions") đều báo lần nhắc; "all" chỉ thêm tin mới ở kênh đang mở vì trang không có số chưa đọc từng kênh máy chủ.
+        let (Some(id), Some(channels)) = (next["guild"]["id"].as_str(), next["guild"]["channels"].as_array()) else { return notified };
+        if previous["guild"]["id"].as_str() != Some(id) { return notified; }
         let before: std::collections::HashMap<&str, u64> = previous["guild"]["channels"].as_array().into_iter().flatten()
             .filter_map(|channel| Some((channel["id"].as_str()?, channel["mentions"].as_u64().unwrap_or(0)))).collect();
         let server = next["guild"]["name"].as_str().unwrap_or("Discord");
@@ -599,21 +779,26 @@ fn notify_unread(app: &AppHandle, slot: &str, previous: Option<&Value>, next: &V
             let (Some(channel_id), Some(count)) = (channel["id"].as_str(), channel["mentions"].as_u64()) else { continue };
             if count <= before.get(channel_id).copied().unwrap_or(0) { continue; }
             let text = if count == 1 { format!("Bạn được nhắc (@) trong #{}", channel["name"].as_str().unwrap_or("kênh")) } else { format!("Bạn được nhắc (@) {count} lần trong #{}", channel["name"].as_str().unwrap_or("kênh")) };
-            crate::notify::message(app, &format!("discord:personal:{slot}"), &format!("{channel_id}:mention:{count}"), server, &text);
+            crate::notify::message(app, &format!("discord:personal:{slot}"), &format!("{channel_id}:mention:{count}"), server, &text, crate::notify::NotificationTarget::new("discord", slot, channel_id, None).as_ref());
+            notified.insert(channel_id.to_owned());
         }
-        return;
+        return notified;
     }
-    let Some(threads) = next["threads"].as_array() else { return };
+    let Some(threads) = next["threads"].as_array() else { return notified };
     let before: std::collections::HashMap<&str, u64> = previous["threads"].as_array().into_iter().flatten()
         .filter_map(|thread| Some((thread["id"].as_str()?, thread["unread"].as_u64().unwrap_or(0)))).collect();
     for (position, thread) in threads.iter().enumerate() {
+        // The page gives only an unread count per conversation, so a group DM set to "mentions" is covered by the open chat only.
+        if thread["group"] == true && group_scope == "mentions" { continue; }
         let (Some(id), Some(count)) = (thread["id"].as_str(), thread["unread"].as_u64()) else { continue };
         // A conversation that was not listed before is new only when Discord put it on top; further down it just scrolled into view.
         let known = before.get(id).copied().or(if position == 0 { Some(0) } else { None });
         if known.is_none_or(|old| count <= old) { continue; }
         let text = if count == 1 { "Có tin nhắn mới".to_owned() } else { format!("Có {count} tin nhắn mới") };
-        crate::notify::message(app, &format!("discord:personal:{slot}"), &format!("{id}:{count}"), thread["name"].as_str().unwrap_or("Discord"), &text);
+        crate::notify::message(app, &format!("discord:personal:{slot}"), &format!("{id}:{count}"), thread["name"].as_str().unwrap_or("Discord"), &text, crate::notify::NotificationTarget::new("discord", slot, id, None).as_ref());
+        notified.insert(id.to_owned());
     }
+    notified
 }
 
 /// A second slot reported a Discord user another slot already holds: tell the UI and drop the newer slot with its browser profile.
@@ -763,7 +948,7 @@ pub fn discord_personal_conversations(slot: String) -> Result<Value, String> {
     if let Some(guilds) = snapshot["guildChannels"].as_object() {
         for (guild_id, guild) in guilds {
             for channel in guild["channels"].as_array().into_iter().flatten() {
-                list.push(json!({ "id": channel["id"], "kind": "guild", "name": channel["name"], "members": Value::Null, "category": channel["category"], "depth": channel["depth"], "guildIcon": guild["icon"], "guildId": guild_id, "guildName": guild["name"], "snippet": "", "updatedTime": 0, "unreadCount": channel["mentions"] }));
+                list.push(json!({ "id": channel["id"], "kind": "guild", "name": channel["name"], "members": Value::Null, "category": channel["category"], "depth": channel["depth"], "thread": channel["thread"], "parentId": channel["parentId"], "guildIcon": guild["icon"], "guildId": guild_id, "guildName": guild["name"], "snippet": "", "updatedTime": 0, "unreadCount": channel["mentions"] }));
             }
         }
     }
@@ -1078,4 +1263,80 @@ pub async fn discord_personal_send(slot: String, channel_id: String, text: Strin
 pub async fn logout_discord_personal(app: AppHandle, slot: String) -> Result<(), String> {
     checked_slot(&slot)?;
     remove_slot(&app, &slot).await
+}
+
+#[cfg(test)]
+mod open_chat_tests {
+    use super::*;
+
+    fn snap(channel: &str, messages: Vec<Value>) -> Value { json!({ "chat": { "id": channel, "messages": messages } }) }
+    fn msg(id: &str, from: &str, text: &str, mine: bool) -> Value { json!({ "id": id, "fromName": from, "text": text, "self": mine }) }
+
+    #[test]
+    fn new_message_in_open_discord_chat() {
+        let prev = snap("5", vec![msg("100", "A", "hi", false)]);
+        let got = new_incoming_in_open_chat(&prev, &snap("5", vec![msg("100", "A", "hi", false), msg("101", "B", "yo", false)]), "mentions", "all");
+        assert_eq!(got, Some(("5".into(), "B".into(), "yo".into())));
+        assert_eq!(new_incoming_in_open_chat(&prev, &snap("5", vec![msg("100", "A", "hi", false), msg("101", "Me", "ok", true)]), "mentions", "all"), None);
+        assert_eq!(new_incoming_in_open_chat(&prev, &snap("6", vec![msg("101", "B", "yo", false)]), "mentions", "all"), None);
+        assert_eq!(new_incoming_in_open_chat(&prev, &snap("5", vec![msg("90", "B", "old", false), msg("100", "A", "hi", false)]), "mentions", "all"), None);
+        assert_eq!(new_incoming_in_open_chat(&prev, &prev.clone(), "mentions", "all"), None);
+    }
+
+    #[test]
+    fn server_channel_needs_mention_or_all_messages() {
+        let mut prev = snap("5", vec![msg("100", "A", "hi", false)]);
+        prev["view"] = json!("guild");
+        let mut next = snap("5", vec![msg("100", "A", "hi", false), msg("101", "B", "yo", false)]);
+        next["view"] = json!("guild");
+        next["name"] = json!("Me");
+        assert_eq!(new_incoming_in_open_chat(&prev, &next, "mentions", "all"), None);
+        assert!(new_incoming_in_open_chat(&prev, &next, "all", "all").is_some());
+        next["chat"]["messages"][1]["mentions"] = json!(["@me"]);
+        assert!(new_incoming_in_open_chat(&prev, &next, "mentions", "all").is_some());
+        assert!(new_incoming_in_open_chat(&prev, &next, "mentions", "all").is_some());
+    }
+
+    #[test]
+    fn group_dm_follows_its_own_scope() {
+        let mut prev = snap("5", vec![msg("100", "A", "hi", false)]);
+        prev["threads"] = json!([{ "id": "5", "group": true }]);
+        let mut next = snap("5", vec![msg("100", "A", "hi", false), msg("101", "B", "yo", false)]);
+        next["threads"] = json!([{ "id": "5", "group": true }]);
+        next["name"] = json!("Me");
+        assert!(new_incoming_in_open_chat(&prev, &next, "mentions", "all").is_some());
+        assert_eq!(new_incoming_in_open_chat(&prev, &next, "all", "mentions"), None);
+        next["chat"]["messages"][1]["mentions"] = json!(["@Me"]);
+        assert!(new_incoming_in_open_chat(&prev, &next, "all", "mentions").is_some());
+        next["threads"] = json!([{ "id": "5", "group": false }]);
+        next["chat"]["messages"][1]["mentions"] = json!([]);
+        assert!(new_incoming_in_open_chat(&prev, &next, "mentions", "mentions").is_some());
+    }
+}
+
+#[cfg(test)]
+mod channel_tests {
+    use super::*;
+
+    #[test]
+    fn threads_keep_their_parent() {
+        let list = json!([
+            { "id": "11111", "name": "general", "depth": 0 },
+            { "id": "22222", "name": "Khối vận hành", "depth": 1, "mentions": 2 },
+            { "id": "33333", "name": "random", "depth": 0 },
+            { "id": "44444", "name": "stage talk", "depth": 0, "thread": true },
+            { "id": "55555", "name": "x", "depth": 1 },
+            { "id": "bad", "name": "skip", "depth": 1 }
+        ]);
+        let got = parse_channels(&list);
+        assert_eq!(got.len(), 5);
+        assert_eq!(got[0].get("thread"), None);
+        assert_eq!(got[1]["parentId"], "11111");
+        assert_eq!(got[1]["thread"], true);
+        assert_eq!(got[1]["mentions"], 2);
+        assert_eq!(got[2].get("parentId"), None);
+        assert_eq!(got[3]["thread"], true);
+        assert_eq!(got[3].get("parentId"), None);
+        assert_eq!(got[4]["parentId"], "44444");
+    }
 }

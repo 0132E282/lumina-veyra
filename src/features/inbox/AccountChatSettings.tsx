@@ -1,6 +1,8 @@
 import { Icon } from '@/components/Icon';
 import { Select } from '@/components/Select';
 import { ui } from '@/components/ui';
+import { setEmoticonsEnabled, useEmoticonsEnabled } from '@/features/inbox/emoticon-setting';
+import { clearNextWordData, setNextWordEnabled, useNextWordEnabled } from '@/features/inbox/next-word-store';
 import {
   accountNotice,
   loadNotificationSettings,
@@ -9,6 +11,14 @@ import {
   setMute,
   type AccountNotice,
 } from '@/features/inbox/notification-settings';
+import { ConfirmAIWrite } from '@/features/inbox/ConfirmAIWrite';
+import { AI_ACCOUNT_PERMISSION_EVENT, aiKey, consentAt, grantWrite, policy, saveReadOnly } from '@/features/inbox/ai-policy';
+import {
+  isAccountReadOnly,
+  readOnlySupported,
+  saveAccountReadOnly,
+  useAccountReadOnly,
+} from '@/features/inbox/read-only';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -17,27 +27,20 @@ const row =
 const note = 'mx-0 mt-1.5 mb-2.5 text-[13px] leading-normal text-(--muted) [overflow-wrap:anywhere]';
 const alert =
   'mx-0 mt-1.5 mb-2.5 text-[13px] leading-normal text-[#dc4949] [overflow-wrap:anywhere] dark:text-[#ff9595]';
-const toggle =
+export const toggle =
   "m-0 ml-auto h-6 w-[42px] cursor-pointer appearance-none rounded-[20px] bg-[#98a2b3] p-[3px] before:block before:size-[18px] before:rounded-full before:bg-white before:content-[''] checked:bg-[#155eef] checked:before:translate-x-[18px] disabled:cursor-not-allowed disabled:opacity-55 motion-safe:before:transition-[translate] motion-safe:before:duration-[180ms] motion-safe:before:ease-out";
 
 // Local Lumina settings, scoped by channel and account.
-const event = 'lumina-ai-permission';
-const key = (account: string) => 'lumina.ai.account.v1.' + account;
+const event = AI_ACCOUNT_PERMISSION_EVENT;
 function snapshot(account: string) {
   try {
-    return account ? localStorage.getItem(key(account)) : 'manual-read';
+    return account ? localStorage.getItem(aiKey(account)) : 'manual-read';
   } catch {
     return 'manual-read';
   }
 }
-function policy(value: string | null) {
-  // Legacy write permission only covered conversations explicitly enabled.
-  return {
-    write: value === 'write' || value === 'default-write',
-    defaultOn: value === null || value === 'read' || value === 'default-write',
-  };
-}
 export function canWrite(account: string, inherited: boolean) {
+  if (isAccountReadOnly(account)) return false;
   const { write, defaultOn } = policy(snapshot(account));
   return write && (!inherited || defaultOn);
 }
@@ -49,18 +52,75 @@ function subscribe(update: () => void) {
     window.removeEventListener('storage', update);
   };
 }
+/**
+ * Saves the Lumina-only AI permission of one account; throws when storage is unavailable.
+ * Enabling writing must only be called after the user confirmed in ConfirmAIWrite.
+ */
+export function saveAccountAI(account: string, enabled: boolean, writable: boolean) {
+  if (writable) grantWrite(localStorage, account, enabled);
+  else saveReadOnly(localStorage, account, enabled);
+  window.dispatchEvent(new Event(event));
+}
 export function useAccountAI(account: string) {
   return policy(useSyncExternalStore(subscribe, () => snapshot(account)));
 }
+function useConsent(account: string) {
+  return useSyncExternalStore(subscribe, () => {
+    try {
+      return consentAt(localStorage, account);
+    } catch {
+      return null;
+    }
+  });
+}
 
-function AccountAIRules({ account }: { account: string }) {
+function AccountReadOnly({ account }: { account: string }) {
+  const on = useAccountReadOnly(account);
+  const [error, setError] = useState('');
+  return (
+    <>
+      <label className={row}>
+        Chế độ chỉ đọc cho AI
+        <input
+          className={toggle}
+          type="checkbox"
+          role="switch"
+          checked={on}
+          onChange={(event) => {
+            try {
+              saveAccountReadOnly(account, event.target.checked);
+              setError('');
+            } catch {
+              setError('Không lưu được chế độ chỉ đọc trên máy.');
+            }
+          }}
+        />
+      </label>
+      <p className={note}>
+        Mặc định AI chỉ đọc và không tự gửi từ tài khoản này. Hội thoại được bạn xác nhận và lưu quyền riêng vẫn có thể cho phép AI trả lời. Bạn vẫn có thể trực tiếp nhắn tin và thao tác trên Zalo qua Lumina.
+      </p>
+      {error && (
+        <p className={alert} role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+function AccountAIRules({ account, name }: { account: string; name: string }) {
   const { write, defaultOn } = useAccountAI(account);
+  const readOnly = useAccountReadOnly(account);
+  const consent = useConsent(account);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState('');
   function update(enabled: boolean, writable: boolean) {
+    if (writable && !write) {
+      setAsking(true);
+      return;
+    }
     try {
-      const value = writable ? (enabled ? 'default-write' : 'write') : enabled ? 'read' : 'manual-read';
-      localStorage.setItem(key(account), value);
-      window.dispatchEvent(new Event(event));
+      saveAccountAI(account, enabled, writable);
       setError('');
     } catch {
       setError('Không lưu được cài đặt AI trên máy.');
@@ -85,21 +145,94 @@ function AccountAIRules({ account }: { account: string }) {
           onChange={(event) => update(defaultOn, event.target.value === 'write')}
         >
           <option value="read">Chỉ đọc</option>
-          <option value="write">Đọc và viết</option>
+          <option value="write">Đọc và trả lời</option>
         </Select>
       </label>
+      <ConfirmAIWrite
+        name={name}
+        open={asking}
+        onCancel={() => setAsking(false)}
+        onConfirm={() => {
+          setAsking(false);
+          try {
+            saveAccountAI(account, defaultOn, true);
+            setError('');
+          } catch {
+            setError('Không lưu được cài đặt AI trên máy.');
+          }
+        }}
+      />
+      <p className={note}>Mặc định AI chỉ đọc. Bạn có thể cho phép AI trả lời theo tài khoản hoặc hội thoại được hỗ trợ.</p>
+      {write && (
+        <p className={note}>
+          Đã cho phép đọc và trả lời{consent ? ' lúc ' + new Date(consent).toLocaleString('vi-VN') : ''}.
+        </p>
+      )}
       <p className={note}>
-        {!write
-          ? 'AI không được gửi tin từ tài khoản này.'
-          : defaultOn
-            ? 'AI có thể tự trả lời tin mới trong hội thoại đang mở.'
-            : 'AI chỉ được gửi tin trong hội thoại bạn đã bật trả lời tự động.'}
+        {readOnly
+          ? 'Mặc định tài khoản chỉ đọc; các hội thoại được xác nhận riêng vẫn có thể cho phép AI trả lời.'
+          : !write
+            ? 'AI mặc định không tự gửi; quyền đã xác nhận riêng cho hội thoại được hỗ trợ vẫn có hiệu lực.'
+            : defaultOn
+              ? 'AI có thể tự trả lời tin mới trong hội thoại đang mở.'
+              : 'AI chỉ được gửi tin trong hội thoại bạn đã bật trả lời tự động.'}
       </p>
       {error && (
         <p className={alert} role="alert">
           {error}
         </p>
       )}
+    </>
+  );
+}
+
+function ComposerEmoticons() {
+  const on = useEmoticonsEnabled();
+  return (
+    <>
+      <label className={row}>
+        Tự đổi ký tự biểu cảm thành emoji
+        <input
+          className={toggle}
+          type="checkbox"
+          role="switch"
+          checked={on}
+          onChange={(event) => setEmoticonsEnabled(event.target.checked)}
+        />
+      </label>
+      <p className={note}>Ví dụ gõ :&gt; rồi nhấn cách. Áp dụng cho mọi hội thoại, chỉ lưu trên máy này.</p>
+    </>
+  );
+}
+
+function ComposerNextWord() {
+  const on = useNextWordEnabled();
+  const [cleared, setCleared] = useState(false);
+  return (
+    <>
+      <label className={row}>
+        Gợi ý từ tiếp theo
+        <input
+          className={toggle}
+          type="checkbox"
+          role="switch"
+          checked={on}
+          onChange={(event) => setNextWordEnabled(event.target.checked)}
+        />
+      </label>
+      <p className={note}>
+        Chỉ học và lưu trên máy này; không lưu nguyên văn tin, không gửi đi. Nhấn Tab hoặc → để nhận gợi ý, Esc để bỏ.
+      </p>
+      <button
+        type="button"
+        className="mb-2 cursor-pointer rounded-lg border border-(--line) bg-transparent px-3 py-1.5 text-sm text-inherit"
+        onClick={() => {
+          clearNextWordData();
+          setCleared(true);
+        }}
+      >
+        {cleared ? 'Đã xóa dữ liệu gợi ý' : 'Xóa dữ liệu gợi ý đã học'}
+      </button>
     </>
   );
 }
@@ -182,6 +315,30 @@ function AccountNotifications({ account }: { account: string }) {
               <option value="hidden">Ẩn tất cả</option>
             </Select>
           </label>
+          {['discord:personal:', 'zalo:', 'messenger:personal:'].some((prefix) => account.startsWith(prefix)) && (
+            <>
+              <label className={row}>
+                Thông báo trong nhóm / máy chủ
+                <Select
+                  disabled={busy}
+                  value={notice.notifyScope ?? ''}
+                  onChange={(event) =>
+                    void update({ notifyScope: (event.target.value || undefined) as AccountNotice['notifyScope'] })
+                  }
+                >
+                  <option value="">Theo mặc định (chỉ khi được tag)</option>
+                  <option value="all">Mọi tin nhắn</option>
+                  <option value="mentions">Chỉ khi được tag (@)</option>
+                </Select>
+              </label>
+              <p className={note}>
+                Chỉ áp dụng trong Lumina. Tin nhắn riêng luôn được báo. Mặc định hiện là "Chỉ khi được tag (@)": tin
+                nhóm không tag không báo và không tính vào số chưa đọc.
+                {account.startsWith('discord:personal:') &&
+                  ' Với máy chủ Discord, chọn "Mọi tin nhắn" thì thêm tin mới ở kênh đang mở.'}
+              </p>
+            </>
+          )}
         </>
       )}
       {error && (
@@ -230,7 +387,10 @@ export function AccountChatSettings({ account, name }: { account: string; name: 
               <Icon name="close" />
             </button>
           </header>
-          <AccountAIRules account={account} />
+          {readOnlySupported(account) && <AccountReadOnly account={account} />}
+          <AccountAIRules account={account} name={name} />
+          <ComposerEmoticons />
+          <ComposerNextWord />
           <AccountNotifications key={account} account={account} />
         </dialog>,
         document.body,

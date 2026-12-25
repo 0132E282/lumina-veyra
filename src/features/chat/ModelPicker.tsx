@@ -41,6 +41,7 @@ export function ModelPicker({
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<Tab>('all');
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const current = modelOption(ai.model);
   const effortIndex = Math.max(
     0,
@@ -53,7 +54,10 @@ export function ModelPicker({
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        setOpen(false);
+        if (!workspace) triggerRef.current?.focus();
+      }
     };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
@@ -61,7 +65,7 @@ export function ModelPicker({
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, workspace]);
 
   const needle = query.trim().toLowerCase();
   // Chỉ hiện model của CLI đã cài trên máy.
@@ -93,8 +97,9 @@ export function ModelPicker({
     <div className={`relative ${className}`} ref={rootRef}>
       <button
         type="button"
-        className={`inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2 font-medium [&>span:first-child]:text-(--blue) [&_svg]:size-3.5 [&_svg]:text-[#6b7383] ${workspace ? `max-w-full text-[15px] text-(--ink) ${tintHover} ${tintExpanded} dark:aria-expanded:bg-(--raised) [&>span:nth-child(2)]:truncate` : 'text-[13px] text-[#2a3140] hover:bg-[#eef0f5] aria-expanded:bg-[#eef0f5]'}`}
-        aria-haspopup="listbox"
+        ref={triggerRef}
+        className={`inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2 font-medium [&>span:first-child]:text-(--blue) [&_svg]:size-3.5 [&_svg]:text-[#6b7383] ${workspace ? `max-w-full text-[15px] text-(--ink) ${tintHover} ${tintExpanded} dark:aria-expanded:bg-(--raised) [&>span:nth-child(2)]:truncate` : 'text-[13px] text-[#2a3140] hover:bg-[#eef0f5] aria-expanded:bg-[#eef0f5] dark:text-[#f2f2f2] dark:hover:bg-[#2a2a2a] dark:aria-expanded:bg-[#2a2a2a] dark:focus-visible:outline-2 dark:focus-visible:outline-[#f5f5f5] dark:[&_svg]:text-[#d0d0d0] dark:[&>span:first-child]:text-[#f2f2f2]'}`}
+        aria-haspopup={workspace ? 'listbox' : 'dialog'}
         aria-expanded={open}
         onClick={() => {
           if (!open) void refreshProviders();
@@ -102,7 +107,7 @@ export function ModelPicker({
         }}
       >
         <span aria-hidden="true" className="grid size-4 flex-none place-items-center">
-          {current ? <img src={providerIcon(current.provider)} alt="" className="size-4 object-contain" /> : '✦'}
+          {current ? <img src={providerIcon(current.provider)} alt="" className={'size-4 object-contain' + (workspace ? '' : ' dark:brightness-0 dark:invert')} /> : '✦'}
         </span>
         <span>{current ? current.label : 'Chưa kết nối AI'}</span>
         {current ? (
@@ -110,7 +115,7 @@ export function ModelPicker({
             className={
               workspace
                 ? 'ml-0.5 rounded-full bg-(--soft) px-2 py-[3px] text-xs text-(--muted) max-[600px]:hidden'
-                : 'ml-0.5 rounded-full bg-white px-[7px] py-px text-[11.5px] text-[#5d6575]'
+                : 'ml-0.5 rounded-full bg-white px-[7px] py-px text-[11.5px] text-[#5d6575] dark:bg-[#303030] dark:text-[#e2e2e2]'
             }
           >
             {EFFORT_LEVELS[effortIndex]?.label}
@@ -120,12 +125,12 @@ export function ModelPicker({
       </button>
       {open ? (
         <div
-          className={`z-30 rounded-xl border border-(--line) bg-white p-2 shadow-[0_12px_32px_rgba(20,30,60,.16)] ${workspace ? 'absolute left-0 top-[calc(100%+8px)] max-h-[calc(100dvh-80px)] w-[300px] max-w-[calc(100vw-32px)] overflow-auto text-sm max-[600px]:fixed max-[600px]:inset-[58px_10px_auto_auto] max-[600px]:max-w-[calc(100vw-86px)] dark:bg-(--raised) dark:text-(--ink)' : 'absolute bottom-[calc(100%+8px)] left-0 w-[360px] max-w-[calc(100vw-32px)]'}`}
+          className={`z-30 rounded-xl border border-(--line) bg-white p-2 shadow-[0_12px_32px_rgba(20,30,60,.16)] ${workspace ? 'absolute left-0 top-[calc(100%+8px)] max-h-[calc(100dvh-80px)] w-[300px] max-w-[calc(100vw-32px)] overflow-auto text-sm max-[600px]:fixed max-[600px]:inset-[58px_10px_auto_auto] max-[600px]:max-w-[calc(100vw-86px)] dark:bg-(--raised) dark:text-(--ink)' : 'absolute bottom-[calc(100%+8px)] left-0 w-[360px] max-w-[calc(100vw-32px)] dark:max-w-[min(calc(100vw-32px),calc(var(--agent-w,320px)-24px))] dark:border-[#444] dark:bg-[#171717] dark:text-[#f2f2f2] dark:shadow-[0_12px_32px_rgba(0,0,0,.55)]'}`}
           role="dialog"
           aria-label="Chọn model AI"
         >
           <input
-            className="box-border h-[34px] w-full rounded-[9px] border border-(--line) px-2.5 text-[13px] focus:border-(--blue) focus:shadow-[0_0_0_2px_var(--blue-soft)] dark:bg-(--raised) dark:text-(--ink)"
+            className={'box-border h-[34px] w-full rounded-[9px] border border-(--line) px-2.5 text-[13px] focus:border-(--blue) focus:shadow-[0_0_0_2px_var(--blue-soft)] ' + (workspace ? 'dark:bg-(--raised) dark:text-(--ink)' : 'dark:border-[#555] dark:bg-[#242424] dark:text-[#f5f5f5] dark:placeholder:text-[#aaa] dark:focus:border-[#f5f5f5] dark:focus:shadow-[0_0_0_1px_#666] dark:focus-visible:outline-1 dark:focus-visible:outline-offset-1 dark:focus-visible:outline-[#f5f5f5]')}
             type="search"
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
@@ -140,7 +145,7 @@ export function ModelPicker({
                 type="button"
                 role="tab"
                 aria-selected={tab === item.id}
-                className={`cursor-pointer rounded-[7px] border-0 px-2 py-1 text-xs whitespace-nowrap ${tab === item.id ? 'bg-(--blue-soft) font-semibold text-(--blue)' : 'bg-transparent text-[#5d6575]'}${workspace ? ` ${tintHover} dark:text-(--ink)` : ''}`}
+                className={`cursor-pointer rounded-[7px] border-0 px-2 py-1 text-xs whitespace-nowrap ${tab === item.id ? 'bg-(--blue-soft) font-semibold text-(--blue)' : 'bg-transparent text-[#5d6575]'}${workspace ? ` ${tintHover} dark:text-(--ink)` : tab === item.id ? ' dark:bg-[#eee] dark:text-[#171717] dark:focus-visible:outline-2 dark:focus-visible:outline-white' : ' dark:text-[#bdbdbd] dark:hover:bg-[#303030] dark:focus-visible:outline-2 dark:focus-visible:outline-white'}`}
                 onClick={() => setTab(item.id)}
               >
                 {item.label}
@@ -155,14 +160,15 @@ export function ModelPicker({
                   type="button"
                   role="option"
                   aria-selected={option.id === ai.model}
-                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border-0 px-3 py-[9px] text-left focus-visible:outline-none! ${option.id === ai.model ? 'bg-(--blue-soft)' : 'bg-transparent hover:bg-[#f1f4fb] focus-visible:bg-[#f1f4fb]'}${workspace ? ` ${tintHover} dark:text-(--ink)${option.id === ai.model ? '' : ' dark:bg-(--raised)'}` : ''}`}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border-0 px-3 py-[9px] text-left ${workspace ? 'focus-visible:outline-none!' : 'focus-visible:outline-2! focus-visible:outline-offset-[-2px]! focus-visible:outline-[#888]! dark:focus-visible:outline-white!'} ${option.id === ai.model ? 'bg-(--blue-soft)' : 'bg-transparent hover:bg-[#f1f4fb] focus-visible:bg-[#f1f4fb]'}${workspace ? ` ${tintHover} dark:text-(--ink)${option.id === ai.model ? '' : ' dark:bg-(--raised)'}` : option.id === ai.model ? ' dark:bg-[#383838]' : ' dark:hover:bg-[#292929] dark:focus-visible:bg-[#292929]'}`}
                   onClick={() => {
                     selectModel(option.id);
                     setOpen(false);
+                    if (!workspace) requestAnimationFrame(() => triggerRef.current?.focus());
                   }}
                 >
                   <span
-                    className="order-2 ml-auto w-3.5 flex-none text-[13px] font-bold text-(--blue)"
+                    className={'order-2 ml-auto w-3.5 flex-none text-[13px] font-bold text-(--blue)' + (workspace ? '' : ' dark:text-[#f5f5f5]')}
                     aria-hidden="true"
                   >
                     {option.id === ai.model ? '✓' : ''}
@@ -170,14 +176,14 @@ export function ModelPicker({
                   <img
                     src={providerIcon(option.provider)}
                     alt=""
-                    className="size-5 flex-none object-contain"
+                    className={'size-5 flex-none object-contain' + (workspace ? '' : ' dark:brightness-0 dark:invert')}
                     aria-hidden="true"
                   />
                   <span className="mr-auto flex min-w-0 flex-col items-start gap-px">
-                    <strong className={`block text-[13.5px] font-semibold whitespace-nowrap text-(--ink)`}>
+                    <strong className={'block text-[13.5px] font-semibold whitespace-nowrap text-(--ink)' + (workspace ? '' : ' dark:text-[#f2f2f2]')}>
                       {option.label}
                     </strong>
-                    <small className="m-0 block max-w-full overflow-hidden text-xs text-ellipsis text-[#7b8494]">
+                    <small className={'m-0 block max-w-full overflow-hidden text-xs text-ellipsis text-[#7b8494]' + (workspace ? '' : ' dark:text-[#bdbdbd]')}>
                       {option.hint}
                     </small>
                   </span>
@@ -186,7 +192,7 @@ export function ModelPicker({
             })}
             {!chat.length ? (
               <p
-                className={`m-0 px-2.5 py-3 text-[12.5px] ${workspace ? 'text-[#8a91a0] dark:text-(--ink)' : 'text-[#8a91a0]'}`}
+                className={`m-0 px-2.5 py-3 text-[12.5px] ${workspace ? 'text-[#8a91a0] dark:text-(--ink)' : 'text-[#8a91a0] dark:text-[#bdbdbd]'}`}
               >
                 {ai.checking
                   ? 'Đang kiểm tra CLI trên máy…'
@@ -197,17 +203,17 @@ export function ModelPicker({
               </p>
             ) : null}
           </div>
-          <div className="mt-1 border-t border-(--line) px-1.5 pt-2 pb-1">
+          <div className={'mt-1 border-t border-(--line) px-1.5 pt-2 pb-1' + (workspace ? '' : ' dark:border-[#444]')}>
             <div className="mb-1.5 flex items-baseline justify-between gap-2">
-              <strong className="text-[12.5px] whitespace-nowrap text-(--ink)">Mức suy nghĩ</strong>
+              <strong className={'text-[12.5px] whitespace-nowrap text-(--ink)' + (workspace ? '' : ' dark:text-[#f2f2f2]')}>Mức suy nghĩ</strong>
               {current?.provider === 'anthropic' ? (
-                <span className={effortHint}>Claude bỏ qua mức này</span>
+                <span className={effortHint + (workspace ? '' : ' dark:text-[#bdbdbd]')}>Claude bỏ qua mức này</span>
               ) : (
-                <span className={effortHint}>{EFFORT_LEVELS[effortIndex]?.hint}</span>
+                <span className={effortHint + (workspace ? '' : ' dark:text-[#bdbdbd]')}>{EFFORT_LEVELS[effortIndex]?.hint}</span>
               )}
             </div>
             <input
-              className={slider}
+              className={slider + (workspace ? '' : ' dark:accent-white dark:[&::-webkit-slider-runnable-track]:bg-[linear-gradient(to_right,#f2f2f2_var(--fill),#555_var(--fill))] dark:[&::-webkit-slider-thumb]:border-[#f2f2f2] dark:[&::-webkit-slider-thumb]:bg-white dark:focus-visible:outline-2 dark:focus-visible:outline-white')}
               type="range"
               min={0}
               max={EFFORT_LEVELS.length - 1}
@@ -221,9 +227,9 @@ export function ModelPicker({
               aria-label="Mức độ suy nghĩ"
               aria-valuetext={EFFORT_LEVELS[effortIndex]?.label}
             />
-            <div className="mt-1 grid grid-cols-4 text-center text-[11.5px] text-[#8a91a0]" aria-hidden="true">
+            <div className={'mt-1 grid grid-cols-4 text-center text-[11.5px] text-[#8a91a0]' + (workspace ? '' : ' dark:text-[#bdbdbd]')} aria-hidden="true">
               {EFFORT_LEVELS.map((level, index) => (
-                <span key={level.id} className={index === effortIndex ? 'font-semibold text-(--ink)' : ''}>
+                <span key={level.id} className={index === effortIndex ? 'font-semibold text-(--ink)' + (workspace ? '' : ' dark:text-white') : ''}>
                   {level.label}
                 </span>
               ))}
@@ -231,7 +237,7 @@ export function ModelPicker({
           </div>
           <button
             type="button"
-            className="mt-1 w-full cursor-pointer border-0 border-t border-(--line) bg-transparent px-1.5 pt-[7px] pb-[3px] text-left text-[12.5px] text-(--blue)"
+            className={'mt-1 w-full cursor-pointer border-0 border-t border-(--line) bg-transparent px-1.5 pt-[7px] pb-[3px] text-left text-[12.5px] text-(--blue)' + (workspace ? '' : ' dark:border-[#444] dark:text-[#f0f0f0] dark:hover:text-white dark:focus-visible:outline-2 dark:focus-visible:outline-white')}
             onClick={() => {
               setOpen(false);
               onConnect();

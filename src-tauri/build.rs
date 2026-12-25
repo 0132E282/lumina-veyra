@@ -1,14 +1,17 @@
 fn main() {
     // Every native command must be listed here and in capabilities/main.json (default-deny otherwise).
     let manifest = tauri_build::AppManifest::new().commands(&[
+        "telegram_open", "telegram_auth_input", "telegram_request", "telegram_close", "telegram_accounts", "telegram_forget",
         "zalo_start",
         "zalo_download_attachment",
         "zalo_verify_direct",
-        "sticker_png", "zalo_typing", "zalo_react", "zalo_send",
+        "sticker_png", "zalo_typing", "zalo_read_only_configure", "zalo_react", "zalo_undo", "zalo_send",
         "zalo_send_file",
         "zalo_group_history",
         "zalo_groups_sync",
+        "zalo_phone_sync",
         "zalo_cached_load",
+        "zalo_link_preview",
         "zalo_restore",
         "zalo_restore_background",
         "zalo_accounts",
@@ -84,7 +87,7 @@ fn main() {
 "storage_location_set",
 "storage_location_suggestions",
 "open_gemini_window",
-"messenger_react", "messenger_personal_accounts", "open_messenger_personal", "logout_messenger", "messenger_personal_profile",
+"messenger_react", "messenger_unsend", "messenger_enter_pin", "messenger_personal_accounts", "open_messenger_personal", "logout_messenger", "messenger_personal_profile",
 "events_publish",
 "chat_search",
 "open_zalo_app",

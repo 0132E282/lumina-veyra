@@ -23,6 +23,7 @@ export function AccountPicker({
   spaces?: ChannelSpace[];
   space?: string | null;
   onSpace?: (space: ChannelSpace) => void;
+  /** Channel key used to look up Lumina-only account modes (e.g. read-only). */
 }) {
   return (
     <>

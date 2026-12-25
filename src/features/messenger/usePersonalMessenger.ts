@@ -4,8 +4,10 @@ import {
   sendPersonalMessage,
   uploadPersonalFile,
   type PersonalChat,
+  type PersonalMessage,
   type PersonalThreads,
 } from '@/features/messenger/personalApi';
+import { historyKey, mergeHistory, trimCache } from '@/features/messenger/personalHistory';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -29,6 +31,10 @@ export function usePersonalMessenger() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<{ slot: string; id: string } | null>(null);
   const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
+  // Messages read from the saved history (or from a chat that was open before), by `slot|thread`. Never shared between slots.
+  const [history, setHistory] = useState<Record<string, PersonalMessage[]>>({});
+  // 'loading' until the first read of a thread finishes (a failed read counts as finished).
+  const [historyState, setHistoryState] = useState<Record<string, 'loading' | 'done'>>({});
   const openRef = useRef<{ slot: string; id: string } | null>(null);
 
   // Avatars are big, so they are fetched only when a thread has one we do not hold yet. Keys start with the slot.
@@ -76,6 +82,10 @@ export function usePersonalMessenger() {
       // The native window can still be switching threads. Keep any history already shown.
       if (next.pending && !next.messages.length) return;
       setChat((prev) => (same(prev, { ...next, slot }) ? prev : { ...next, slot }));
+      if (next.messages.length) {
+        const key = historyKey(slot, id);
+        setHistory((prev) => (same(prev[key], next.messages) ? prev : trimCache({ ...prev, [key]: next.messages })));
+      }
       setOutgoing((item) =>
         item?.slot === slot &&
         item.id === id &&
@@ -153,6 +163,11 @@ export function usePersonalMessenger() {
       requestId.current++;
       for (const key of [...avatars.current.keys()])
         if (!slot || key.startsWith(`${slot}|`)) avatars.current.delete(key);
+      const mine = (key: string) => !slot || key.startsWith(`${slot}|`);
+      const without = <Value>(prev: Record<string, Value>) =>
+        Object.fromEntries(Object.entries(prev).filter(([key]) => !mine(key)));
+      setHistory(without);
+      setHistoryState(without);
       if (!slot || openRef.current?.slot === slot) {
         openRef.current = null;
         setChat(null);
@@ -176,6 +191,25 @@ export function usePersonalMessenger() {
       void unlisten.then((off) => off());
     };
   }, [pullList, pullChat]);
+
+  // Reads what is saved for a thread without opening it in the Messenger page (passive), so a conversation that is not open still shows its history.
+  const loadHistory = useCallback(async (slot: string, id: string) => {
+    if (!isTauri()) return;
+    const key = historyKey(slot, id);
+    const version = session.current;
+    setHistoryState((prev) => (prev[key] === 'done' ? prev : { ...prev, [key]: 'loading' }));
+    try {
+      const next = await fetchPersonalMessages(slot, id, false);
+      if (version !== session.current || next.thread.id !== id) return;
+      if (next.messages.length)
+        setHistory((prev) => trimCache({ ...prev, [key]: mergeHistory(prev[key] ?? [], next.messages) }));
+    } catch {
+      /* The page may not be ready yet: the open chat read fills the thread later. */
+    } finally {
+      if (version === session.current)
+        setHistoryState((prev) => (prev[key] === 'done' ? prev : { ...prev, [key]: 'done' }));
+    }
+  }, []);
 
   const open = useCallback(
     async (slot: string, id: string) => {
@@ -238,5 +272,19 @@ export function usePersonalMessenger() {
     await Promise.all(known.filter((entry) => entry.connected).map((entry) => pullList(entry.slot)));
   }, [pullList]);
 
-  return { slots, lists, chat, outgoing, error, loading, open, send, sendFile, refresh };
+  return {
+    slots,
+    lists,
+    chat,
+    outgoing,
+    error,
+    loading,
+    history,
+    historyState,
+    loadHistory,
+    open,
+    send,
+    sendFile,
+    refresh,
+  };
 }

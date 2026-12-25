@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Lumina Veyra · AI Video",
+        "title": "Lumina Veyra \u00b7 AI Video",
         "width": 1440,
         "height": 960,
         "minWidth": 1024,
@@ -49,6 +49,9 @@
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
       }
+    },
+    "resources": {
+      "../workers/personal/telegram/dist/worker.cjs": "telegram-worker.cjs"
     }
   }
 }

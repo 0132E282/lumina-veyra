@@ -8,6 +8,7 @@ export const LABELS: Record<SearchResult['channel'], string> = {
   mail: 'Mail',
   linkedin: 'LinkedIn',
   discord: 'Discord',
+  telegram: 'Telegram',
 };
 
 // One search box for every channel, at the top of the conversation list. While there is text, matching conversations

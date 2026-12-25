@@ -1,4 +1,6 @@
 import { BackgroundButton } from '@/features/inbox/ChatBackground';
+import { ThreadWriteToggle } from '@/features/inbox/ThreadWriteToggle';
+import { readOnlySupported } from '@/features/inbox/read-only';
 import { showChatNotice } from '@/features/inbox/ChatNotice';
 import { ChatName, Nickname } from '@/features/inbox/ChatOrganizer';
 import { LabelChip } from '@/features/inbox/ConversationLabels';
@@ -118,6 +120,9 @@ export function ConversationSidebarRight({
       >
         {person && scope && <BackgroundButton key={scope} scope={scope} />}
       </div>
+      {person && scope && readOnlySupported(account) && (
+        <ThreadWriteToggle key={'write:' + scope} scope={scope} account={account} />
+      )}
       {person && scope && (
         <Reminders
           key={'reminder:' + scope}

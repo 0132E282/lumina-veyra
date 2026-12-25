@@ -165,11 +165,14 @@ export function sanitizeContext(text: string): string {
 
 const ASK_EVENT = 'lumina:ask-agent';
 /** Mở khung Agent và hỏi ngay (dùng cho "@veyra tóm tắt…", "@veyra hỏi…" ở ô soạn tin; không gửi gì cho người chat). */
-export function askAgent(text: string) {
-  window.dispatchEvent(new CustomEvent<string>(ASK_EVENT, { detail: text }));
+type AgentQuestion = { text: string; contextId: string; accepted: boolean };
+export function askAgent(text: string, contextId: string): boolean {
+  const request: AgentQuestion = { text, contextId, accepted: false };
+  window.dispatchEvent(new CustomEvent<AgentQuestion>(ASK_EVENT, { detail: request }));
+  return request.accepted;
 }
-export function onAskAgent(listener: (text: string) => void) {
-  const handler = (event: Event) => listener((event as CustomEvent<string>).detail);
+export function onAskAgent(listener: (request: AgentQuestion) => void) {
+  const handler = (event: Event) => listener((event as CustomEvent<AgentQuestion>).detail);
   window.addEventListener(ASK_EVENT, handler);
   return () => window.removeEventListener(ASK_EVENT, handler);
 }

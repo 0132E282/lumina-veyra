@@ -1,4 +1,4 @@
-import { currentAgentContext, sanitizeContext } from '@/features/agent/agent-context';
+import { sanitizeContext } from '@/features/agent/agent-context';
 import {
   cancelChat,
   getAiState,
@@ -10,6 +10,7 @@ import {
 } from '@/features/ai/aiCli';
 import { googleChat } from '@/features/chat/googleChat';
 import { replySuggestionPrompt } from '@/prompts';
+import type { VeyraThreadContext } from '@/features/agent/thread-context';
 
 const MAX_WAIT_MS = 120_000;
 
@@ -32,6 +33,28 @@ export function parseReplyOptions(text: string): string[] {
  * Hỏi AI nền (không qua khung Agent) để lấy 3–5 phương án trả lời cho hội thoại đang mở.
  * Nguồn: ngữ cảnh hội thoại đang hiển thị (agent-context) và model AI đã chọn; không ghi gì xuống đĩa, không gửi gì cho người chat.
  */
+/** Nhãn nền tảng/mô hình mà askModel sẽ dùng ngay lúc này (cùng logic chọn với askModel); null nếu chưa kết nối AI nào. */
+export function aiSourceLabel(): string | null {
+  const ai = getAiState();
+  const option = modelOption(ai.model);
+  if (isModelReady(ai.providers, option) && option) {
+    const detail = option.model ? option.label : '';
+    switch (option.provider) {
+      case 'claude':
+        return option.label;
+      case 'codex':
+        return detail ? `ChatGPT · ${detail}` : 'ChatGPT';
+      case 'anthropic':
+        return `Claude API · ${option.label}`;
+      case 'openai':
+        return `ChatGPT API · ${option.label}`;
+      default:
+        return option.label;
+    }
+  }
+  return getBrowserGoogleKey() ? 'Gemini' : null;
+}
+
 /** Gọi model AI đã chọn trong Cài đặt, chạy nền (không qua khung Agent) và trả về nguyên văn câu trả lời. */
 export async function askModel(prompt: string, signal: AbortSignal): Promise<string> {
   const ai = getAiState();
@@ -67,9 +90,9 @@ export async function askModel(prompt: string, signal: AbortSignal): Promise<str
 export async function suggestReplies(
   request: string,
   signal: AbortSignal,
-  quoted?: { sender: string; text: string } | null,
+  quoted: { sender: string; text: string } | null | undefined,
+  ctx: VeyraThreadContext | null,
 ): Promise<string[]> {
-  const ctx = currentAgentContext('inbox');
   if (!ctx) throw new Error('Chưa mở hội thoại nào để gợi ý.');
   const prompt = replySuggestionPrompt({
     title: ctx.title,

@@ -96,6 +96,9 @@ export function AccountManager({
   const [form, setForm] = useState(false);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [opening, setOpening] = useState(false);
+  const openingRef = useRef(false);
+  const pendingProfile = useRef<{ id: string; name: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (form) input.current?.focus();
@@ -110,15 +113,38 @@ export function AccountManager({
       return false;
     }
   }
-  async function open(id: string, playwright = false) {
+  async function open(id: string, playwright = false): Promise<boolean> {
+    if (openingRef.current) return false;
+    openingRef.current = true;
+    setOpening(true);
     setError('');
     try {
       await invoke('open_service_profile', { service, id, playwright });
       if (profiles.some((row) => row.id === id && row.loggedOut)) {
         store(profiles.map((row) => (row.id === id ? { ...row, loggedOut: false } : row)));
       }
+      if (service === 'instagram' && pendingProfile.current?.id === id) pendingProfile.current = null;
+      return true;
     } catch (error) {
-      setError(typeof error === 'string' ? error : 'Không mở được cửa sổ đăng nhập.');
+      setError(typeof error === 'string' && error ? error : 'Không mở được cửa sổ đăng nhập. Hãy thử lại.');
+      return false;
+    } finally {
+      openingRef.current = false;
+      setOpening(false);
+    }
+  }
+  async function createProfile(profileName = name.trim()) {
+    if (!profileName || openingRef.current) return;
+    let profile = pendingProfile.current;
+    if (!profile || profile.name !== profileName) {
+      profile = { id: crypto.randomUUID().replaceAll('-', ''), name: profileName };
+      if (!store([...profiles, { ...profile, playwright: service === 'messenger' }])) return;
+      pendingProfile.current = profile;
+    }
+    if (await open(profile.id, service === 'messenger')) {
+      pendingProfile.current = null;
+      setName('');
+      setForm(false);
     }
   }
   return (
@@ -128,8 +154,18 @@ export function AccountManager({
           <strong>Tài khoản {title}</strong>
           <div className={actions}>
             {add}
-            <button type="button" className={toolBtn} disabled={!isTauri()} onClick={() => setForm(!form)}>
-              {form ? 'Hủy' : addLabel}
+            <button type="button" className={toolBtn} disabled={!isTauri() || opening} onClick={() => {
+              if (service === 'instagram') {
+                const used = new Set(readProfiles(key).map((profile) => profile.name.trim().toLocaleLowerCase()));
+                let number = 1;
+                while (used.has(`hồ sơ instagram ${number}`)) number++;
+                void createProfile(pendingProfile.current?.name ?? `Hồ sơ Instagram ${number}`);
+                return;
+              }
+              pendingProfile.current = null;
+              setForm(!form);
+            }}>
+              {opening && service === 'instagram' ? 'Đang mở…' : form ? 'Hủy' : service === 'instagram' ? 'Đăng nhập' : addLabel}
             </button>
           </div>
         </div>
@@ -139,26 +175,22 @@ export function AccountManager({
           className={createForm}
           onSubmit={(event) => {
             event.preventDefault();
-            const id = crypto.randomUUID().replaceAll('-', '');
-            if (!name.trim() || !store([...profiles, { id, name: name.trim(), playwright: service === 'messenger' }]))
-              return;
-            setName('');
-            setForm(false);
-            void open(id, service === 'messenger');
+            void createProfile();
           }}
         >
-          <label>
+          <label className="focus-within:outline-none">
             Tên hồ sơ
             <input
               ref={input}
+              disabled={opening}
               value={name}
               maxLength={64}
               placeholder="Ví dụ Công việc"
               onChange={(event) => setName(event.target.value)}
             />
           </label>
-          <button type="submit" className={toolBtn} disabled={!name.trim()}>
-            Đăng nhập
+          <button type="submit" className={toolBtn} disabled={!name.trim() || opening}>
+            {opening ? 'Đang mở…' : 'Đăng nhập'}
           </button>
           <small>
             {service === 'messenger' ? 'Mở Trình duyệt Lumina riêng.' : 'Đăng nhập trực tiếp trong cửa sổ riêng.'} Phiên
@@ -166,6 +198,7 @@ export function AccountManager({
           </small>
         </form>
       )}
+      {opening && <p role="status" className="my-2 text-sm text-(--muted)">Đang mở cửa sổ đăng nhập…</p>}
       {error && (
         <p role="alert" className="m-0 my-3 text-sm text-[#b42318]">
           {error}
@@ -181,7 +214,7 @@ export function AccountManager({
             row.loggedOut ? 'Đã đăng xuất' : row.playwright ? 'Hồ sơ Trình duyệt Lumina riêng' : 'Hồ sơ web riêng'
           }
         >
-          <button type="button" className={ui.btnSecondary} onClick={() => void open(row.id, row.playwright)}>
+          <button type="button" className={ui.btnSecondary} disabled={opening} onClick={() => void open(row.id, row.playwright)}>
             {row.loggedOut ? 'Đăng nhập' : 'Mở'}
           </button>
           {service === 'messenger' && !row.loggedOut && (
@@ -201,8 +234,10 @@ export function AccountManager({
                 window.confirm(
                   'Gỡ hồ sơ khỏi danh sách? Hãy đăng xuất trong cửa sổ dịch vụ trước. Dữ liệu phiên web vẫn còn trên máy.',
                 )
-              )
+              ) {
+                if (service === 'instagram' && pendingProfile.current?.id === row.id) pendingProfile.current = null;
                 store(profiles.filter((webProfile) => webProfile.id !== row.id));
+              }
             }}
           >
             Gỡ

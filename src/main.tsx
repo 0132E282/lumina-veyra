@@ -1,9 +1,8 @@
-import App from '@/App';
 import '@/features/settings/Appearance';
 import '@/shared/picker-guard';
 import { store } from '@/store';
 import '@/tailwind.css';
-import React from 'react';
+import React, { Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { Provider } from 'react-redux';
 
@@ -40,11 +39,15 @@ class AppBoundary extends React.Component<React.PropsWithChildren, { failed: boo
   }
 }
 
+const App = React.lazy(() => import('@/App'));
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <Provider store={store}>
       <AppBoundary>
-        <App />
+        <Suspense fallback={null}>
+          <App />
+        </Suspense>
       </AppBoundary>
     </Provider>
   </React.StrictMode>,

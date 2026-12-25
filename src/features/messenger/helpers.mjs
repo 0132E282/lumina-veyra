@@ -69,4 +69,8 @@ export const personalAccountId = (key) => `personal:${key}`;
 export const isPersonalAccountId = (id) => id === 'personal' || (typeof id === 'string' && id.startsWith('personal:'));
 export const personalAccountKey = (id) => (isPersonalAccountId(id) && id.length > 9 ? id.slice(9) : '');
 /** Key of everything Lumina stores for the account itself (labels, pins, notes, wallpaper). */
-export const personalOwner = (facebookId) => (facebookId ? `messenger:personal:${facebookId}` : undefined);
+export const personalOwner = (facebookId) =>
+  facebookId && facebookId !== '0' ? `messenger:personal:${facebookId}` : undefined;
+/** Same key, but a signed-in account whose Facebook id is not read yet is keyed by its own slot, so it never shares Lumina choices with another account. */
+export const personalOwnerFor = (facebookId, slot) =>
+  personalOwner(facebookId) ?? (slot ? `messenger:personal:slot-${slot}` : undefined);

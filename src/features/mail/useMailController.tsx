@@ -1,7 +1,15 @@
 import type { ChannelController } from '@/features/inbox/channel';
 import { MailComposeForm } from '@/features/mail/MailComposeForm';
 import { MailConnectForm } from '@/features/mail/MailConnectForm';
-import { openThread, refresh, removeMailAccount, sendReply, setMailActive, useMail } from '@/features/mail/mailStore';
+import {
+  openThread,
+  refresh,
+  removeMailAccount,
+  sendReply,
+  setMailActive,
+  setMailBackground,
+  useMail,
+} from '@/features/mail/mailStore';
 import { useMemo } from 'react';
 
 // Adapts the module-level mail store (IMAP read, SMTP send) to the generic inbox contract.
@@ -40,6 +48,7 @@ export function useMailController(): ChannelController {
           await removeMailAccount(accountId);
       },
       setActive: setMailActive,
+      setBackground: setMailBackground,
       ConnectForm: MailConnectForm,
       ComposeForm: MailComposeForm,
     }),

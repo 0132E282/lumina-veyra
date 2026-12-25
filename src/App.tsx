@@ -10,6 +10,7 @@ import { frameFromVideo, ReferenceImages } from '@/features/chat/VideoSetup';
 import { OpenAIChat, type AIStart } from '@/features/inbox/ai-sources';
 import { ChatDock } from '@/features/inbox/ChatDock';
 import { ChatNotice } from '@/features/inbox/ChatNotice';
+import { OPEN_CONVERSATION_EVENT } from '@/features/inbox/open-conversation';
 import { ReminderScheduler } from '@/features/inbox/Reminders';
 import {
   generateMedia,
@@ -117,6 +118,12 @@ export default function App() {
   const projectSaveQueue = useRef<Promise<void>>(Promise.resolve());
   const [aiStart, setAIStart] = useState<AIStart>();
   const [screen, setScreen] = useState<Screen>('inbox');
+  // Bấm thẻ thông báo tin mới: về màn hộp thư; hộp thư tự chọn đúng hội thoại.
+  useEffect(() => {
+    const goInbox = () => setScreen('inbox');
+    window.addEventListener(OPEN_CONVERSATION_EVENT, goInbox);
+    return () => window.removeEventListener(OPEN_CONVERSATION_EVENT, goInbox);
+  }, []);
   const [settingsZalo, setSettingsZalo] = useState(false);
   const [search, setSearch] = useState('');
   const [storageReady, setStorageReady] = useState(false);

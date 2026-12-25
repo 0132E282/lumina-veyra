@@ -552,8 +552,20 @@ function* pollMail({ payload: on }: ReturnType<typeof mailActive>) {
 runSaga(function* watchMail() {
   yield takeLatest(mailActive.type, pollMail);
 });
+let background = false;
+let polling = false;
+function syncMailPolling() {
+  const on = active || background;
+  if (polling === on) return;
+  polling = on;
+  store.dispatch(mailActive(on));
+}
 export function setMailActive(next: boolean) {
-  if (active === next) return;
   active = next;
-  store.dispatch(mailActive(next));
+  syncMailPolling();
+}
+/** Keeps polling on while an account exists, even when the mail channel is not on screen (for notifications). */
+export function setMailBackground(next: boolean) {
+  background = next;
+  syncMailPolling();
 }

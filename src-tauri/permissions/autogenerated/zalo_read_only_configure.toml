@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-read-only-configure"
+description = "Enables the zalo_read_only_configure command without any pre-configured scope."
+commands.allow = ["zalo_read_only_configure"]
+
+[[permission]]
+identifier = "deny-zalo-read-only-configure"
+description = "Denies the zalo_read_only_configure command without any pre-configured scope."
+commands.deny = ["zalo_read_only_configure"]

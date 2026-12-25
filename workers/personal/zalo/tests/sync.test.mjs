@@ -33,7 +33,7 @@ test('history maps group text and marks unsupported content', async () => {
       threadId: '123',
       group: true,
       unsupported: true,
-      text: '[Nội dung Zalo chưa được hỗ trợ]',
+      text: '[Nội dung Zalo chưa được hỗ trợ {href=private}]',
       sender: '',
       timestamp: '',
       self: false,
@@ -163,6 +163,11 @@ test('live messages retain self and use truthful placeholders without remote URL
   assert.equal(sticker.text, '[Nhãn dán]');
   assert.ok(!JSON.stringify(sticker).includes('private.invalid'));
   assert.equal(normalizeMessage({ ...base, data: { ...base.data, msgId: '0' } }), null);
+  const callOf = (content) =>
+    normalizeMessage({ ...base, isSelf: false, data: { ...base.data, msgId: '994', msgType: 'chat.recommended', content } }).text;
+  assert.equal(callOf({ action: 'call', title: 'sendBubbleMessage', description: 'Cuộc gọi' }), '📞 Cuộc gọi');
+  assert.equal(callOf({ action: 'call', title: 'Cuộc gọi nhỡ' }), '📞 Cuộc gọi nhỡ');
+  assert.equal(callOf({ action: 'call', title: 'Cuộc gọi', description: '12:30' }), '📞 Cuộc gọi · 12:30');
   const file = normalizeMessage({
     ...base,
     isSelf: false,
@@ -582,4 +587,186 @@ test('Zalo typing and recorded audio target the same conversation', async () => 
     ['12', 1],
     ['12', 1],
   ]);
+});
+
+test('undo uses the stored cliMsgId and never guesses a missing one', async () => {
+  const adapter = new ZaloAdapter();
+  const calls = [];
+  adapter.api = { undo: async (...args) => calls.push(args) };
+  const quote = { msgId: '55', cliMsgId: '77', uidFrom: '1', msgType: 'webchat', content: 'a', ts: '1', ttl: 0 };
+  await adapter.undo('9', false, '55', quote);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0][0], { msgId: '55', cliMsgId: '77' });
+  assert.equal(calls[0][1], '9');
+  await assert.rejects(adapter.undo('9', false, '55', undefined), /Undo unavailable/);
+  await assert.rejects(adapter.undo('9', false, '56', quote), /Undo unavailable/);
+  adapter.api = { undo: async () => { throw new Error('boom secret'); } };
+  await assert.rejects(adapter.undo('9', true, '55', quote), /boom/);
+  assert.equal(calls.length, 1);
+});
+
+test('chat.undo and chat.delete are system events, not visible messages', async () => {
+  const { normalizeMessage } = await import('../dist/adapter.js');
+  const undo = (content, extra = {}) => ({
+    type: 0,
+    threadId: '9',
+    isSelf: false,
+    data: { msgId: '5', msgType: 'chat.undo', content, ...extra },
+  });
+  const content = { globalMsgId: 777, cliMsgId: 1, deleteMsg: 0, srcId: 1, destId: 2 };
+  assert.equal(normalizeMessage(undo(content)), null);
+  assert.equal(normalizeMessage({ type: 0, threadId: '9', data: { msgId: '6', msgType: 'chat.delete', content: {} } }), null);
+
+  const adapter = new ZaloAdapter();
+  const handlers = {};
+  const api = {
+    getOwnId: () => '1',
+    listener: { on: (name, fn) => (handlers[name] = fn), start() {}, requestOldMessages() {} },
+  };
+  const messages = [];
+  const undone = [];
+  adapter.onUndo = (event) => undone.push(event);
+  adapter.attach(api, adapter.generation, (m) => messages.push(m), () => {}, () => {}, () => {});
+  handlers.message(undo(content));
+  handlers.message(undo({ cliMsgId: 1 }));
+  handlers.message(undo({ globalMsgId: 'abc' }));
+  handlers.message({ type: 0, threadId: '9', data: { msgId: '6', msgType: 'chat.delete', content: {} } });
+  assert.deepEqual(undone, [{ threadId: '9', group: false, messageId: '777', actor: 'other' }]);
+  assert.deepEqual(messages, []);
+
+  adapter.api = { getCloudMessage: async () => ({ groupMsgs: [undo(content), { data: { msgId: '8', content: 'hi' } }] }) };
+  undone.length = 0;
+  const history = await adapter.groupHistory('55');
+  assert.deepEqual(undone, [{ threadId: '55', group: true, messageId: '777', actor: 'other' }]);
+  assert.deepEqual(history.map((m) => m.id), ['8']);
+});
+
+test('photo message keeps its caption as text, with or without attachment', async () => {
+  const { normalizeMessage } = await import('../dist/adapter.js');
+  const photo = (title, extra = {}) => ({
+    type: 0,
+    threadId: '9',
+    isSelf: false,
+    data: {
+      msgId: '31',
+      msgType: 'chat.photo',
+      uidFrom: '9',
+      ts: '1',
+      content: { href: 'https://f.zadn.vn/a.jpg', ...(title === undefined ? {} : { title }), ...extra },
+    },
+  });
+  const withCaption = normalizeMessage(photo('@Phúc hi anh, search đèn bàn có đèn led'));
+  assert.equal(withCaption.text, '@Phúc hi anh, search đèn bàn có đèn led');
+  assert.equal(withCaption.kind, 'image');
+  assert.equal(withCaption.attachment.kind, 'image');
+  const plain = normalizeMessage(photo(undefined));
+  assert.equal(plain.text, 'Ảnh Zalo');
+  const grouped = normalizeMessage({ ...photo('Xin chào\nbạn'), type: 1 }, '123');
+  assert.equal(grouped.text, 'Xin chào\nbạn');
+  assert.ok(!grouped.unsupported);
+  assert.equal(normalizeMessage({ ...photo(undefined), type: 1 }, '123').text, '[Ảnh Zalo chưa được hỗ trợ]');
+});
+
+test('link messages retain the full caption without leaking the thumbnail into text', async () => {
+  const { normalizeMessage } = await import('../dist/adapter.js');
+  const normalize = (content, msgType = 'chat.link') =>
+    normalizeMessage({ type: 0, threadId: '2', data: { msgType, msgId: '1', content } });
+  const title = 'https://example.org/tour\n\n' + 'nội dung '.repeat(50).trim();
+  assert.equal(normalize({ title, thumb: 'https://example.org/private' }).text, title);
+  assert.equal(normalize({ title, params: '{"mediaTitle":"Tour"}' }, 'chat.recommended').text, title);
+  assert.equal(normalize({title:'Tour', href:'https://example.org'}).text,'Tour\nhttps://example.org');
+  assert.equal(normalize({title:'Tour'},'chat.recommended').text,'[Tour]');
+  assert.equal(normalize({title:'https://example.org',href:'https://example.org/file'},'chat.photo').kind,'image');
+});
+
+test('history waits for handshake, pages direct and group separately and keeps stickers and self messages', async () => {
+  const adapter = new ZaloAdapter();
+  const handlers = {};
+  const requests = [];
+  const messages = [];
+  const states = [];
+  const api = {
+    getOwnId: () => '1',
+    listener: {
+      on: (name, fn) => (handlers[name] = fn),
+      start() {},
+      stop() {},
+      requestOldMessages: (type, cursor) => requests.push([type, cursor]),
+    },
+  };
+  adapter.onHistory = (state, count) => states.push([state, count]);
+  adapter.attach(api, adapter.generation, (m) => messages.push(m), () => {}, () => {}, () => {});
+  adapter.syncMessages();
+  assert.deepEqual(requests, []);
+  handlers.cipher_key();
+  adapter.syncMessages();
+  assert.deepEqual(requests, [[0, null], [1, null]]);
+  const row = (id, type = 0) => ({ type, threadId: '9', isSelf: true, data: { msgId: id, content: 'hello', ts: '100' } });
+  const page = Array.from({ length: 205 }, (_, i) => row(String(9007199254740993n + BigInt(i))));
+  handlers.old_messages(page.reverse(), 0);
+  handlers.old_messages([row('22', 1)], 1);
+  assert.deepEqual(requests.slice(2), [[0, '9007199254740993'], [1, '22']]);
+  handlers.old_messages([page[0], { ...row('8'), data: { msgId: '8', msgType: 'chat.sticker', content: {} } }], 0);
+  handlers.old_messages([row('22', 1)], 1);
+  handlers.old_messages([], 0);
+  await Promise.resolve();
+  assert.equal(messages.length, 207);
+  assert.ok(messages.every((m) => m.self && m.historical));
+  assert.deepEqual(states, [['loading', 0], ['partial', 207]]);
+  adapter.syncMessages();
+  assert.deepEqual(requests.slice(-2), [[0, null], [1, null]]);
+  adapter.disconnect();
+  handlers.old_messages([row('99')], 0);
+  assert.equal(messages.length, 207);
+});
+
+test('selected chat keeps more than 50 messages when space is available', () => {
+  const rows = Array.from({ length: 90 }, (_, i) => ({
+    id: String(i+1), threadId:'123', group:false, timestamp:String(i), text:'hello',
+  }));
+  assert.equal(mergeMessages([],rows,'user:123').length,90);
+  assert.equal(mergeMessages([],rows,'user:123',70).length,70);
+});
+
+test('phone history checks account, direction, global ids and media labels', async () => {
+  const adapter = new ZaloAdapter();
+  const msg = { msgId: '1', uidFrom: '123', ts: Date.now(), status: 3, msgType: 1, content: 'hello' };
+  adapter.api = {
+    getOwnId: () => '321',
+    syncMessages: async () => ({
+      errors: [],
+      conversations: [{ type: 0, threadId: '123', messages: [
+        msg, { ...msg, msgId:'2', uidFrom:'321', msgType:36, content:'private' },
+        { ...msg, msgId:'0' }, { ...msg, msgId:'3', uidFrom:'999' }
+      ] }],
+    }),
+  };
+  await assert.rejects(adapter.phoneHistory('123', () => {}), /Account mismatch/);
+  const result = await adapter.phoneHistory('321', () => {});
+  assert.equal(result.partial, true);
+  assert.deepEqual(result.rows.map(m=>[m.id,m.self,m.text]), [['1',false,'hello'],['2',true,'[Nhãn dán]']]);
+});
+
+test('mixed timestamp units keep the newest message in order and within the cache limit', () => {
+  const earlier = { id: '1', threadId: '123', group: false, text: 'earlier', timestamp: '1700000000000' };
+  const later = { id: '2', threadId: '123', group: false, text: 'later', timestamp: '1700003600' };
+  assert.deepEqual(mergeMessages([], [later, earlier]).map((message) => message.id), ['1', '2']);
+  assert.deepEqual(mergeMessages([], [later, earlier], '', 1).map((message) => message.id), ['2']);
+});
+
+test('phone history reports transfer after phone confirmation and conversation list', async () => {
+  const adapter = new ZaloAdapter();
+  const progress = [];
+  adapter.api = {
+    getOwnId: () => '321',
+    syncMessages: async ({ onProgress }) => {
+      onProgress({ type: 'device_status', status: 3 });
+      onProgress({ type: 'device_status', status: 4 });
+      onProgress({ type: 'conversations', total: 2 });
+      onProgress({ type: 'messages', messages: 3, conversations: 2, totalConversations: 2 });
+      return { errors: [], conversations: [] };
+    },
+  };
+  await adapter.phoneHistory('321', (state, count) => progress.push([state, count]));
+  assert.deepEqual(progress, [['waiting', 0], ['loading', 0], ['loading', 0], ['loading', 3]]);
 });

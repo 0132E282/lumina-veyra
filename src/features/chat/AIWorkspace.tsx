@@ -72,6 +72,7 @@ const SOURCE_LOGOS: Record<Source['channel'], string> = {
   mail: '/brand-icons/gmail.png',
   linkedin: '/brand-icons/linkedin.png',
   discord: '/brand-icons/discord.svg',
+  telegram: '/brand-icons/telegram.svg',
 };
 const commandBtn =
   btn +

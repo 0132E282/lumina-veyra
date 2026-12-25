@@ -1,0 +1,10 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { Provider } from 'react-redux';
+import { store } from '../../../src/store';
+import { storeSet } from '../../../src/store/stores';
+import { getAiState } from '../../../src/features/ai/aiCli';
+import { ContextAgentPanel } from '../../../src/features/agent/ContextAgentPanel';
+import '../../../src/tailwind.css';
+store.dispatch(storeSet({name:'ai',value:{...getAiState(),model:'codex:gpt-6-luna',checked:true,checking:false,providers:[{id:'codex',label:'ChatGPT',installed:true,loggedIn:true,version:null},{id:'claude',label:'Claude',installed:true,loggedIn:true,version:null}]}}));
+createRoot(document.getElementById('root')!).render(<Provider store={store}><ContextAgentPanel screen="fixture" onOpenConnect={()=>{}} /></Provider>);

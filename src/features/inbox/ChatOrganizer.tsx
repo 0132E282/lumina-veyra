@@ -101,7 +101,7 @@ const savedHeadingButton =
 const savedArticleButton =
   'min-h-9 cursor-pointer border-0 bg-transparent py-1 pr-3.5 pl-0 text-sm! text-(--blue)! hover:underline';
 const savedQuote =
-  'mt-3 mb-0 mx-0 max-h-[130px] overflow-auto rounded-md border-l-3 border-l-(--blue) bg-(--blue-soft) px-3.5 py-2.5 leading-normal [overflow-wrap:anywhere] whitespace-pre-wrap text-(--ink)';
+  'mt-3 mb-0 mx-0 max-h-[130px] overflow-auto rounded-lg border-l-[3px] border-l-(--blue) bg-[#f2f4f7] px-3 py-2.5 text-[15px] leading-snug [overflow-wrap:anywhere] whitespace-pre-wrap text-(--ink) dark:bg-black/20';
 const savedText = 'my-2 [overflow-wrap:anywhere] whitespace-pre-wrap text-[#18243a] dark:text-(--ink)';
 const stripButton =
   'flex cursor-pointer items-center gap-2 border-0 bg-transparent text-sm! whitespace-nowrap text-(--blue)! [&_svg]:flex-none';
@@ -231,8 +231,7 @@ export function saveMessage(scope: string, chatMessageBase: ChatMessageBase, kin
     return;
   }
   const next = found ? list.filter((item) => item.id !== entry.id) : [entry, ...list];
-  if (write(scope, { [kind]: next }))
-    showChatNotice(kind === 'notes' ? 'Đã lưu vào ghi chú hội thoại' : found ? 'Đã bỏ ghim' : 'Đã ghim tin nhắn');
+  if (write(scope, { [kind]: next }) && kind === 'notes') showChatNotice('Đã lưu vào ghi chú hội thoại');
 }
 
 export function SavedItems({
@@ -335,10 +334,7 @@ export function SavedItems({
     ) {
       setQuote(null);
       setAnnotation('');
-      if (!alreadyPinned) {
-        dialog.current?.hidePopover();
-        showChatNotice('Đã ghim tin nhắn');
-      }
+      if (!alreadyPinned) dialog.current?.hidePopover();
     }
   }
   const entries = useMemo(() => {
@@ -427,7 +423,7 @@ export function SavedItems({
         }}
       >
         <div className="flex items-center justify-between gap-2.5 [overflow-wrap:anywhere]">
-          <h2 className="m-0! text-[17px]!">
+          <h2 className="m-0! text-[17px]! font-semibold!">
             {quote ? (alreadyPinned ? 'Ghi chú cho tin ghim' : 'Ghim tin nhắn') : title}
           </h2>
           <button
@@ -447,12 +443,12 @@ export function SavedItems({
         >
           {quote && (
             <blockquote className={savedQuote}>
-              <strong className="mb-1 block">{quote.author}</strong>
-              {quote.text}
+              <strong className="mb-0.5 block text-sm font-semibold">{quote.author}</strong>
+              <span className="line-clamp-4">{quote.text}</span>
             </blockquote>
           )}
           <textarea
-            className="my-2.5 min-h-[76px] w-full resize-y rounded-[9px] border border-[#cbd5e1] p-3 text-base! dark:border-(--line) dark:bg-(--raised) dark:text-(--ink)"
+            className="mt-3 mb-3 min-h-20 w-full resize-y rounded-lg border border-(--line) bg-white p-3 text-base! text-(--ink) placeholder:text-(--muted)/70 focus:border-(--blue) focus:ring-2 focus:ring-(--blue)/25 focus-visible:outline-none dark:bg-(--raised)"
             ref={editor}
             aria-label="Nội dung ghi chú"
             placeholder={quote ? 'Ghi chú cho tin nhắn (tùy chọn)…' : 'Viết ghi chú mới…'}

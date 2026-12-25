@@ -1,4 +1,5 @@
 import { byTimestamp } from './message-order.mjs';
+import { isZaloSystemPlaceholder } from './system-placeholder.mjs';
 // Identity is scoped by thread kind and id; never infer duplicates from text alone.
 export function mergeMessages(previous, incoming, priorityThread = '', limit = 1000) {
   const items = new Map();
@@ -10,7 +11,8 @@ export function mergeMessages(previous, incoming, priorityThread = '', limit = 1
       typeof message.threadId !== 'string' ||
       !message.threadId ||
       typeof message.group !== 'boolean' ||
-      typeof message.text !== 'string'
+      typeof message.text !== 'string' ||
+      isZaloSystemPlaceholder(message.text)
     )
       continue;
     const key = `${message.group ? 'g' : 'u'}:${message.threadId}:${message.id}`;
@@ -21,12 +23,19 @@ export function mergeMessages(previous, incoming, priorityThread = '', limit = 1
         : message;
     const identified = old?.senderId && !merged.senderId ? { ...merged, senderId: old.senderId } : merged;
     const withQuote = old?.quotable && !identified.quotable ? { ...identified, quotable: true } : identified;
-    items.set(key, old?.replyTo && !withQuote.replyTo ? { ...withQuote, replyTo: old.replyTo } : withQuote);
+    const withReply = old?.replyTo && !withQuote.replyTo ? { ...withQuote, replyTo: old.replyTo } : withQuote;
+    // Missing metadata in cached snapshots must not erase verified live mentions.
+    const withMentions = old?.mentions && withReply.mentions === undefined && old.text === withReply.text
+      ? { ...withReply, mentions: old.mentions }
+      : withReply;
+    items.set(key, withMentions);
   }
   const ordered = Array.from(items.values()).sort(byTimestamp);
+  if (ordered.length <= limit) return ordered;
   const isPriority = (message) => `${message.group ? 'group' : 'user'}:${message.threadId}` === priorityThread;
   const priority = ordered.filter(isPriority).slice(-Math.min(50, limit));
   const remaining = Math.max(0, limit - priority.length);
-  const others = remaining ? ordered.filter((message) => !isPriority(message)).slice(-remaining) : [];
+  const reserved = new Set(priority);
+  const others = remaining ? ordered.filter((message) => !reserved.has(message)).slice(-remaining) : [];
   return [...others, ...priority].sort(byTimestamp);
 }

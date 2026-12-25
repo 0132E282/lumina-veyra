@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline';
 import { ZaloAdapter } from './dist/adapter.js';
 import { startConnection } from './protocol.mjs';
+import { createPhoneSync, phoneSyncErrorCode } from './phone-sync.mjs';
 
 // Provider diagnostics may contain credentials. Keep stdout exclusively for the protocol.
 console.log = console.info = console.warn = console.error = () => {};
@@ -24,7 +25,18 @@ const sendErrorCode = (error) => {
           : 'FAILED';
 };
 adapter.onReaction = (event) => emit({ type: 'reaction', ...event });
+adapter.onUndo = (event) => emit({ type: 'undo', ...event });
+const undoErrorCode = (error) => {
+  const text = error instanceof Error ? error.message : '';
+  return text === 'Undo unavailable'
+    ? 'unavailable'
+    : /expire|too old|time ?limit|quá/i.test(text)
+      ? 'too_old'
+      : 'failed';
+};
+adapter.onHistory = (state, count) => emit({ type: 'message_sync', state, count });
 adapter.onDelivery = (event) => emit({ type: 'delivery', ...event });
+const runPhoneSync = createPhoneSync();
 let cancelConnection = () => {};
 function bounded(promise, ms) {
   let timer;
@@ -69,6 +81,15 @@ const ACTIONS = {
           emit({ type: 'reaction', requestId, threadId, group, messageId, emoji, actor: 'self' });
       })
       .catch(() => emit({ type: 'reaction_error', requestId }));
+  },
+  undo(request) {
+    const { requestId, threadId, group, messageId } = request;
+    const epoch = sessionEpoch;
+    void bounded(adapter.undo(threadId, group, messageId, request.quote), 8000)
+      .then(() => {
+        if (epoch === sessionEpoch) emit({ type: 'undo', requestId, threadId, group, messageId, actor: 'self' });
+      })
+      .catch((error) => emit({ type: 'undo_error', requestId, code: undoErrorCode(error) }));
   },
   send(request) {
     void adapter
@@ -148,7 +169,35 @@ const ACTIONS = {
         }
       });
   },
+  async phone_sync(request) {
+    const epoch = sessionEpoch;
+    const report = (state, count = 0, code) => {
+      if (epoch === sessionEpoch) emit({ type: 'phone_sync', state, count, ...(code ? { code } : {}) });
+    };
+    try {
+      const result = await runPhoneSync((progress) => adapter.phoneHistory(request.account, progress), report);
+      if (!result) return;
+      const { rows, partial } = result;
+      if (epoch !== sessionEpoch) return;
+      let batch = [], bytes = 0;
+      for (const row of rows) {
+        const size = Buffer.byteLength(JSON.stringify(row));
+        if (batch.length >= 50 || bytes + size > 1200000) {
+          emit({ type: 'phone_batch', messages: batch });
+          batch = [];
+          bytes = 0;
+        }
+        batch.push(row);
+        bytes += size;
+      }
+      if (batch.length) emit({ type: 'phone_batch', messages: batch });
+      report(partial ? 'partial' : 'done', rows.length);
+    } catch (error) {
+      report('error', 0, phoneSyncErrorCode(error));
+    }
+  },
   groups_sync(request) {
+    adapter.syncMessages?.();
     cancelConnection.syncGroups?.();
   },
   disconnect(request) {

@@ -20,6 +20,7 @@ mod events;
 mod notify;
 mod messenger;
 mod zalo;
+mod telegram;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -258,12 +259,14 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(zalo::ZaloWorkers::default())
+        .manage(telegram::TelegramWorkers::default())
         .invoke_handler(tauri::generate_handler![
 open_personal_service, open_zalo_app, open_external_link, facebook_publish_page,
+            telegram::telegram_open, telegram::telegram_auth_input, telegram::telegram_request, telegram::telegram_close, telegram::telegram_accounts, telegram::telegram_forget,
             media::sticker::sticker_png,
-            zalo::zalo_start, zalo::zalo_restore_background, zalo::zalo_accounts, zalo::zalo_download_attachment, zalo::zalo_verify_direct, zalo::zalo_typing, zalo::zalo_react, zalo::zalo_send, zalo::zalo_send_file, zalo::zalo_group_history, zalo::zalo_groups_sync, zalo::zalo_cached_load, zalo::zalo_restore, zalo::zalo_forget_session, zalo::zalo_cleanup_sessions, zalo::zalo_stop,
+            zalo::zalo_start, zalo::zalo_restore_background, zalo::zalo_accounts, zalo::zalo_download_attachment, zalo::zalo_verify_direct, zalo::zalo_typing, zalo::zalo_read_only_configure, zalo::zalo_react, zalo::zalo_undo, zalo::zalo_send, zalo::zalo_send_file, zalo::zalo_group_history, zalo::zalo_groups_sync, zalo::zalo_phone_sync, zalo::zalo_cached_load, zalo::links::zalo_link_preview, zalo::zalo_restore, zalo::zalo_forget_session, zalo::zalo_cleanup_sessions, zalo::zalo_stop,
             mail::mail_connect, mail::mail_connect_google, mail::mail_google_env_configured, mail::mail_google_cancel, mail::mail_open_link,mail::avatar::mail_sender_avatar, mail::mail_accounts, mail::mail_google_signature, mail::mail_list, mail::mail_fetch, mail::mail_send, mail::mail_fetch_many, mail::mail_compose, mail::mail_remove,
-            messenger::messenger_connect, messenger::messenger_accounts, messenger::messenger_forget, messenger::messenger_conversations, messenger::messenger_messages, messenger::messenger_send, messenger::messenger_react, messenger::messenger_download_file, messenger::open_messenger_personal, messenger::logout_messenger, messenger::messenger_personal_accounts, events::events_publish, storage::chat::chat_search, notify::notifications_configure, notify::notifications_message, messenger::api::messenger_api_start, messenger::api::messenger_api_stop, messenger::api::messenger_api_status,
+            messenger::messenger_connect, messenger::messenger_accounts, messenger::messenger_forget, messenger::messenger_conversations, messenger::messenger_messages, messenger::messenger_send, messenger::messenger_react, messenger::messenger_unsend, messenger::messenger_download_file, messenger::open_messenger_personal, messenger::messenger_enter_pin, messenger::logout_messenger, messenger::messenger_personal_accounts, events::events_publish, storage::chat::chat_search, notify::notifications_configure, notify::notifications_message, messenger::api::messenger_api_start, messenger::api::messenger_api_stop, messenger::api::messenger_api_status,
             discord::personal::open_discord_personal, discord::personal::discord_personal_accounts, discord::personal::discord_personal_conversations, discord::personal::discord_personal_guilds, discord::personal::discord_personal_open_guild, discord::personal::discord_personal_messages, discord::personal::discord_personal_send, discord::personal::discord_personal_send_file, discord::personal::discord_personal_pins, discord::personal::discord_personal_edit, discord::personal::discord_personal_delete, discord::personal::discord_personal_react, discord::personal::logout_discord_personal,
             linkedin::linkedin_connect, linkedin::linkedin_connect_browser, linkedin::linkedin_accounts, linkedin::linkedin_forget, linkedin::linkedin_conversations, linkedin::linkedin_messages, linkedin::linkedin_send,
             commands::app_ping,

@@ -1,8 +1,16 @@
 import type { ChannelController, ChannelThread } from '@/features/inbox/channel';
+import { cleanCallText } from '@/features/inbox/call-text';
 import { toMs } from '@/features/inbox/chat-time';
 import { firstRanked } from '@/features/inbox/inbox-index';
 import { MessageEvents } from '@/features/inbox/message-events';
-import { applyNotificationSettings, chatMuted, loadNotificationSettings } from '@/features/inbox/notification-settings';
+import {
+  accountNotice,
+  applyNotificationSettings,
+  chatMuted,
+  loadNotificationSettings,
+} from '@/features/inbox/notification-settings';
+import type { OpenConversationTarget } from '@/features/inbox/open-conversation';
+import { mentionsAccount } from '@/features/inbox/unread-count';
 import { bubbleForIncoming } from '@/features/inbox/popup-chats';
 import { isPersonalAccountId } from '@/features/messenger/helpers.mjs';
 import type { JsonObject } from '@/shared/json';
@@ -23,10 +31,28 @@ type ZaloMessage = {
 const publish = (event: JsonObject) => {
   void invoke('events_publish', { event }).catch(() => {});
 };
-const notify = (accountId: string, eventId: string, sender: string, text: string, avatar?: string) => {
-  void invoke('notifications_message', { accountId, eventId, sender, text, ...(avatar ? { avatar } : {}) }).catch(
-    () => {},
-  );
+/** Group message (scope unset = "mentions"): only a text with "@<account name>" counts. Without a known name we cannot tell, so it still notifies. */
+export function groupNoticeAllowed(scope: string | undefined, text: string, accountName?: string | null) {
+  const name = accountName?.trim();
+  if (scope === 'all' || !name || name.length < 2) return true;
+  return mentionsAccount(text, name);
+}
+const notify = (
+  accountId: string,
+  eventId: string,
+  sender: string,
+  text: string,
+  avatar?: string,
+  target?: OpenConversationTarget,
+) => {
+  void invoke('notifications_message', {
+    accountId,
+    eventId,
+    sender,
+    text,
+    ...(avatar ? { avatar } : {}),
+    ...(target ? { target } : {}),
+  }).catch(() => {});
 };
 
 // Feeds the live WebSocket (events.rs) with what the inbox already knows about every channel. Personal Messenger is published natively.
@@ -36,6 +62,7 @@ export function useChannelEventFeed(
     messages: ZaloMessage[];
     accountId: string | null;
     threadName: (message: ZaloMessage) => string;
+    accountName?: (accountId: string) => string | null | undefined;
     threadAvatar?: (message: ZaloMessage) => string | undefined;
   },
 ) {
@@ -65,7 +92,7 @@ export function useChannelEventFeed(
         id: thread.id,
         accountId: thread.accountId,
         name: thread.name,
-        preview: thread.preview,
+        preview: cleanCallText(thread.preview),
         timestamp: thread.timestamp,
         unread: !!thread.unread,
       }));
@@ -83,7 +110,12 @@ export function useChannelEventFeed(
           (channel === 'mail' || !chatMuted(owner, thread.id)) &&
           (before === undefined ? thread.timestamp >= mountedAt.current : thread.timestamp > before)
         ) {
-          notify(owner, `${thread.id}:${thread.timestamp}`, thread.name, thread.preview);
+          notify(owner, `${thread.id}:${thread.timestamp}`, thread.name, cleanCallText(thread.preview), undefined, {
+            channel,
+            accountId: thread.accountId,
+            threadId: thread.id,
+            ...(thread.group ? { group: true } : {}),
+          });
           if (channel === 'messenger')
             bubbleForIncoming('messenger', {
               key: `messenger:${thread.accountId}:${thread.id}`,
@@ -119,7 +151,7 @@ export function useChannelEventFeed(
         id: message.threadId,
         accountId: account(message),
         name: zalo.threadName(message),
-        preview: message.text,
+        preview: cleanCallText(message.text),
         timestamp: toMs(message.timestamp),
         unread: false,
       }),
@@ -133,14 +165,26 @@ export function useChannelEventFeed(
       if (
         !messageItem.self &&
         toMs(messageItem.timestamp) >= mountedAt.current &&
-        !chatMuted('zalo:' + account(messageItem), (messageItem.group ? 'group:' : 'user:') + messageItem.threadId)
+        !chatMuted('zalo:' + account(messageItem), (messageItem.group ? 'group:' : 'user:') + messageItem.threadId) &&
+        (!messageItem.group ||
+          groupNoticeAllowed(
+            accountNotice('zalo:' + account(messageItem)).notifyScope,
+            messageItem.text,
+            zalo.accountName?.(account(messageItem)),
+          ))
       )
         notify(
           `zalo:${account(messageItem)}`,
           eventId,
           messageItem.sender,
-          messageItem.text,
+          cleanCallText(messageItem.text),
           zalo.threadAvatar?.(messageItem),
+          {
+            channel: 'zalo',
+            accountId: account(messageItem),
+            threadId: messageItem.threadId,
+            ...(messageItem.group ? { group: true } : {}),
+          },
         );
       publish({
         type: 'message',

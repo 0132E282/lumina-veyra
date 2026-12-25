@@ -1,9 +1,9 @@
 // Contract between the unified inbox and a non-Zalo channel (Messenger, Mail...). A channel implements one
 // controller hook; the generic <ChannelInbox> renders the thread list and the chat from it, so a channel
 // never touches the inbox layout. Provider secrets stay native (OS keychain); only these plain DTOs cross.
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
-export type ChannelId = 'messenger' | 'mail' | 'linkedin' | 'discord';
+export type ChannelId = 'messenger' | 'mail' | 'linkedin' | 'discord' | 'telegram';
 export type ChannelAccount = {
   id: string;
   backgroundId?: string;
@@ -21,6 +21,8 @@ export type ChannelThread = {
   /** Id of the ChannelSpace this conversation belongs to; such conversations only show once their space is picked. */ space?: string;
   /** Header the conversation is listed under inside its space, and its indent step. */ section?: string;
   depth?: number;
+  /** A thread (sub-channel) listed under the channel `parentId`. */ thread?: boolean;
+  parentId?: string;
   mail?: { subject: string; senders: string[] };
   localAccount?: string;
   facebookProfile?: string;
@@ -48,6 +50,8 @@ export type ChannelMessage = {
   /** seconds or ms since epoch, as a string */ timestamp: string;
   self: boolean;
   reactionToken?: string;
+  /** Set in the session once the service confirmed the message was unsent. */
+  recalled?: boolean;
   reactionIcons?: string;
   delivery?: 'sending' | 'failed' | 'preview';
   kind?: 'file' | 'image';
@@ -119,12 +123,16 @@ export type ChannelController = {
   /** Messages by `${accountId}:${threadId}`. */
   messages: Record<string, ChannelMessage[]>;
   loadingThread: string | null;
+  /** True while a thread's messages are still being read; without it only `loadingThread` (one thread at a time) is known. */
+  isLoadingThread?: (accountId: string, threadId: string) => boolean;
   /** False when the provider cannot send (read-only channel or expired reply window). */
   canSend: boolean;
   canSendThread?: (accountId: string, threadId: string) => boolean;
   composeHint?: string;
   /** Per-account override of `canSend`, for channels where some accounts are read-only and others are not. */
   canSendTo?: (accountId: string) => boolean;
+  /** Recovery form for an account whose history is locked (e.g. E2EE PIN); null when the channel or account has none. */
+  restoreForm?: (accountId: string) => ReactNode | null;
   /** Show the "Tin nhắn / Tin nhắn người lạ" tabs (the channel fills `stranger` on its threads). */
   strangerTab?: boolean;
   /** The message box offers formatting; `send` then also receives the sanitized HTML. */
@@ -168,6 +176,12 @@ export type ChannelController = {
   /** Optional: change or remove one of the user's own messages on the service itself (only for channels that can). */
   editMessage?: (accountId: string, threadId: string, messageId: string, text: string) => Promise<boolean>;
   deleteMessage?: (accountId: string, threadId: string, messageId: string) => Promise<boolean>;
+  /** Optional: unsend one of the user's own messages for everyone by driving the service's page; resolves with an error text, or null when done. */
+  recall?: {
+    canRecall: (accountId: string, threadId: string, message: ChannelMessage) => boolean;
+    note: string;
+    run: (accountId: string, threadId: string, message: ChannelMessage) => Promise<string | null>;
+  };
   /** Optional: the messages pinned in a conversation, read from the service on request. */
   loadPins?: (accountId: string, threadId: string) => Promise<ChannelPin[]>;
   /** Optional: attach and send a file (the inbox validates type and size first). */
@@ -175,6 +189,8 @@ export type ChannelController = {
   removeAccount: (accountId: string) => Promise<void>;
   /** Called by the inbox while this channel is on screen (true) and when it is left (false); use it to start/stop polling. Must be a stable function. */
   setActive?: (active: boolean) => void;
+  /** Optional: keep refreshing while the channel is off screen (true while it has an account) so new messages still notify. Must be a stable function. */
+  setBackground?: (background: boolean) => void;
   /** New-conversation form (new mail); when present the list header offers a compose button. */
   ComposeForm?: ComponentType<{
     accountId: string | null;

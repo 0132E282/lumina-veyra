@@ -1,4 +1,5 @@
 import { Icon } from '@/components/Icon';
+import { quickLikeAction } from '@/features/inbox/quick-like';
 import {
   emojis,
   react,
@@ -14,7 +15,7 @@ const names = ['Thích', 'Yêu thích', 'Haha', 'Ngạc nhiên', 'Buồn', 'Ph�
 
 // Vị trí nút theo kiểu bong bóng: tin của mình nằm lệch về bên trái, ảnh/nhãn dán dùng vị trí riêng.
 const triggerBase =
-  "absolute z-[1] inline-flex cursor-pointer items-center justify-center gap-0.5 rounded-full border border-[#e4e7ec] bg-white p-0 text-xs! leading-none! text-[#526279]! opacity-0 shadow-[0_1px_4px_rgba(16,24,40,.14)] hover:text-(--blue)! dark:border-(--line) dark:bg-(--surface) before:absolute before:-inset-1 before:content-[''] focus-visible:opacity-100 group-hover/row:opacity-100 data-[visible]:opacity-100 [@media(hover:none)]:opacity-100";
+  "absolute z-[1] inline-flex cursor-pointer items-center justify-center gap-0.5 rounded-full border border-[#e4e7ec] bg-white p-0 text-xs! leading-none! text-[#8a97a8]! opacity-0 shadow-[0_1px_4px_rgba(16,24,40,.14)] hover:text-(--blue)! data-[liked]:border-(--blue) data-[liked]:text-(--blue)! dark:border-(--line) dark:bg-(--raised) before:absolute before:-inset-1 before:content-[''] focus-visible:opacity-100 group-hover/row:opacity-100 data-[visible]:opacity-100 [@media(hover:none)]:opacity-100";
 const triggerPlace = (own: boolean, media: boolean) =>
   media
     ? 'bottom-[6px] min-h-[26px] min-w-[26px] ' + (own ? 'right-auto left-0' : 'right-0')
@@ -39,6 +40,7 @@ export function MessageReactions({
   const display = new Set(values?.values());
   for (const icon of icons?.match(/👍|❤️?|😂|😆|😮|😢|😡/gu) ?? []) display.add(icon === '😆' ? '😂' : icon);
   const mine = values?.get('self');
+  const action = quickLikeAction(mine, display);
   const trigger = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
@@ -79,28 +81,47 @@ export function MessageReactions({
     setBusy(false);
   }
 
+  function openPicker(box: DOMRect) {
+    setError(false);
+    setPosition(
+      position
+        ? null
+        : {
+            top: box.top > 62 ? box.top - 54 : box.bottom + 6,
+            left: Math.max(6, Math.min(innerWidth - 258, box.left - 110)),
+          },
+    );
+  }
+
+  const label = action === 'unlike' ? 'Bỏ thích' : action === 'like' ? 'Thích' : 'Thả cảm xúc';
   return (
     <>
       <button
         type="button"
         ref={trigger}
         className={triggerBase + ' ' + triggerPlace(own, media)}
+        data-liked={action === 'unlike' ? '' : undefined}
         data-visible={display.size || busy || error || position ? '' : undefined}
-        aria-label="Thả cảm xúc"
+        aria-label={label}
         aria-expanded={!!position}
+        aria-haspopup={action === 'open' ? 'true' : undefined}
         disabled={busy}
-        title="Thả cảm xúc"
+        title={label}
         onClick={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
           setError(false);
-          setPosition(
-            position
-              ? null
-              : {
-                  top: box.top > 62 ? box.top - 54 : box.bottom + 6,
-                  left: Math.max(6, Math.min(innerWidth - 258, box.left - 110)),
-                },
-          );
+          if (action === 'like') void choose(emojis[0]);
+          else if (action === 'unlike') void choose(mine!);
+          else openPicker(event.currentTarget.getBoundingClientRect());
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openPicker(event.currentTarget.getBoundingClientRect());
+        }}
+        onKeyDown={(event) => {
+          if ((event.key === 'Enter' && event.shiftKey) || event.key === 'ArrowUp') {
+            event.preventDefault();
+            openPicker(event.currentTarget.getBoundingClientRect());
+          }
         }}
       >
         {busy ? (
@@ -111,7 +132,7 @@ export function MessageReactions({
             {values && values.size > 1 && <small>{values.size}</small>}
           </>
         ) : (
-          <Icon name="smile" size={17} />
+          <Icon name="thumb" size={15} />
         )}
       </button>
       {error && (

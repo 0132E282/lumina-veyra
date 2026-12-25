@@ -54,12 +54,12 @@ export function ChatBubbleQuote({
           : undefined
       }
       className={
-        (onJump ? 'cursor-pointer hover:bg-[rgb(0_104_255/18%)] ' : '') +
-        'mx-0 mt-0 mb-2 grid gap-0.5 rounded border-l-[3px] border-l-[#0068ff] bg-[rgb(0_104_255/12%)] px-2.5 py-2 text-sm leading-[1.4] [overflow-wrap:anywhere] text-[#475467] dark:border-l-(--blue) dark:bg-[rgb(126_166_220/16%)]'
+        (onJump ? 'cursor-pointer hover:bg-[rgb(0_104_255/18%)] dark:hover:bg-black/35 ' : '') +
+        'mx-0 mt-0 mb-2 grid gap-0.5 rounded border-l-[3px] border-l-[#0068ff] bg-[rgb(0_104_255/12%)] px-2.5 py-2 text-sm leading-[1.4] [overflow-wrap:anywhere] text-[#475467] dark:border-l-[#7ea6dc] dark:bg-black/25'
       }
     >
-      {sender && <strong className="text-[13px] text-[#101828] dark:text-(--ink)">{sender}</strong>}
-      <span className="text-[#475467] dark:text-[#b4bac4]">{children}</span>
+      {sender && <strong className="text-[13px] text-[#101828] dark:text-white">{sender}</strong>}
+      <span className="text-[#475467] dark:text-[#d0d5dd]">{children}</span>
     </blockquote>
   );
 }

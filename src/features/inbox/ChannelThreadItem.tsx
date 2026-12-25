@@ -1,4 +1,5 @@
 import { ChatName, ThreadMeta } from '@/features/inbox/ChatOrganizer';
+import { cleanCallText } from '@/features/inbox/call-text';
 import { ConversationAvatar } from '@/features/inbox/ConversationAvatar';
 import { GroupAvatar } from '@/features/inbox/GroupAvatar';
 import type { ChannelThread } from '@/features/inbox/channel';
@@ -46,11 +47,9 @@ export function ChannelThreadItem({
           onClick();
         }}
       >
-        {!thread.depth && (
-          <span className="w-4 flex-none text-center text-lg leading-none font-medium opacity-70" aria-hidden="true">
-            #
-          </span>
-        )}
+        <span className="w-4 flex-none text-center text-lg leading-none font-medium opacity-70" aria-hidden="true">
+          {thread.thread || thread.depth ? '\u21B3' : '#'}
+        </span>
         <span className="min-w-0 flex-1 truncate">
           <ChatName name={thread.name} scope={scope} />
           {showSpace && thread.spaceName && (
@@ -105,7 +104,7 @@ export function ChannelThreadItem({
         <span
           className={`overflow-hidden text-sm text-ellipsis whitespace-nowrap [&_svg]:inline-block [&_svg]:align-[-2px] ${unread ? 'font-bold text-(--ink)' : 'text-[#667085] dark:text-(--muted)'}`}
         >
-          {thread.preview}
+          {cleanCallText(thread.preview)}
         </span>
       </span>
       <ThreadMeta

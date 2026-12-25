@@ -256,6 +256,7 @@ type HeaderProps = {
   onToggle?: () => void;
   onCall?: (kind: 'voice' | 'video') => void;
   backgroundId?: string;
+  aiAccounts?: { id: string; name: string }[];
   replySettings?: ReplySettings;
   labelKey?: string;
   prefs?: Record<string, ThreadPref>;
@@ -269,6 +270,7 @@ type HeaderProps = {
     /** A channel of a server: shown by name only, without a picture. */ space?: string;
   } | null;
   subtitle: string;
+  /** Opens the chat as an in-app small window. */
   onPopout?: () => void;
 };
 
@@ -277,6 +279,7 @@ export function ConversationChatHeader({
   thread,
   profile,
   backgroundId,
+  aiAccounts,
   replySettings,
   labelKey,
   prefs,
@@ -312,8 +315,8 @@ export function ConversationChatHeader({
             <button
               type="button"
               className="grid size-[26px] flex-none cursor-pointer place-items-center rounded-md border-0 bg-transparent p-0 text-(--muted) hover:bg-(--blue-soft) hover:text-(--blue)"
-              aria-label="Mở chat trong cửa sổ nhỏ"
-              title="Mở chat trong cửa sổ nhỏ"
+              aria-label={'Mở trong cửa sổ nhỏ'}
+              title={'Mở trong cửa sổ nhỏ'}
               onClick={onPopout}
             >
               <Icon name="popout" size={16} />
@@ -330,6 +333,7 @@ export function ConversationChatHeader({
               <ConversationSettings
                 profile={profile}
                 account={backgroundId}
+                accounts={aiAccounts}
                 labelKey={labelKey}
                 target={target}
                 key={scope}

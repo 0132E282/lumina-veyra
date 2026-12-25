@@ -16,8 +16,22 @@ export const titles = [
   'cậu',
 ] as const;
 export const selves = ['em', 'mình', 'tao', 'tôi', 'tớ', 'anh', 'chị', 'con', 'cháu', 'ba', 'mẹ'] as const;
-type Address = (typeof titles)[number];
-export type Pronouns = { recipient?: Address; selfName?: (typeof selves)[number] };
+type Address = string;
+export type Pronouns = { recipient?: string; selfName?: string };
+export const pronounLimit = 40;
+
+// Free-typed title: strip control characters, collapse spaces, cap length; empty means automatic.
+export function cleanPronoun(value: unknown): string | undefined {
+  if (typeof value !== 'string') return;
+  const text = value
+    .normalize('NFC')
+    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .slice(0, pronounLimit)
+    .trim();
+  return text || undefined;
+}
 
 export function requestedAddress(prompt: string): Address | undefined {
   const line = normalize(prompt)

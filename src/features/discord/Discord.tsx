@@ -395,8 +395,8 @@ export async function deleteDiscordMessage(
     });
     void loadMessages(accountId, conversationId, true);
     return true;
-  } catch (failure) {
-    failed(errorText(failure));
+  } catch {
+    // The caller shows a short notice; the raw service error is not exposed.
     return false;
   }
 }

@@ -12,7 +12,7 @@ const fileAction =
   'grid size-8 flex-none cursor-pointer place-items-center rounded-md border border-[#d0d5dd] bg-white text-xs text-[#101828] hover:enabled:bg-[#f2f4f7] disabled:cursor-not-allowed disabled:text-[#98a2b3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0068ff] group-data-[media]/row:hidden [&_svg]:rotate-180';
 const fileReady = 'text-[#067647]';
 const filePreview =
-  'size-[84px] rounded-md object-cover group-data-[media]/row:block group-data-[media]/row:h-auto group-data-[media]/row:max-h-[420px] group-data-[media]/row:w-auto group-data-[media]/row:max-w-[min(320px,46vw)] group-data-[media]/row:rounded-lg group-data-[media]/row:border group-data-[media]/row:border-[rgb(16_24_40/8%)] group-data-[media]/row:shadow-[0_1px_3px_rgb(16_24_40/15%)]';
+  'size-[84px] rounded-md object-cover group-data-[media]/row:block group-data-[media]/row:h-auto group-data-[media]/row:max-h-[420px] group-data-[media]/row:w-auto group-data-[media]/row:max-w-[min(320px,46vw)] group-data-[media]/row:rounded-lg group-data-[media]/row:border group-data-[media]/row:border-[rgb(16_24_40/8%)] group-data-[media]/row:shadow-[0_1px_3px_rgb(16_24_40/15%)] group-data-[captioned]/row:w-full! group-data-[captioned]/row:max-w-full! group-data-[captioned]/row:max-h-none! group-data-[captioned]/row:self-center group-data-[captioned]/row:object-contain group-data-[captioned]/row:rounded-none group-data-[captioned]/row:border-0 group-data-[captioned]/row:shadow-none';
 export type ChatAttachment = {
   kind: 'image' | 'file';
   filename: string;
@@ -20,6 +20,8 @@ export type ChatAttachment = {
   available: boolean;
   preview?: string;
   previewStatus?: 'loading' | 'error' | 'ready';
+  /** A bounded preview already read from a local file; never persisted here. */
+  textPreview?: { lines: string[]; truncated: boolean };
 };
 export type SharedAssetItem = { key: string; content: ReactNode };
 const FILE_TYPES: [RegExp, string, string][] = [
@@ -184,7 +186,7 @@ export function ChatHistoryFile({ item, onDownload }: { item: ChatAttachment; on
           ? `${(item.size / 1024).toFixed(1)} KB`
           : `${(item.size / 1048576).toFixed(1)} MB`;
   return (
-    <div className={fileBox + ' min-w-[260px] group-data-[assets]/assets:min-w-0'}>
+    <div className={fileBox + ' min-w-[260px] group-data-[assets]/assets:min-w-0 group-data-[captioned]/row:w-full group-data-[captioned]/row:max-w-full group-data-[captioned]/row:min-w-0'}>
       {item.kind === 'image' && item.preview && !badImage ? (
         <ClickableImage
           className={filePreview}

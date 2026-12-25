@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-telegram-request"
+description = "Enables the telegram_request command without any pre-configured scope."
+commands.allow = ["telegram_request"]
+
+[[permission]]
+identifier = "deny-telegram-request"
+description = "Denies the telegram_request command without any pre-configured scope."
+commands.deny = ["telegram_request"]

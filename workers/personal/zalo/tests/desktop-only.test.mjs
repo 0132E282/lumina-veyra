@@ -85,7 +85,7 @@ test('attachment download has a narrow native and web command allowlist', async 
   const build = await readFile('src-tauri/build.rs', 'utf8');
   const capabilities = JSON.parse(await readFile('src-tauri/capabilities/main.json', 'utf8'));
   const handler = await readFile('src-tauri/src/lib.rs', 'utf8');
-  const service = await readFile('src-tauri/src/zalo.rs', 'utf8');
+  const service = await readFile('src-tauri/src/zalo/mod.rs', 'utf8');
   assert.match(build, /"zalo_download_attachment"/);
   assert.ok(capabilities.permissions.includes('allow-zalo-download-attachment'));
   assert.match(handler, /zalo::zalo_download_attachment/);

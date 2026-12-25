@@ -579,6 +579,12 @@
           "markdownDescription": "Enables the messenger_conversations command without any pre-configured scope."
         },
         {
+          "description": "Enables the messenger_enter_pin command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-messenger-enter-pin",
+          "markdownDescription": "Enables the messenger_enter_pin command without any pre-configured scope."
+        },
+        {
           "description": "Enables the messenger_forget command without any pre-configured scope.",
           "type": "string",
           "const": "allow-messenger-forget",
@@ -613,6 +619,12 @@
           "type": "string",
           "const": "allow-messenger-send",
           "markdownDescription": "Enables the messenger_send command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the messenger_unsend command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-messenger-unsend",
+          "markdownDescription": "Enables the messenger_unsend command without any pre-configured scope."
         },
         {
           "description": "Enables the notifications_configure command without any pre-configured scope.",
@@ -795,6 +807,42 @@
           "markdownDescription": "Enables the system_overview command without any pre-configured scope."
         },
         {
+          "description": "Enables the telegram_accounts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-telegram-accounts",
+          "markdownDescription": "Enables the telegram_accounts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the telegram_auth_input command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-telegram-auth-input",
+          "markdownDescription": "Enables the telegram_auth_input command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the telegram_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-telegram-close",
+          "markdownDescription": "Enables the telegram_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the telegram_forget command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-telegram-forget",
+          "markdownDescription": "Enables the telegram_forget command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the telegram_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-telegram-open",
+          "markdownDescription": "Enables the telegram_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the telegram_request command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-telegram-request",
+          "markdownDescription": "Enables the telegram_request command without any pre-configured scope."
+        },
+        {
           "description": "Enables the video_export_available command without any pre-configured scope.",
           "type": "string",
           "const": "allow-video-export-available",
@@ -855,10 +903,28 @@
           "markdownDescription": "Enables the zalo_groups_sync command without any pre-configured scope."
         },
         {
+          "description": "Enables the zalo_link_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-zalo-link-preview",
+          "markdownDescription": "Enables the zalo_link_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the zalo_phone_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-zalo-phone-sync",
+          "markdownDescription": "Enables the zalo_phone_sync command without any pre-configured scope."
+        },
+        {
           "description": "Enables the zalo_react command without any pre-configured scope.",
           "type": "string",
           "const": "allow-zalo-react",
           "markdownDescription": "Enables the zalo_react command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the zalo_read_only_configure command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-zalo-read-only-configure",
+          "markdownDescription": "Enables the zalo_read_only_configure command without any pre-configured scope."
         },
         {
           "description": "Enables the zalo_restore command without any pre-configured scope.",
@@ -901,6 +967,12 @@
           "type": "string",
           "const": "allow-zalo-typing",
           "markdownDescription": "Enables the zalo_typing command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the zalo_undo command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-zalo-undo",
+          "markdownDescription": "Enables the zalo_undo command without any pre-configured scope."
         },
         {
           "description": "Enables the zalo_verify_direct command without any pre-configured scope.",
@@ -1311,6 +1383,12 @@
           "markdownDescription": "Denies the messenger_conversations command without any pre-configured scope."
         },
         {
+          "description": "Denies the messenger_enter_pin command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-messenger-enter-pin",
+          "markdownDescription": "Denies the messenger_enter_pin command without any pre-configured scope."
+        },
+        {
           "description": "Denies the messenger_forget command without any pre-configured scope.",
           "type": "string",
           "const": "deny-messenger-forget",
@@ -1345,6 +1423,12 @@
           "type": "string",
           "const": "deny-messenger-send",
           "markdownDescription": "Denies the messenger_send command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the messenger_unsend command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-messenger-unsend",
+          "markdownDescription": "Denies the messenger_unsend command without any pre-configured scope."
         },
         {
           "description": "Denies the notifications_configure command without any pre-configured scope.",
@@ -1527,6 +1611,42 @@
           "markdownDescription": "Denies the system_overview command without any pre-configured scope."
         },
         {
+          "description": "Denies the telegram_accounts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-telegram-accounts",
+          "markdownDescription": "Denies the telegram_accounts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the telegram_auth_input command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-telegram-auth-input",
+          "markdownDescription": "Denies the telegram_auth_input command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the telegram_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-telegram-close",
+          "markdownDescription": "Denies the telegram_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the telegram_forget command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-telegram-forget",
+          "markdownDescription": "Denies the telegram_forget command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the telegram_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-telegram-open",
+          "markdownDescription": "Denies the telegram_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the telegram_request command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-telegram-request",
+          "markdownDescription": "Denies the telegram_request command without any pre-configured scope."
+        },
+        {
           "description": "Denies the video_export_available command without any pre-configured scope.",
           "type": "string",
           "const": "deny-video-export-available",
@@ -1587,10 +1707,28 @@
           "markdownDescription": "Denies the zalo_groups_sync command without any pre-configured scope."
         },
         {
+          "description": "Denies the zalo_link_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-zalo-link-preview",
+          "markdownDescription": "Denies the zalo_link_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the zalo_phone_sync command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-zalo-phone-sync",
+          "markdownDescription": "Denies the zalo_phone_sync command without any pre-configured scope."
+        },
+        {
           "description": "Denies the zalo_react command without any pre-configured scope.",
           "type": "string",
           "const": "deny-zalo-react",
           "markdownDescription": "Denies the zalo_react command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the zalo_read_only_configure command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-zalo-read-only-configure",
+          "markdownDescription": "Denies the zalo_read_only_configure command without any pre-configured scope."
         },
         {
           "description": "Denies the zalo_restore command without any pre-configured scope.",
@@ -1633,6 +1771,12 @@
           "type": "string",
           "const": "deny-zalo-typing",
           "markdownDescription": "Denies the zalo_typing command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the zalo_undo command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-zalo-undo",
+          "markdownDescription": "Denies the zalo_undo command without any pre-configured scope."
         },
         {
           "description": "Denies the zalo_verify_direct command without any pre-configured scope.",

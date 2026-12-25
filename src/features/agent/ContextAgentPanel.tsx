@@ -316,12 +316,14 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
   }, [activeRequestId]);
 
   // "@veyra …" trong ô soạn tin: mở khung và hỏi ngay.
-  const asked = useRef<(text: string) => void>(() => {});
-  asked.current = (text) => {
+  const asked = useRef<(request: { text: string; contextId: string; accepted: boolean }) => void>(() => {});
+  asked.current = (request) => {
+    if (!ctx || ctx.id !== request.contextId) return;
+    request.accepted = true;
     changeOpen(true);
-    void send(text);
+    void send(request.text, false);
   };
-  useEffect(() => onAskAgent((text) => asked.current(text)), []);
+  useEffect(() => onAskAgent((request) => asked.current(request)), []);
   function changeOpen(next: boolean) {
     if (narrow) {
       setNarrowOpen(next);
@@ -360,7 +362,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     window.addEventListener('pointerup', up);
   }
 
-  async function send(text: string) {
+  async function send(text: string, includeStaged = true) {
     const request = text.trim();
     if (!request) return;
     // Say why nothing was sent instead of ignoring the click.
@@ -383,7 +385,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     const owner = ctx.id;
     const summary = sanitizeContext(ctx.summary());
     // Tệp văn bản đính kèm: đọc nội dung (cắt bớt) và chèn vào câu hỏi gửi cho AI; tin hiển thị chỉ ghi tên tệp.
-    const files = staging.staged;
+    const files = includeStaged ? staging.staged : [];
     const imageFiles = files.filter(isImage);
     const textFiles = files.filter((file) => !isImage(file));
     let images: string[] = [];
@@ -419,7 +421,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
       status: 'done',
       at: Date.now(),
     };
-    setPrompt('');
+    if (includeStaged) setPrompt('');
     if (!ready && browserKey) {
       const bubble: Msg = {
         id: newId(),
@@ -807,19 +809,22 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     return (
       <button
         type="button"
-        className="fixed top-1/2 right-0 z-40 flex w-3.5 -translate-y-1/2 animate-[agent-tab-in_.2s_ease-out] cursor-pointer flex-col items-center gap-1 overflow-hidden rounded-l-[10px] border border-r-0 border-(--blue-line) bg-white py-2.5 text-[11px] font-semibold text-(--blue) opacity-70 shadow-[-2px_2px_10px_rgba(28,32,29,.1)] transition-[width,opacity] duration-200 ease-out hover:w-[52px] hover:bg-(--blue-soft) hover:opacity-100 focus-visible:w-[52px] focus-visible:opacity-100 motion-reduce:animate-none motion-reduce:transition-none dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) dark:hover:bg-(--surface)"
+        className="fixed top-1/2 right-0 z-40 group flex w-6 -translate-y-1/2 animate-[agent-tab-in_.2s_ease-out] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-l-[10px] border border-r-0 border-(--blue-line) bg-white py-3 text-[11px] font-semibold text-(--blue) opacity-70 shadow-[-2px_2px_10px_rgba(28,32,29,.1)] transition-[width,opacity] duration-200 ease-out hover:w-[52px] hover:bg-(--blue-soft) hover:opacity-100 focus-visible:w-[52px] focus-visible:opacity-100 motion-reduce:animate-none motion-reduce:transition-none dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) dark:hover:bg-(--surface)"
         onClick={() => changeOpen(true)}
         aria-label="Mở Agent"
         title="Mở Agent theo ngữ cảnh"
       >
-        <Icon name="ai" size={18} />
-        <span>Agent</span>
+        <Icon name="ai" size={16} className="shrink-0" />
+        <span className="max-h-0 overflow-hidden text-center leading-none whitespace-nowrap opacity-0 transition-[max-height,opacity,margin] duration-200 ease-out group-hover:mt-1 group-hover:max-h-4 group-hover:opacity-100 group-focus-visible:mt-1 group-focus-visible:max-h-4 group-focus-visible:opacity-100 motion-reduce:transition-none">
+          Agent
+        </span>
       </button>
     );
   }
 
   return (
     <aside
+      data-veyra-agent-panel
       className={
         'flex h-screen min-w-0 flex-col border-l border-(--line) bg-white motion-reduce:animate-none dark:bg-(--surface) dark:text-(--ink) ' +
         (narrow
@@ -1140,16 +1145,16 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
         {messages.length > 0 && flow ? chips(false) : null}
         <div
           className={
-            'rounded-[14px] border bg-white px-2 pt-2 pb-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-(--blue-line) focus-within:shadow-[0_0_0_3px_rgba(26,98,232,.1)] dark:bg-(--raised) ' +
+            'rounded-[14px] border bg-white px-2 pt-2 pb-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-(--blue-line) focus-within:shadow-[0_0_0_3px_rgba(26,98,232,.1)] dark:bg-[#171717] dark:focus-within:border-[#b5b5b5] dark:focus-within:shadow-[0_0_0_2px_#555] ' +
             (drop.dragging
-              ? 'border-(--blue) bg-(--blue-soft) shadow-[0_0_0_3px_rgba(26,98,232,.14)]'
-              : 'border-[#d5dae3] dark:border-(--line)')
+              ? 'border-(--blue) bg-(--blue-soft) shadow-[0_0_0_3px_rgba(26,98,232,.14)] dark:border-[#eee] dark:bg-[#222] dark:shadow-[0_0_0_2px_#555]'
+              : 'border-[#d5dae3] dark:border-[#444]')
           }
           {...drop.handlers}
         >
           <StagedFilesBar files={staging.staged} onRemove={staging.remove} />
           {drop.dragging ? (
-            <p className="m-0 px-1.5 pb-1 text-xs font-medium text-(--blue)" role="status">
+            <p className="m-0 px-1.5 pb-1 text-xs font-medium text-(--blue) dark:text-[#f0f0f0]" role="status">
               Thả tệp văn bản hoặc tin nhắn vào đây để hỏi Agent
             </p>
           ) : null}
@@ -1158,7 +1163,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
           </label>
           <textarea
             id="ctx-agent-prompt"
-            className="field-sizing-content max-h-[140px] min-h-10 w-full resize-none border-0 bg-transparent px-1.5 py-1 text-[15px] leading-normal text-[#39413a] outline-0! placeholder:text-[#a2a9a1] dark:text-(--ink) dark:placeholder:text-(--muted)"
+            className="field-sizing-content max-h-[140px] min-h-10 w-full resize-none border-0 bg-transparent px-1.5 py-1 text-[15px] leading-normal text-[#39413a] outline-0! placeholder:text-[#a2a9a1] dark:bg-transparent dark:text-[#f2f2f2] dark:placeholder:text-[#aaa]"
             value={prompt}
             rows={2}
             maxLength={4000}
@@ -1176,7 +1181,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
             <span className="flex-1" />
             {active ? (
               <button
-                className={sendBtn + ' bg-[#4a5160] text-xs'}
+                className={sendBtn + ' bg-[#4a5160] text-xs dark:bg-[#3a3a3a] dark:text-white dark:focus-visible:outline-2 dark:focus-visible:outline-white'}
                 type="button"
                 onClick={() => {
                   void stop();
@@ -1188,7 +1193,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
               </button>
             ) : (
               <button
-                className={sendBtn + ' bg-(--blue) text-[17px] disabled:bg-[#dfe3ec]'}
+                className={sendBtn + ' bg-(--blue) text-[17px] disabled:bg-[#dfe3ec] dark:bg-[#f2f2f2] dark:text-[#171717] dark:disabled:bg-[#363636] dark:disabled:text-[#aaa] dark:focus-visible:outline-2 dark:focus-visible:outline-white'}
                 type="submit"
                 disabled={!prompt.trim() || !connected}
                 aria-label="Gửi"

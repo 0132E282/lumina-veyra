@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-messenger-unsend"
+description = "Enables the messenger_unsend command without any pre-configured scope."
+commands.allow = ["messenger_unsend"]
+
+[[permission]]
+identifier = "deny-messenger-unsend"
+description = "Denies the messenger_unsend command without any pre-configured scope."
+commands.deny = ["messenger_unsend"]

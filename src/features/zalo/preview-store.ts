@@ -71,6 +71,20 @@ export async function loadPreviews(keys: string[]): Promise<Record<string, strin
   return found;
 }
 
+export async function deletePreviews(keys: string[]): Promise<void> {
+  if (!keys.length) return;
+  try {
+    const db = await open();
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    for (const key of keys) store.delete(key);
+    await done(tx);
+    db.close();
+  } catch {
+    /* Ignore. */
+  }
+}
+
 export async function clearPreviews(): Promise<void> {
   try {
     const db = await open();

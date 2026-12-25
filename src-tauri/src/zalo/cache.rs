@@ -100,10 +100,35 @@ fn reply_to(value: &Value) -> Value {
         _ => Value::Null,
     }
 }
+fn sanitize_mentions(value: &Value, text: &str, group: bool) -> Vec<Value> {
+    if !group { return Vec::new(); }
+    let Some(mentions) = value.get("mentions").and_then(Value::as_array).filter(|items| items.len() <= 100) else { return Vec::new() };
+    let utf16: Vec<u16> = text.encode_utf16().collect();
+    let mut ranges = Vec::new();
+    for mention in mentions {
+        let Some(uid) = mention.get("uid").and_then(Value::as_str).filter(|id| !id.is_empty() && id.len() <= 128 && id.as_bytes()[0] != b'0' && id.bytes().all(|b| b.is_ascii_digit())) else { continue };
+        let (Some(pos), Some(len)) = (mention.get("pos").and_then(Value::as_u64), mention.get("len").and_then(Value::as_u64)) else { continue };
+        let (Ok(pos), Ok(len)) = (usize::try_from(pos), usize::try_from(len)) else { continue };
+        let Some(end) = pos.checked_add(len).filter(|end| len > 1 && *end <= utf16.len()) else { continue };
+        let Ok(tag) = String::from_utf16(&utf16[pos..end]) else { continue };
+        if !tag.starts_with('@') { continue; }
+        ranges.push((pos, end, uid.to_owned()));
+    }
+    ranges.sort_by_key(|item| item.0);
+    let mut end = 0;
+    ranges.into_iter().filter_map(|(start, next, uid)| {
+        if start < end { return None; }
+        end = next;
+        Some(json!({"uid":uid,"pos":start,"len":next-start}))
+    }).collect()
+}
 pub fn sanitize_message(value: &Value) -> Option<Value> {
     let message = parse_message(value)?;
     if message.thread_id.is_empty() || message.thread_id.len() > 128 || !message.thread_id.bytes().all(|c| c.is_ascii_digit()) || message.id.is_empty() || message.id.len() > 128 || !message.id.bytes().all(|c| c.is_ascii_digit()) || message.sender.len() > 1024 || message.text.len() > 100_000 || message.timestamp.len() > 64 || !matches!(message.kind.as_deref(), None | Some("file") | Some("image")) { return None; }
-    Some(json!({"threadId":message.thread_id,"group":message.group,"id":message.id,"sender":message.sender,"senderId":message.sender_id,"text":message.text,"timestamp":message.timestamp,"self":message.own,"kind":message.kind,"unsupported":message.unsupported,"quotable":value.get("quotable").and_then(Value::as_bool).unwrap_or(false),"replyTo":reply_to(value)}))
+    let mentions = sanitize_mentions(value, &message.text, message.group);
+    let mut result = json!({"threadId":message.thread_id,"group":message.group,"id":message.id,"sender":message.sender,"senderId":message.sender_id,"text":message.text,"timestamp":message.timestamp,"self":message.own,"kind":message.kind,"unsupported":message.unsupported,"quotable":value.get("quotable").and_then(Value::as_bool).unwrap_or(false),"replyTo":reply_to(value)});
+    if !mentions.is_empty() { result["mentions"] = json!(mentions); }
+    Some(result)
 }
 pub fn sanitize_group_history(thread_id: &str, messages: &[Value]) -> Vec<Value> {
     messages.iter().filter_map(|value| {
@@ -116,6 +141,15 @@ pub fn sanitize_group_history(thread_id: &str, messages: &[Value]) -> Vec<Value>
 #[cfg(test)]
 mod history_sanitization_tests {
     use super::*;
+    #[test]
+    fn preserves_only_valid_non_overlapping_utf16_mentions() {
+        let item = json!({"threadId":"123","group":true,"id":"5","sender":"An","text":"😀 @Đàm Dũng và @Đỗ Vũ Thành Nhân","timestamp":"1","self":false,
+            "mentions":[{"uid":"11","pos":3,"len":9},{"uid":"22","pos":16,"len":17},{"uid":"99","pos":3,"len":9},{"uid":"-1","pos":3,"len":9},{"uid":"44","pos":0,"len":1},{"uid":"55","pos":200,"len":3}]});
+        let clean = sanitize_message(&item).unwrap();
+        assert_eq!(clean["mentions"], json!([{"uid":"11","pos":3,"len":9},{"uid":"22","pos":16,"len":17}]));
+        let mut direct = item.clone(); direct["group"] = json!(false);
+        assert!(sanitize_message(&direct).unwrap().get("mentions").is_none());
+    }
     #[test]
     fn strips_attachment_urls_and_rejects_wrong_thread_or_kind() {
         let item = json!({"threadId":"123","group":true,"id":"5","sender":"An","text":"[Ảnh Zalo]","timestamp":"1","self":false,"unsupported":true,"attachment":{"url":"https://files.zadn.vn/a?token=secret"},"unexpected":"secret"});

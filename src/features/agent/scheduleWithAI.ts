@@ -1,6 +1,7 @@
-import { currentAgentContext, sanitizeContext } from '@/features/agent/agent-context';
+import { sanitizeContext } from '@/features/agent/agent-context';
 import { askModel } from '@/features/agent/suggestReplies';
 import { schedulePrompt } from '@/prompts';
+import type { VeyraThreadContext } from '@/features/agent/thread-context';
 
 export type ParsedSchedule = { text: string; at: number; repeat?: 'DAILY' | 'WEEKLY' };
 
@@ -8,9 +9,9 @@ export type ParsedSchedule = { text: string; at: number; repeat?: 'DAILY' | 'WEE
  * Nhờ AI đọc yêu cầu đặt lịch bằng tiếng Việt (ví dụ "mai 9h gọi lại khách") và trả về giờ nhắc.
  * Chỉ đọc yêu cầu và ngữ cảnh hội thoại đang mở; việc tạo nhắc hẹn do người dùng xác nhận sau đó.
  */
-export async function parseSchedule(request: string, signal: AbortSignal): Promise<ParsedSchedule> {
+export async function parseSchedule(request: string, signal: AbortSignal, ctx: VeyraThreadContext | null): Promise<ParsedSchedule> {
+  if (!ctx) throw new Error('Chưa mở hội thoại nào.');
   const now = new Date();
-  const ctx = currentAgentContext('inbox');
   const context = ctx ? sanitizeContext(ctx.summary()) : '';
   const prompt = schedulePrompt({ now, context, request });
   const raw = await askModel(prompt, signal);

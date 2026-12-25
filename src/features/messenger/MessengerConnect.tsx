@@ -3,6 +3,8 @@ import { AccountChatSettings } from '@/features/inbox/AccountChatSettings';
 import { ConversationAvatar } from '@/features/inbox/ConversationAvatar';
 import { forgetMessengerPage, loadMessengerAccounts, useMessenger } from '@/features/messenger/Messenger';
 import { MessengerConnectForm } from '@/features/messenger/MessengerConnectForm';
+import { personalOwnerFor } from '@/features/messenger/helpers.mjs';
+import { MessengerPinForm } from '@/features/messenger/MessengerPinForm';
 import { AccountManager, AccountRow } from '@/features/settings/AccountManager';
 import { LogoutButton } from '@/features/settings/LogoutButton';
 import { invoke } from '@tauri-apps/api/core';
@@ -95,12 +97,13 @@ function PersonalConnection() {
                     : 'Chưa đăng nhập'
                 }
               >
-                {profile.id && (
+                {(profile.id || profile.connected) && (
                   <AccountChatSettings
-                    account={'messenger:personal:' + profile.id}
+                    account={personalOwnerFor(profile.id, profile.slot)!}
                     name={profile.name || 'Messenger'}
                   />
                 )}
+                {profile.connected && <MessengerPinForm slot={profile.slot} align="start" />}
                 {!profile.connected && (
                   <button type="button" className={ui.btnSecondary} onClick={() => openPersonal(profile.slot)}>
                     Đăng nhập bằng Trình duyệt Lumina

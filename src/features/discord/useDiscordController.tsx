@@ -74,6 +74,8 @@ export function useDiscordController(): ChannelController {
                 space: spaceOf(account.id, conversation.guildId),
                 ...(conversation.category ? { section: conversation.category } : {}),
                 ...(conversation.depth ? { depth: conversation.depth } : {}),
+                ...(conversation.thread ? { thread: true } : {}),
+                ...(conversation.parentId ? { parentId: conversation.parentId } : {}),
               }
             : {}),
           name: conversation.kind === 'guild' ? conversation.name : conversationTitle(conversation),
