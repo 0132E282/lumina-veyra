@@ -1,14 +1,14 @@
 import { Icon } from '@/components/Icon';
 import { Select } from '@/components/Select';
 import { ui } from '@/components/ui';
-import { FacebookPagePublisher } from '@/features/publishing/FacebookPagePublisher';
-import { FacebookGroupsHandoff } from '@/features/publishing/FacebookGroupsHandoff';
-import { FacebookProfileHandoff } from '@/features/publishing/FacebookProfileHandoff';
-import { LinkedInHandoff } from '@/features/publishing/LinkedInHandoff';
-import { PublishingImages } from '@/features/publishing/PublishingImages';
-import { PublishingVideos } from '@/features/publishing/PublishingVideos';
-import { destinations, formatCount, infoOf, type Draft } from '@/features/publishing/publishingModel';
-import { useId, useState, type MouseEvent } from 'react';
+import { FacebookPagePublisher } from '@/features/publishing/form/page';
+import { FacebookGroupsHandoff } from '@/features/publishing/form/groups';
+import { FacebookProfileHandoff } from '@/features/publishing/form/profile';
+import { LinkedInHandoff } from '@/features/publishing/form/linkedin';
+import { infoOf, type Draft } from '@/features/publishing/form/model';
+import { DestinationSelector } from '@/features/publishing/posts/destination';
+import { PostEditor } from '@/features/publishing/posts/form';
+import { useState, type MouseEvent } from 'react';
 
 export function PublishingForm({
   draft,
@@ -29,8 +29,8 @@ export function PublishingForm({
   onOpenService: (event: MouseEvent<HTMLAnchorElement>, service: string) => void;
   onOpenAi: () => void;
 }) {
-  const contentId = useId();
   const [publishTarget, setPublishTarget] = useState<HTMLDivElement | null>(null);
+  const [accountTarget, setAccountTarget] = useState<HTMLDivElement | null>(null);
   const [sourceDraftId, setSourceDraftId] = useState('');
   const [linkInput, setLinkInput] = useState('');
   const [linkStatus, setLinkStatus] = useState('');
@@ -39,8 +39,6 @@ export function PublishingForm({
   const facebookSlot = draft.destination === 'group' ? draft.groupSlot || draft.profileSlot : draft.profileSlot || draft.groupSlot;
   const groupsEnabled = draft.groupEnabled ?? draft.destination === 'group';
   const info = infoOf(isFacebook ? 'profile' : draft.destination);
-  const length = draft.text.length;
-  const over = length > info.limit;
   return (
     <section
       className="flex w-full flex-col gap-5"
@@ -75,62 +73,11 @@ export function PublishingForm({
       <div className="@container min-w-0">
       <div className="grid min-w-0 gap-5 @[900px]:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] @[900px]:items-start">
       <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-(--line) bg-(--surface) p-3.5 sm:p-5 dark:bg-(--raised)" aria-label="Nội dung bài đăng">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor={contentId} className={ui.label}>Nội dung</label>
-          <button type="button" className={`${ui.btnSecondary} inline-flex items-center gap-2`} onClick={onOpenAi}><Icon name="ai" size={16} />Nhờ AI soạn bài</button>
-        </div>
-        <textarea
-          id={contentId}
-          className="box-border min-h-56 w-full resize-y rounded-[10px] border border-(--line) bg-(--surface) px-3.5 py-3 text-[15px] leading-[1.55] text-(--ink) aria-invalid:border-(--danger) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--blue) dark:bg-(--raised)"
-          value={draft.text}
-          onChange={(event) => onChange({ text: event.target.value, status: 'Bản nháp' })}
-          placeholder="Viết nội dung của bạn…"
-          aria-invalid={over}
-        />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <PublishingImages images={draft.images} onChange={(images) => onChange({ images, status: 'Bản nháp' })} />
-        <PublishingVideos videos={draft.videos} onChange={(videos) => onChange({ videos, status: 'Bản nháp' })} />
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-(--muted)">
-        <span className={over ? 'font-semibold text-(--danger)' : undefined}>
-          {formatCount(length)} / {formatCount(info.limit)} ký tự{over ? ' — vượt giới hạn' : ''}
-        </span>
-        <span className="m-0 min-h-[1em]" role="status">
-          {draft.status}
-        </span>
-      </div>
+      <DestinationSelector draft={draft} onChange={onChange} />
+      <PostEditor draft={draft} limit={info.limit} onChange={onChange} onOpenAi={onOpenAi} />
       </section>
       <aside className="flex min-w-0 flex-col gap-4 rounded-xl border border-(--line) bg-(--surface) p-3.5 sm:p-5 dark:bg-(--raised)" aria-label="Nơi đăng">
-      <fieldset className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0">
-        <legend className={ui.label}>Đăng đến</legend>
-        {destinations.filter((item) => item.id !== 'group').map((item) => (
-          <label
-            className="relative inline-flex min-h-9.5 flex-[1_1_calc(50%-8px)] cursor-pointer items-center gap-2 rounded-full border border-(--line) bg-(--surface) pr-3.5 pl-2.5 text-sm text-(--ink) hover:bg-(--raised) has-checked:border-(--blue) has-checked:bg-(--blue-soft) has-checked:font-semibold has-checked:text-(--blue) has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--blue) sm:flex-none dark:bg-(--raised)"
-            key={item.id}
-          >
-            <input
-              className="absolute inset-0 m-0 cursor-pointer opacity-0"
-              type="radio"
-              name={`destination-${draft.id}`}
-              value={item.id}
-              checked={item.id === 'profile' ? isFacebook : draft.destination === item.id}
-              onChange={() => onChange({
-                destination: item.id,
-                status: 'Bản nháp',
-                ...(draft.destination === 'group' ? { profileSlot: facebookSlot, groupSlot: facebookSlot, groupEnabled: groupsEnabled } : {}),
-              })}
-            />
-            <span className={ui.badge} aria-hidden="true">
-              {item.badge}
-            </span>
-            {item.title}
-          </label>
-        ))}
-      </fieldset>
-      <p className={ui.hint}>{draft.destination === 'group' ? 'Chọn nhóm và hoàn tất đăng bài thủ công trên Facebook.' : info.hint}</p>
-      {draft.destination !== 'page' && <p className={ui.hint}>Đăng theo thời gian hiện chỉ hỗ trợ bài văn bản trên Facebook Page.</p>}
+      <div ref={setAccountTarget} />
       {isFacebook && <>
         <fieldset className="m-0 flex flex-wrap gap-3 border-0 p-0">
           <legend className={ui.label}>Phương thức đăng Facebook</legend>
@@ -143,6 +90,21 @@ export function PublishingForm({
             Đăng lên nhóm
           </label>
         </fieldset>
+        {draft.destination === 'profile' && <div className="grid gap-2">
+          <label className="grid gap-1.5 text-[13px] font-semibold text-(--muted) focus-within:outline-none">Dùng nội dung từ bài nháp trong phiên
+            <Select value={sourceDraft?.id ?? ''} onChange={(event) => setSourceDraftId(event.target.value)}>
+              <option value="">Chọn bài nháp</option>
+              {drafts.map((item, itemIndex) => item.id !== draft.id && <option key={item.id} value={item.id}>Bài {itemIndex + 1} · {item.text.trim().replace(/\s+/g, ' ').slice(0, 50) || '(không có văn bản)'}</option>)}
+            </Select>
+          </label>
+          <p className={ui.hint}>Sao chép văn bản, ảnh và video vào bài hiện tại. Nội dung vẫn là bản nháp và không được đăng tự động.</p>
+          <button type="button" className={`${ui.btnSecondary} w-fit`} disabled={!sourceDraft || (!sourceDraft.text.trim() && sourceDraft.images.length === 0 && sourceDraft.videos.length === 0)} onClick={() => {
+            if (!sourceDraft) return;
+            const hasCurrentContent = Boolean(draft.text.trim()) || draft.images.length > 0 || draft.videos.length > 0;
+            if (hasCurrentContent && !window.confirm('Thay văn bản, ảnh và video hiện tại bằng nội dung của bài nháp đã chọn?')) return;
+            onChange({ text: sourceDraft.text, images: sourceDraft.images, videos: sourceDraft.videos, status: 'Bản nháp' });
+          }}>Dùng nội dung bài nháp</button>
+        </div>}
         {draft.destination === 'profile' && <div className="grid gap-2">
           <label className="grid gap-1.5 text-[13px] font-semibold text-(--muted)">Liên kết chèn vào nội dung
             <input type="url" className={ui.input} value={linkInput} onChange={(event) => { setLinkInput(event.target.value); setLinkStatus(''); }} placeholder="https://example.com" />
@@ -160,21 +122,7 @@ export function PublishingForm({
           }}>Chèn liên kết</button>
           {linkStatus && <p role="status" className={ui.hint}>{linkStatus}</p>}
         </div>}
-        {draft.destination === 'profile' && <div className="grid gap-2">
-          <label className="grid gap-1.5 text-[13px] font-semibold text-(--muted)">Dùng nội dung từ bài nháp trong phiên
-            <Select value={sourceDraft?.id ?? ''} onChange={(event) => setSourceDraftId(event.target.value)}>
-              <option value="">Chọn bài nháp</option>
-              {drafts.map((item, itemIndex) => item.id !== draft.id && <option key={item.id} value={item.id}>Bài {itemIndex + 1} · {item.text.trim().replace(/\s+/g, ' ').slice(0, 50) || '(không có văn bản)'}</option>)}
-            </Select>
-          </label>
-          <p className={ui.hint}>Chỉ sao chép văn bản; ảnh và video của bài nháp hiện tại được giữ nguyên và không được đăng tự động.</p>
-          <button type="button" className={`${ui.btnSecondary} w-fit`} disabled={!sourceDraft?.text.trim()} onClick={() => {
-            if (!sourceDraft || !sourceDraft.text.trim()) return;
-            if (draft.text && draft.text !== sourceDraft.text && !window.confirm('Thay nội dung văn bản hiện tại bằng nội dung bài nháp đã chọn?')) return;
-            onChange({ text: sourceDraft.text, status: 'Bản nháp' });
-          }}>Dùng nội dung bài nháp</button>
-        </div>}
-        <FacebookProfileHandoff key={`profile-${draft.id}`} actionTarget={publishTarget} slot={facebookSlot} onChange={(slot) => onChange({ profileSlot: slot, groupSlot: slot, groupSelectedIds: slot === facebookSlot ? draft.groupSelectedIds : [] })} message={draft.text} hasMedia={draft.images.length > 0 || draft.videos.length > 0} showPersonalPublish={draft.destination === 'profile'}>
+        <FacebookProfileHandoff key={`profile-${draft.id}`} actionTarget={publishTarget} accountTarget={accountTarget} slot={facebookSlot} onChange={(slot) => onChange({ profileSlot: slot, groupSlot: slot, groupSelectedIds: slot === facebookSlot ? draft.groupSelectedIds : [] })} message={draft.text} hasMedia={draft.images.length > 0 || draft.videos.length > 0} showPersonalPublish={draft.destination === 'profile'}>
         {draft.destination === 'group' && <FacebookGroupsHandoff key={`groups-${draft.id}`} message={draft.text} hasMedia={draft.images.length > 0 || draft.videos.length > 0} slot={facebookSlot} onSlotChange={(slot) => onChange({ profileSlot: slot, groupSlot: slot, groupSelectedIds: slot === facebookSlot ? draft.groupSelectedIds : [] })} hideAccount selectedIds={draft.groupSelectedIds ?? []} onSelectedIdsChange={(groupSelectedIds) => onChange({ groupSelectedIds })} />}
         </FacebookProfileHandoff>
       </>}

@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
 import { store } from '../../../src/store';
-import { PublishingForm } from '../../../src/features/publishing/PublishingForm';
-import { newDraft, type Draft } from '../../../src/features/publishing/publishingModel';
+import { PublishingForm } from '../../../src/features/publishing/posts';
+import { newDraft, type Draft } from '../../../src/features/publishing/form/model';
 import '../../../src/tailwind.css';
 
 Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (command: string, args: { slot?: string; destination?: string }) => {

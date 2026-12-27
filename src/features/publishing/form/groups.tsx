@@ -94,7 +94,7 @@ export function FacebookGroupsHandoff({ slot, onSlotChange, hideAccount = false,
     }
   }
 
-  return <section aria-label="Chuẩn bị đăng vào nhóm Facebook" className="grid min-w-0 gap-4 rounded-xl border border-(--line) bg-(--raised) p-4 sm:p-5 dark:bg-(--surface)">
+  return <section aria-label="Chuẩn bị đăng vào nhóm Facebook" className="grid min-w-0 gap-3 rounded-xl border border-(--line) bg-(--raised) p-3.5 sm:p-4 dark:bg-(--surface)">
     <h3 className="m-0 text-base font-semibold text-(--ink)">Chia sẻ vào nhóm Facebook</h3>
     <p className={ui.hint}>Chọn nhóm, sau đó sao chép nội dung và mở từng nhóm để tự dán và đăng trên Facebook. Ứng dụng không tự đăng hay xác nhận bài đã đăng.</p>
     {hasMedia && <p className={ui.hint}>Ảnh và video không được sao chép; hãy tự thêm trên Facebook.</p>}
@@ -117,9 +117,9 @@ export function FacebookGroupsHandoff({ slot, onSlotChange, hideAccount = false,
       {groups.length > 0 && visible.length === 0 && <p role="status" className={ui.hint}>Không tìm thấy nhóm phù hợp.</p>}
       {visible.length > 0 && <fieldset className="m-0 min-w-0 rounded-xl border border-(--line) bg-(--surface) p-0 dark:bg-(--raised)">
         <legend className="mx-3 px-1 text-sm font-semibold text-(--ink)">Chọn nhóm ({selectedGroups.length})</legend>
-        <div className="max-h-64 overflow-y-auto p-2" tabIndex={0} aria-label="Danh sách nhóm">
-        {visible.map((group) => <label key={group.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-(--ink) hover:bg-(--raised) has-checked:bg-(--blue-soft) dark:hover:bg-(--surface)">
-          <input type="checkbox" checked={selectedIds.has(group.id)} onChange={(event) => {
+        <div className="max-h-64 overflow-y-auto p-1.5" tabIndex={0} aria-label="Danh sách nhóm">
+        {visible.map((group) => <label key={group.id} className="flex min-h-10 cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 text-sm text-(--ink) hover:bg-(--raised) has-checked:bg-(--blue-soft) dark:hover:bg-(--surface)">
+          <input className="mt-1 shrink-0" type="checkbox" checked={selectedIds.has(group.id)} onChange={(event) => {
             const checked = event.target.checked;
             const next = checked ? [...selected, group.id] : selected.filter((id) => id !== group.id);
             if (onSelectedIdsChange) onSelectedIdsChange(next);

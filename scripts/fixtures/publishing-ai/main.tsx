@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
 import { store } from '../../../src/store';
 import { onAskAgent, onOpenAgent, setAgentSlot, useActiveAgentContext } from '../../../src/features/agent/agent-context';
-import { PublishingWorkspace } from '../../../src/features/publishing/PublishingWorkspace';
+import { PublishingWorkspace } from '../../../src/features/publishing/index';
 import '../../../src/tailwind.css';
 
 Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (command: string) => {

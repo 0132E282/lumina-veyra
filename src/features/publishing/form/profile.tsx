@@ -9,7 +9,7 @@ type Profile = { slot: string; name: string; connected: boolean };
 type ComposerDiagnostic = { page: boolean; identity: boolean; editor: boolean; author: boolean; options: string[] };
 const optionNames: Record<string, string> = { audience: 'Đối tượng', ai: 'Nhãn AI', groups: 'Chia sẻ nhóm', monetization: 'Kiếm tiền', story: 'Chia sẻ tin', boost: 'Quảng bá', schedule: 'Lên lịch' };
 
-export function FacebookProfileHandoff({ slot, onChange, message, hasMedia, children, showPersonalPublish = true, actionTarget }: { actionTarget: HTMLElement | null; slot: string; onChange: (slot: string) => void; message: string; hasMedia: boolean; children?: ReactNode; showPersonalPublish?: boolean }) {
+export function FacebookProfileHandoff({ slot, onChange, message, hasMedia, children, showPersonalPublish = true, actionTarget, accountTarget }: { actionTarget: HTMLElement | null; accountTarget: HTMLElement | null; slot: string; onChange: (slot: string) => void; message: string; hasMedia: boolean; children?: ReactNode; showPersonalPublish?: boolean }) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -96,17 +96,16 @@ export function FacebookProfileHandoff({ slot, onChange, message, hasMedia, chil
   }
 
   return <section className="grid gap-2" aria-label="Tài khoản đăng Facebook cá nhân">
-    <label className="grid gap-1.5 text-[13px] font-semibold text-(--muted)">Tài khoản Facebook
+    {accountTarget && createPortal(<label className="grid gap-1.5 text-[13px] font-semibold text-(--muted)">Tài khoản Facebook
       <Select value={selected} onChange={(event) => { setError(''); setPostStatus(''); setDiagnostic(null); setDiagnosticError(''); onChange(event.target.value); }} disabled={loading || profiles.length === 0 || posting || diagnosing}>
         <option value="">{loading ? 'Đang tải tài khoản…' : profiles.length ? 'Chọn tài khoản' : 'Chưa có tài khoản đang đăng nhập'}</option>
         {profiles.map((profile) => <option key={profile.slot} value={profile.slot}>{profile.name || 'Facebook cá nhân'}</option>)}
       </Select>
-    </label>
+    </label>, accountTarget)}
     {children}
     {error && <p role="alert" className={ui.settingsError}>{error}</p>}
-    {showPersonalPublish && <p className={ui.hint}>Đăng tự động bằng trình duyệt Lumina của tài khoản đã chọn.</p>}
-    {showPersonalPublish && <button type="button" className={`${ui.btnSecondary} w-fit`} disabled={!selected || posting || diagnosing} onClick={() => void diagnose()}>
-      {diagnosing ? 'Đang kiểm tra…' : 'Kiểm tra cửa sổ soạn bài · Không đăng'}
+      {showPersonalPublish && <button type="button" className={`${ui.btnSecondary} w-fit`} disabled={!selected || posting || diagnosing} onClick={() => void diagnose()}>
+      Kiểm tra cửa sổ soạn bài · Không đăng
     </button>}
     {showPersonalPublish && diagnosticError && <p role="alert" className={ui.settingsError}>{diagnosticError}</p>}
     {showPersonalPublish && diagnostic && <div role="status" className={ui.hint}>

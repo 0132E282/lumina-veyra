@@ -1,6 +1,6 @@
 import { Icon } from '@/components/Icon';
 import { ui } from '@/components/ui';
-import { formatCount, infoOf, type Draft } from '@/features/publishing/publishingModel';
+import { formatCount, infoOf, type Draft } from '@/features/publishing/form/model';
 
 const th = 'px-4 py-3 text-left text-xs! font-semibold tracking-wide whitespace-nowrap text-(--muted) uppercase';
 const td = 'px-4 py-2 align-middle text-sm!';

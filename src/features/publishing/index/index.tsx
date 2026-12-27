@@ -1,9 +1,9 @@
 import { Icon } from '@/components/Icon';
 import { ui } from '@/components/ui';
 import { openAgent, useAgentContext } from '@/features/agent/agent-context';
-import { PublishingForm } from '@/features/publishing/PublishingForm';
-import { PublishingTable } from '@/features/publishing/PublishingTable';
-import { infoOf, newDraft, type Draft } from '@/features/publishing/publishingModel';
+import { PublishingForm } from '@/features/publishing/posts';
+import { PublishingTable } from '@/features/publishing/index/table';
+import { infoOf, newDraft, type Draft } from '@/features/publishing/form/model';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 
 export function PublishingWorkspace({

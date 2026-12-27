@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
-import { FacebookGroupsHandoff } from '../../../src/features/publishing/FacebookGroupsHandoff';
+import { FacebookGroupsHandoff } from '../../../src/features/publishing/form/groups';
 import '../../../src/tailwind.css';
 
 Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (command: string, args: { slot?: string; destination?: string }) => {

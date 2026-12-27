@@ -47,7 +47,7 @@ const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((message) => ({ default: message.SettingsPage })),
 );
 const PublishingWorkspace = lazy(() =>
-  import('@/features/publishing/PublishingWorkspace').then((message) => ({ default: message.PublishingWorkspace })),
+  import('@/features/publishing/index').then((message) => ({ default: message.PublishingWorkspace })),
 );
 const SystemPage = lazy(() =>
   import('@/features/system/SystemPage').then((message) => ({ default: message.SystemPage })),
