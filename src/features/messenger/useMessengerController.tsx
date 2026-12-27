@@ -27,6 +27,7 @@ import { UNSEND_ERRORS, unsendMessengerMessage } from '@/features/messenger/pers
 import { pendingSelfUpdate, personalPreview, type LastMessage } from '@/features/messenger/personalPreview';
 import { historyKey, mergeHistory } from '@/features/messenger/personalHistory';
 import { parseReadReceipts } from '@/features/messenger/readReceipts';
+import { messagingEnabled, useMessagingChanges } from '@/features/messenger/messaging-setting';
 import { usePersonalMessenger } from '@/features/messenger/usePersonalMessenger';
 import { mentionsAccount } from '@/features/inbox/unread-count';
 import { useMemo, useRef, useState } from 'react';
@@ -72,6 +73,7 @@ function toChannelMessage(message: MessengerMessage, partnerName: string): Chann
 export function useMessengerController(): ChannelController {
   const store = useMessenger();
   const me = usePersonalMessenger();
+  useMessagingChanges();
   const [acked, setAcked] = useState(() => {
     try {
       return parseReadReceipts(localStorage.getItem(ACK_KEY));
@@ -99,15 +101,19 @@ export function useMessengerController(): ChannelController {
   const personalEntries = useMemo(
     () =>
       me.slots
-        .filter((slot) => slot.connected && me.lists[slot.slot])
+        .filter((slot) => slot.connected)
         .map((slot) => {
-          const list = me.lists[slot.slot]!;
+          const cached = me.lists[slot.slot];
+          // A slot can be reused after another login. Never show the previous account's threads.
+          const list = cached && (!slot.id || !cached.account.id || slot.id === cached.account.id) ? cached : undefined;
+          const account = list?.account ?? { id: slot.id ?? undefined, name: slot.name, hasAvatar: !!slot.avatar, avatar: slot.avatar };
           return {
             slot: slot.slot,
-            key: list.account.id || slot.id || slot.slot,
-            account: list.account,
-            threads: list.threads,
-            seen: list.seen,
+            key: account.id || slot.id || slot.slot,
+            account,
+            threads: list?.threads ?? [],
+            loaded: !!list,
+            seen: list?.seen ?? 0,
           };
         }),
     [me.slots, me.lists],
@@ -120,7 +126,7 @@ export function useMessengerController(): ChannelController {
   const personalByAccount = (accountId: string | null) =>
     personalEntries.filter((entry) => accountId === null || personalAccountId(entry.key) === accountId);
   const chatOf = (slot: string) => (me.chat?.slot === slot ? me.chat : null);
-  const hasPersonal = personalEntries.some((entry) => entry.threads.length);
+  const hasPersonal = personalEntries.length > 0;
   const {
     accounts,
     conversations,
@@ -308,7 +314,6 @@ export function useMessengerController(): ChannelController {
           .reduce((count, conversation) => count + Math.max(conversation.unreadCount ?? 0, 0), 0),
       })),
       ...personalEntries
-        .filter((entry) => entry.threads.length)
         .map((entry) => ({
           id: personalAccountId(entry.key),
           backgroundId: personalOwnerFor(entry.account.id, entry.slot),
@@ -317,6 +322,7 @@ export function useMessengerController(): ChannelController {
           name: entry.account.name || 'Messenger cá nhân',
           ...(entry.account.avatar ? { avatar: entry.account.avatar } : {}),
           connected: true,
+          listState: me.listStates[entry.slot] === 'error' ? 'error' : entry.loaded ? 'ready' : 'loading',
         })),
     ],
     threads: [...threads, ...personalThreads],
@@ -350,15 +356,15 @@ export function useMessengerController(): ChannelController {
         return result === 'ok' ? null : UNSEND_ERRORS[result];
       },
     },
-    canSendTo: (accountId) => (isPersonalAccountId(accountId) ? true : baseCanSend),
+    canSendTo: (accountId) => (isPersonalAccountId(accountId) ? !!entryFor(accountId) && messagingEnabled(entryFor(accountId)!.slot) : baseCanSend),
     restoreForm: (accountId) => {
       const entry = isPersonalAccountId(accountId) ? entryFor(accountId) : undefined;
       return entry ? <MessengerPinForm slot={entry.slot} /> : null;
     },
     canSend: baseCanSend,
     canSendThread: (accountId, threadId) =>
-      isPersonalAccountId(accountId) ||
-      (!invalid[accountId] && replyWindow(messages[accountId + '|' + threadId] ?? [], Date.now()).open),
+      (isPersonalAccountId(accountId) && !!entryFor(accountId) && messagingEnabled(entryFor(accountId)!.slot)) ||
+      (!isPersonalAccountId(accountId) && !invalid[accountId] && replyWindow(messages[accountId + '|' + threadId] ?? [], Date.now()).open),
     composeHint: expired
       ? 'Đã quá 24 giờ kể từ tin nhắn cuối của khách: Meta không cho phép trả lời. Chỉ xem được.'
       : `Chỉ trả lời được trong 24 giờ kể từ tin nhắn cuối của khách.`,
@@ -396,13 +402,13 @@ export function useMessengerController(): ChannelController {
     send: (accountId, threadId, text, _html, typing, replyTo) => {
       if (isPersonalAccountId(accountId)) {
         const entry = entryFor(accountId);
-        return entry ? me.send(entry.slot, threadId, text, typing, replyTo) : Promise.resolve(false);
+        return entry && messagingEnabled(entry.slot) ? me.send(entry.slot, threadId, text, typing, replyTo) : Promise.resolve(false);
       }
       const conversation = conversations[accountId]?.find((conversation) => conversation.id === threadId);
       return conversation ? sendMessengerText(conversation, text, accountId) : Promise.resolve(false);
     },
     sendFile: (accountId, threadId, file) =>
-      entryFor(accountId) ? me.sendFile(entryFor(accountId)!.slot, threadId, file) : Promise.resolve(false),
+      entryFor(accountId) && messagingEnabled(entryFor(accountId)!.slot) ? me.sendFile(entryFor(accountId)!.slot, threadId, file) : Promise.resolve(false),
     removeAccount: async (accountId) => {
       if (isPersonalAccountId(accountId)) return;
       const name = accounts.find((account) => account.id === accountId)?.name || accountId;

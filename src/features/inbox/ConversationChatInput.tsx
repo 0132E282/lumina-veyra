@@ -17,7 +17,6 @@ import { MediaContext } from '@/features/inbox/ReactionPicker';
 import { ReplyComposerPreview } from '@/features/inbox/ReplyComposerPreview';
 import { StagedFilesBar, useStagedFiles } from '@/features/inbox/StagedFiles';
 import { OpenAIChat, findSources, sourceSnapshot, subscribeSources, type Source } from '@/features/inbox/ai-sources';
-import { emoticonsEnabled } from '@/features/inbox/emoticon-setting';
 import { replaceEmoticon } from '@/features/inbox/emoticons';
 import { learnSentText, suggestNextWord, useNextWordEnabled } from '@/features/inbox/next-word-store';
 import { SpellMenu } from '@/features/inbox/SpellMenu';
@@ -1025,7 +1024,7 @@ export function ConversationChatInput({
                 const at = event.target.selectionStart;
                 emoticonUndo.current = null;
                 const composing = (event.nativeEvent as InputEvent).isComposing;
-                const swap = !suggestMode && !composing && emoticonsEnabled() ? replaceEmoticon(value, at) : null;
+                const swap = !suggestMode && !composing ? replaceEmoticon(value, at) : null;
                 if (swap) {
                   emoticonUndo.current = {
                     after: swap.text,

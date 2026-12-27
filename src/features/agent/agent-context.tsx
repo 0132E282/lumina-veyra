@@ -50,6 +50,10 @@ export interface AgentContextInput {
   /** Chỉ chạy khi người dùng bấm nút trên câu trả lời của agent. */
   actions?: AgentAction[];
   quickPrompts?: string[];
+  /** Nội dung bản nháp dùng để gợi ý ý tưởng, chỉ đọc khi người dùng yêu cầu. */
+  ideaSource?: () => string;
+  /** Capture the draft revision before a writing request; returns false if it changed. */
+  prepareWrittenReply?: () => (text: string) => boolean;
   /** Chuỗi bước chạy liền một mạch khi người dùng bấm nút quy trình. */
   pipeline?: AgentPipeline;
   /** Nhận ra câu trả lời là dữ liệu của màn hình để hiển thị gọn và lưu ngay. */
@@ -77,9 +81,10 @@ export function setAgentStage(label: string | null) {
 export const useAgentStage = () => stageStore.use();
 export const useAgentSlot = () => slotStore.use();
 
+
 interface Entry {
   token: number;
-  meta: Omit<AgentContextInput, 'summary' | 'actions' | 'pipeline' | 'dataReply'>;
+  meta: Omit<AgentContextInput, 'summary' | 'actions' | 'pipeline' | 'dataReply' | 'ideaSource' | 'prepareWrittenReply'>;
   get: () => AgentContextInput;
 }
 
@@ -115,6 +120,8 @@ export interface ActiveAgentContext {
   title: string;
   quickPrompts: string[];
   summary: () => string;
+  ideaSource: () => string;
+  prepareWrittenReply: () => ((text: string) => boolean) | undefined;
   actions: () => AgentAction[];
   pipeline: () => AgentPipeline | undefined;
   dataReply: (text: string) => AgentDataReply | null;
@@ -148,6 +155,8 @@ export function useActiveAgentContext(scope: string | null): ActiveAgentContext 
     title: entry.meta.title,
     quickPrompts: entry.meta.quickPrompts ?? [],
     summary: () => entry.get().summary(),
+    ideaSource: () => entry.get().ideaSource?.() ?? '',
+    prepareWrittenReply: () => entry.get().prepareWrittenReply?.(),
     actions: () => entry.get().actions ?? [],
     pipeline: () => entry.get().pipeline,
     dataReply: (text) => entry.get().dataReply?.(text) ?? null,
@@ -164,6 +173,16 @@ export function sanitizeContext(text: string): string {
 }
 
 const ASK_EVENT = 'lumina:ask-agent';
+const OPEN_EVENT = 'lumina:open-agent';
+/** Mở sidebar mà không gửi nội dung tới nhà cung cấp AI. */
+export function openAgent(contextId: string) {
+  window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: contextId }));
+}
+export function onOpenAgent(listener: (contextId: string) => void) {
+  const handler = (event: Event) => listener((event as CustomEvent<string>).detail);
+  window.addEventListener(OPEN_EVENT, handler);
+  return () => window.removeEventListener(OPEN_EVENT, handler);
+}
 /** Mở khung Agent và hỏi ngay (dùng cho "@veyra tóm tắt…", "@veyra hỏi…" ở ô soạn tin; không gửi gì cho người chat). */
 type AgentQuestion = { text: string; contextId: string; accepted: boolean };
 export function askAgent(text: string, contextId: string): boolean {

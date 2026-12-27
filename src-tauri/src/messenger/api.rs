@@ -35,7 +35,7 @@ fn host_ok(headers: &HeaderMap, port: u16) -> bool {
 }
 
 fn allowed_origin(headers: &HeaderMap) -> Option<String> {
-    headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()).filter(|o| ALLOWED_ORIGINS.contains(o)).map(str::to_owned)
+    headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()).filter(|o| ALLOWED_ORIGINS.contains(o) || (cfg!(debug_assertions) && *o == "http://127.0.0.1:5174")).map(str::to_owned)
 }
 
 /// Rejects pages from other origins, foreign Host headers (DNS rebinding) and anything without the bearer token.
@@ -322,6 +322,14 @@ mod tests {
         assert_eq!(clean_file_name("../../x/báo cáo.pdf").as_deref(), Some("báo cáo.pdf"));
         assert!(clean_file_name("a\nb.pdf").is_none());
         assert!(clean_file_name("").is_none());
+    }
+    #[test]
+    #[cfg(debug_assertions)]
+    fn permits_configured_desktop_dev_origin() {
+        let mut own = headers("127.0.0.1:5000", Some("Bearer secret"), false);
+        own.insert(header::ORIGIN, "http://127.0.0.1:5174".parse().unwrap());
+        assert_eq!(allowed_origin(&own).as_deref(), Some("http://127.0.0.1:5174"));
+        assert_eq!(check_request(&own, "secret", 5000), Ok(()));
     }
     #[test]
     fn requires_token_local_host_and_no_origin() {

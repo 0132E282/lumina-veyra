@@ -267,5 +267,23 @@ fn hide(channel: &str, slot: &str) -> Result<(), String> {
 /// Brings the account's visible browser window to the front.
 pub fn focus(channel: &str, slot: &str) -> Result<(), String> { send(channel, slot, &json!({ "command": "focus" })) }
 
+/// Opens Facebook in a second window owned by the same browser process and profile.
+pub fn open_facebook(channel: &str, slot: &str, destination: &str) -> Result<(), String> {
+    if !matches!(destination, "profile" | "groups" | "compose") { return Err("Trang Facebook không hợp lệ.".into()); }
+    send(channel, slot, &json!({ "command": "open_facebook", "destination": destination }))
+}
+
+pub fn diagnose_facebook(channel: &str, slot: &str, owner: &str, nonce: &str) -> Result<(), String> {
+    send(channel, slot, &json!({ "command": "diagnose_facebook", "owner": owner, "nonce": nonce }))
+}
+
+pub fn publish_facebook(channel: &str, slot: &str, owner: &str, text: &str, nonce: &str, expires: u64) -> Result<(), String> {
+    send(channel, slot, &json!({ "command": "publish_facebook", "owner": owner, "text": text, "nonce": nonce, "expires": expires }))
+}
+
+pub fn sync_facebook_groups(channel: &str, slot: &str) -> Result<(), String> {
+    send(channel, slot, &json!({ "command": "sync_facebook_groups" }))
+}
+
 /// Runs a script Lumina wrote in the account's page. It does not wait for the script: the caller confirms the result from the next page report.
 pub fn eval(channel: &str, slot: &str, script: &str) -> Result<(), String> { send(channel, slot, &json!({ "command": "eval", "script": script })) }

@@ -530,8 +530,12 @@ export function ChannelInbox({
           className={'min-h-0 overflow-y-auto dark:bg-(--base) dark:text-(--ink)' + (controller.channel === 'discord' ? ' flex-1 max-[920px]:max-h-[50dvh] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--blue)' : '')}
         >
           {visible.length === 0 && (
-            <p className={listNote}>
-              {accounts.length
+            <p className={listNote} role={accountId && accountsById.get(accountId)?.listState === 'error' ? 'alert' : undefined}>
+              {accountId && accountsById.get(accountId)?.listState === 'loading'
+                ? 'Đang tải hội thoại…'
+                : accountId && accountsById.get(accountId)?.listState === 'error'
+                  ? 'Không tải được hội thoại. Hãy kiểm tra kết nối Messenger và thử lại.'
+                  : accounts.length
                 ? unread
                   ? 'Không có hội thoại chưa đọc.'
                   : tab === 'strangers' && controller.strangerTab

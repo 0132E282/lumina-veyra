@@ -33,6 +33,10 @@ const TOOLBAR_HEIGHT: f64 = 40.0;
 const TICK: Duration = Duration::from_secs(1);
 const RETRY: Duration = Duration::from_secs(20);
 const STORE_SEED: &str = "lumina-browser";
+const GROUP_READER: &str = include_str!("../messenger/facebook-groups.js");
+const GROUP_NETWORK: &str = include_str!("../messenger/facebook-groups-network.js");
+const PERSONAL_POST: &str = include_str!("../messenger/facebook-post.js");
+const PERSONAL_DIAGNOSTIC: &str = include_str!("../messenger/facebook-diagnostic.js");
 
 /// The page's bridge: reports go to the process through the webview's IPC, tagged with the nonce only this process and the page script know.
 const BRIDGE_SHIM: &str = r#"(() => {
@@ -79,6 +83,14 @@ enum UserEvent {
     Focus,
     /// Switch a visible browser to background mode without restarting it (a restart can lose a login that is only kept for the session).
     Hide,
+    OpenFacebook(String),
+    SyncFacebookGroups,
+    PublishFacebook { owner: String, text: String, nonce: String, expires: u64 },
+    PostReport { nonce: String, state: String, reason: Option<String> },
+    DiagnoseFacebook { owner: String, nonce: String },
+    DiagnosticReport { nonce: String, data: Value },
+    GroupReaderReady(String),
+    GroupReport { nonce: String, kind: String, data: String },
     Eval(String),
     Quit,
 }
@@ -113,6 +125,19 @@ fn host_allowed(url: &str, hosts: &[String]) -> bool {
     let Ok(parsed) = Url::parse(url) else { return false };
     if !matches!(parsed.scheme(), "http" | "https") { return false; }
     parsed.host_str().is_some_and(|host| hosts.iter().any(|allowed| host == allowed || host.strip_suffix(allowed.as_str()).is_some_and(|rest| rest.ends_with('.'))))
+}
+
+fn facebook_destination(destination: &str) -> Option<String> {
+    match destination {
+        "profile" => Some("https://www.facebook.com/".into()),
+        "compose" => Some("https://www.facebook.com/post/create".into()),
+        "groups" => Some("https://www.facebook.com/groups/".into()),
+        _ => {
+            let id = destination.strip_prefix("group:")?;
+            if id.is_empty() || id == "." || id == ".." || id.len() > 128 || !id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-')) { return None; }
+            Some(format!("https://www.facebook.com/groups/{id}/"))
+        }
+    }
 }
 
 fn valid_slot(slot: &str) -> bool { slot == "default" || (slot.len() == 32 && slot.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))) }
@@ -188,6 +213,22 @@ fn read_commands(proxy: EventLoopProxy<UserEvent>) {
                 Some("close") => UserEvent::Quit,
                 Some("focus") => UserEvent::Focus,
                 Some("hide") => UserEvent::Hide,
+                Some("open_facebook") => match command["destination"].as_str().and_then(facebook_destination) {
+                    Some(url) => UserEvent::OpenFacebook(url),
+                    None => continue,
+                },
+                Some("sync_facebook_groups") => UserEvent::SyncFacebookGroups,
+                Some("diagnose_facebook") => {
+                    let (Some(owner), Some(nonce)) = (command["owner"].as_str(), command["nonce"].as_str()) else { continue };
+                    if owner.is_empty() || owner.len() > 30 || !owner.bytes().all(|b| b.is_ascii_digit()) || nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) { continue; }
+                    UserEvent::DiagnoseFacebook { owner: owner.into(), nonce: nonce.into() }
+                },
+                Some("publish_facebook") => {
+                    let (Some(owner), Some(text), Some(nonce)) = (command["owner"].as_str(), command["text"].as_str(), command["nonce"].as_str()) else { continue };
+                    if owner.is_empty() || owner.len() > 30 || !owner.bytes().all(|b| b.is_ascii_digit()) || text.trim().is_empty() || text.encode_utf16().count() > 63206 || nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) { continue; }
+                    let Some(expires) = command["expires"].as_u64() else { continue };
+                    UserEvent::PublishFacebook { owner: owner.into(), text: text.into(), nonce: nonce.into(), expires }
+                },
                 Some("eval") => match command["script"].as_str() { Some(script) => UserEvent::Eval(script.to_owned()), None => continue },
                 _ => continue,
             };
@@ -204,6 +245,46 @@ fn forward_report(body: &str, source: &str, nonce: &str, hosts: &[String], proxy
     let [Value::String(kind), Value::String(given), Value::String(data)] = parts.as_slice() else { return };
     if given != nonce || !KINDS.contains(&kind.as_str()) || data.chars().count() > MAX_DATA_CHARS { return; }
     let _ = proxy.send_event(UserEvent::Report { kind: kind.clone(), data: data.clone() });
+}
+
+fn forward_group_report(body: &str, source: &str, nonce: &str, proxy: &EventLoopProxy<UserEvent>) {
+    if body.len() > 128_000 || !host_allowed(source, &["facebook.com".into()]) { return; }
+    let Ok(Value::Array(parts)) = serde_json::from_str::<Value>(body) else { return };
+    let [Value::String(kind), Value::String(given), Value::String(data)] = parts.as_slice() else { return };
+    if given != nonce || !matches!(kind.as_str(), "group-sync-progress" | "group-sync-result" | "group-sync-error") { return; }
+    let _ = proxy.send_event(UserEvent::GroupReport { nonce: nonce.to_owned(), kind: kind.clone(), data: data.clone() });
+}
+
+fn parse_post_report(body: &str, source: &str, nonce: &str) -> Option<(String, Option<String>)> {
+    let url = Url::parse(source).ok()?;
+    if url.scheme() != "https" || url.host_str() != Some("www.facebook.com") || body.len() > 1000 { return None; }
+    let Value::Array(parts) = serde_json::from_str::<Value>(body).ok()? else { return None };
+    let [Value::String(kind), Value::String(given), Value::String(data)] = parts.as_slice() else { return None };
+    if kind != "personal-post-result" || given != nonce { return None; }
+    let value = serde_json::from_str::<Value>(data).ok()?;
+    let state = value["state"].as_str().filter(|state| matches!(*state, "failed" | "unknown"))?;
+    let reason = if state == "failed" {
+        value["reason"].as_str().filter(|reason| matches!(*reason, "page" | "identity" | "editor" | "author" | "author_mismatch" | "editor_not_empty" | "insert" | "content" | "button" | "other")).map(str::to_owned)
+    } else { None };
+    Some((state.to_owned(), reason))
+}
+
+fn forward_post_report(body: &str, source: &str, nonce: &str, proxy: &EventLoopProxy<UserEvent>) {
+    if let Some((state, reason)) = parse_post_report(body, source, nonce) {
+        let _ = proxy.send_event(UserEvent::PostReport { nonce: nonce.into(), state, reason });
+    }
+}
+
+fn parse_diagnostic_report(body: &str, source: &str, nonce: &str) -> Option<Value> {
+    let url = Url::parse(source).ok()?;
+    if url.scheme() != "https" || url.host_str() != Some("www.facebook.com") || body.len() > 2000 { return None; }
+    let Value::Array(parts) = serde_json::from_str::<Value>(body).ok()? else { return None };
+    let [Value::String(kind), Value::String(given), Value::String(data)] = parts.as_slice() else { return None };
+    if kind != "personal-composer-diagnostic" || given != nonce { return None; }
+    let value = serde_json::from_str::<Value>(data).ok()?;
+    let options: Vec<&str> = value["options"].as_array()?.iter().filter_map(Value::as_str)
+        .filter(|code| matches!(*code, "audience" | "ai" | "groups" | "monetization" | "story" | "boost" | "schedule")).collect();
+    Some(json!({ "page": value["page"].as_bool()?, "identity": value["identity"].as_bool()?, "editor": value["editor"].as_bool()?, "author": value["author"].as_bool()?, "options": options }))
 }
 
 /// macOS and Windows put the webviews straight into the window; Linux (GTK) needs a container for them.
@@ -304,33 +385,151 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
     let content = attach(content_builder, &window, &surface).map_err(|_| "browser")?;
     layout(&window, &toolbar, &content);
 
-    read_commands(proxy);
+    read_commands(proxy.clone());
     emit("ready");
     let mut shown = String::new();
     let mut last_load = Instant::now();
     let mut browser = Some((toolbar, content));
+    let mut facebook_window: Option<(Window, Surface, WebView)> = None;
+    let mut group_reader: Option<(Window, Surface, WebView, Instant, String)> = None;
+    let mut post_window: Option<(Window, Surface, WebView, String, Instant)> = None;
+    let mut diagnostic_window: Option<(Window, Surface, WebView, String, Instant)> = None;
     event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::WaitUntil(Instant::now() + TICK);
         let Some((toolbar, content)) = browser.as_ref() else { return };
         match event {
-            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
-                let current = content.url().unwrap_or_default();
-                if current != shown { show_state(toolbar, &current, &profile.label); shown = current; }
-                // No network at start-up: keep the browser and try again until the real site loads.
-                if !host_allowed(&shown, &config.hosts) && last_load.elapsed() >= RETRY {
-                    last_load = Instant::now();
-                    let _ = content.load_url(&config.url);
+            Event::NewEvents(cause) => {
+                if diagnostic_window.as_ref().is_some_and(|(_, _, _, _, start)| start.elapsed() > Duration::from_secs(30)) { drop(diagnostic_window.take()); }
+                if post_window.as_ref().is_some_and(|(_, _, _, _, start)| start.elapsed() > Duration::from_secs(60)) {
+                    if let Some((_, _, _, nonce, _)) = post_window.take() {
+                        emit(&json!({ "type": "data", "kind": "personal-post-result", "data": json!({ "nonce": nonce, "state": "unknown" }).to_string() }).to_string());
+                    }
+                }
+                if group_reader.as_ref().is_some_and(|(_, _, _, start, _)| start.elapsed() > Duration::from_secs(70)) {
+                    drop(group_reader.take());
+                    emit(&json!({ "type": "data", "kind": "group-sync-error", "data": r#"{"message":"Không đọc được trang Nhóm Facebook; hãy kiểm tra phiên và thử lại."}"# }).to_string());
+                }
+                if matches!(cause, StartCause::ResumeTimeReached { .. }) {
+                    let current = content.url().unwrap_or_default();
+                    if current != shown { show_state(toolbar, &current, &profile.label); shown = current; }
+                    // No network at start-up: keep the browser and try again until the real site loads.
+                    if !host_allowed(&shown, &config.hosts) && last_load.elapsed() >= RETRY {
+                        last_load = Instant::now();
+                        let _ = content.load_url(&config.url);
+                    }
                 }
             }
-            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => layout(&window, toolbar, content),
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => { drop(browser.take()); *control_flow = ControlFlow::Exit; }
+            Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. } if window_id == window.id() => layout(&window, toolbar, content),
+            Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. } => {
+                if let Some((other, _, view)) = facebook_window.as_ref().filter(|(other, _, _)| other.id() == window_id) {
+                    let size = other.inner_size().to_logical::<f64>(other.scale_factor());
+                    let _ = view.set_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(size.width, size.height).into() });
+                }
+                if let Some((other, _, view, _, _)) = group_reader.as_ref().filter(|(other, _, _, _, _)| other.id() == window_id) {
+                    let size = other.inner_size().to_logical::<f64>(other.scale_factor());
+                    let _ = view.set_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(size.width, size.height).into() });
+                }
+            }
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if window_id == window.id() => { drop(group_reader.take()); drop(facebook_window.take()); drop(browser.take()); *control_flow = ControlFlow::Exit; }
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => {
+                if facebook_window.as_ref().is_some_and(|(other, _, _)| other.id() == window_id) { drop(facebook_window.take()); }
+                if diagnostic_window.as_ref().is_some_and(|(other, _, _, _, _)| other.id() == window_id) { drop(diagnostic_window.take()); }
+                if post_window.as_ref().is_some_and(|(other, _, _, _, _)| other.id() == window_id) {
+                    if let Some((_, _, _, nonce, _)) = post_window.take() {
+                        emit(&json!({ "type": "data", "kind": "personal-post-result", "data": json!({ "nonce": nonce, "state": "unknown" }).to_string() }).to_string());
+                    }
+                }
+                if group_reader.as_ref().is_some_and(|(other, _, _, _, _)| other.id() == window_id) {
+                    drop(group_reader.take());
+                    emit(&json!({ "type": "data", "kind": "group-sync-error", "data": r#"{"message":"Đã đóng cửa sổ đồng bộ nhóm."}"# }).to_string());
+                }
+            }
             Event::UserEvent(command) => match command {
+                UserEvent::DiagnosticReport { nonce, data } => {
+                    if diagnostic_window.as_ref().is_some_and(|(_, _, _, current, _)| current == &nonce) {
+                        drop(diagnostic_window.take());
+                        emit(&json!({ "type": "data", "kind": "personal-composer-diagnostic", "data": data.to_string() }).to_string());
+                    }
+                }
+                UserEvent::DiagnoseFacebook { owner, nonce } => {
+                    if diagnostic_window.is_some() || post_window.is_some() { return; }
+                    let Ok(other) = WindowBuilder::new().with_title("Kiểm tra Facebook · Lumina").with_visible(true)
+                        .with_inner_size(WindowSize::new(1120.0, 800.0)).build(_target) else { return };
+                    let surface = surface_of(&other);
+                    #[cfg(target_os = "macos")]
+                    let builder = { use wry::WebViewBuilderExtDarwin; WebViewBuilder::new().with_data_store_identifier(profile.store_id) };
+                    #[cfg(not(target_os = "macos"))]
+                    let builder = WebViewBuilder::new_with_web_context(&mut context);
+                    let config = json!({ "owner": owner, "nonce": nonce, "origin": "https://www.facebook.com" });
+                    let script = format!("{}\n{}", BRIDGE_SHIM, PERSONAL_DIAGNOSTIC.replace("__DIAGNOSTIC_CONFIG__", &config.to_string()));
+                    let diag_nonce = nonce.clone();
+                    let report_proxy = proxy.clone();
+                    let builder = builder.with_url("https://www.facebook.com/post/create")
+                        .with_initialization_script_for_main_only(script, true)
+                        .with_navigation_handler(|url| url == "about:blank" || host_allowed(&url, &["facebook.com".into()]))
+                        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+                        .with_permission_handler(|_| PermissionResponse::Deny)
+                        .with_ipc_handler(move |request| {
+                            if let Some(data) = parse_diagnostic_report(request.body(), &request.uri().to_string(), &diag_nonce) {
+                                let _ = report_proxy.send_event(UserEvent::DiagnosticReport { nonce: diag_nonce.clone(), data });
+                            }
+                        });
+                    if let Ok(view) = attach(builder, &other, &surface) {
+                        let size = other.inner_size().to_logical::<f64>(other.scale_factor());
+                        let _ = view.set_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(size.width, size.height).into() });
+                        diagnostic_window = Some((other, surface, view, nonce, Instant::now()));
+                    }
+                }
+                UserEvent::PostReport { nonce, state, reason } => {
+                    if post_window.as_ref().is_some_and(|(_, _, _, current, _)| current == &nonce) {
+                        drop(post_window.take());
+                        emit(&json!({ "type": "data", "kind": "personal-post-result", "data": json!({ "nonce": nonce, "state": state, "reason": reason }).to_string() }).to_string());
+                    }
+                }
+                UserEvent::PublishFacebook { owner, text, nonce, expires } => {
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|duration| duration.as_millis() as u64).unwrap_or(u64::MAX);
+                    if post_window.is_some() || expires <= now || expires.saturating_sub(now) > 55_000 { return; }
+                    let Ok(other) = WindowBuilder::new().with_title("Đăng bài Facebook · Lumina").with_visible(true)
+                        .with_inner_size(WindowSize::new(1120.0, 800.0)).build(_target) else { return };
+                    let surface = surface_of(&other);
+                    #[cfg(target_os = "macos")]
+                    let builder = { use wry::WebViewBuilderExtDarwin; WebViewBuilder::new().with_data_store_identifier(profile.store_id) };
+                    #[cfg(not(target_os = "macos"))]
+                    let builder = WebViewBuilder::new_with_web_context(&mut context);
+                    let config = json!({ "owner": owner, "text": text, "nonce": nonce, "origin": "https://www.facebook.com", "expires": expires });
+                    let script = format!("{}\n{}", BRIDGE_SHIM, PERSONAL_POST.replace("__POST_CONFIG__", &config.to_string()));
+                    let post_nonce = nonce.clone();
+                    let report_proxy = proxy.clone();
+                    let builder = builder.with_url("https://www.facebook.com/post/create")
+                        .with_initialization_script_for_main_only(script, true)
+                        .with_navigation_handler(|url| url == "about:blank" || host_allowed(&url, &["facebook.com".into()]))
+                        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+                        .with_permission_handler(|_| PermissionResponse::Deny)
+                        .with_ipc_handler(move |request| forward_post_report(request.body(), &request.uri().to_string(), &post_nonce, &report_proxy));
+                    if let Ok(view) = attach(builder, &other, &surface) {
+                        let size = other.inner_size().to_logical::<f64>(other.scale_factor());
+                        let _ = view.set_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(size.width, size.height).into() });
+                        post_window = Some((other, surface, view, nonce, Instant::now()));
+                    }
+                }
                 UserEvent::Back => { let _ = content.evaluate_script("history.back()"); }
                 UserEvent::Forward => { let _ = content.evaluate_script("history.forward()"); }
                 UserEvent::Reload => { let _ = content.reload(); }
                 UserEvent::ToolbarReady => { shown.clear(); show_state(toolbar, &content.url().unwrap_or_default(), &profile.label); }
                 UserEvent::Load(url) => { let _ = content.load_url(&url); }
                 UserEvent::Report { kind, data } => emit(&json!({ "type": "data", "kind": kind, "data": data }).to_string()),
+                UserEvent::GroupReport { nonce, kind, data } => {
+                    if group_reader.as_ref().is_some_and(|(_, _, _, _, current)| current == &nonce) {
+                        if kind != "group-sync-progress" { drop(group_reader.take()); }
+                        emit(&json!({ "type": "data", "kind": kind, "data": data }).to_string());
+                    }
+                }
+                UserEvent::GroupReaderReady(nonce) => {
+                    if let Some((other, _, _, _, _)) = group_reader.as_ref().filter(|(_, _, _, _, current)| current == &nonce) {
+                        other.set_visible(true);
+                        other.set_focus();
+                    }
+                }
                 UserEvent::Focus => { window.set_visible(true); window.set_minimized(false); window.set_focus(); }
                 UserEvent::Hide => {
                     window.set_visible(false);
@@ -339,6 +538,85 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
                         use tao::platform::macos::{ActivationPolicy, EventLoopWindowTargetExtMacOS};
                         _target.set_activation_policy_at_runtime(ActivationPolicy::Accessory);
                         keep_awake();
+                    }
+                }
+                UserEvent::OpenFacebook(url) => {
+                    if let Some((other, _, view)) = facebook_window.as_ref() {
+                        let _ = view.load_url(&url);
+                        other.set_visible(true);
+                        other.set_minimized(false);
+                        other.set_focus();
+                    } else if let Ok(other) = WindowBuilder::new().with_title(format!("Facebook · {}", profile.label))
+                        .with_inner_size(WindowSize::new(1120.0, 800.0)).with_min_inner_size(WindowSize::new(640.0, 480.0)).build(_target) {
+                        let surface = surface_of(&other);
+                        #[cfg(target_os = "macos")]
+                        let builder = {
+                            use wry::WebViewBuilderExtDarwin;
+                            WebViewBuilder::new().with_data_store_identifier(profile.store_id)
+                        };
+                        #[cfg(not(target_os = "macos"))]
+                        let builder = WebViewBuilder::new_with_web_context(&mut context);
+                        let hosts = config.hosts.clone();
+                        let builder = builder.with_url(&url)
+                            .with_navigation_handler(move |url| url == "about:blank" || host_allowed(&url, &hosts))
+                            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+                            .with_permission_handler(|_| PermissionResponse::Deny);
+                        if let Ok(view) = attach(builder, &other, &surface) {
+                            let size = other.inner_size().to_logical::<f64>(other.scale_factor());
+                            let _ = view.set_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(size.width, size.height).into() });
+                            other.set_focus();
+                            facebook_window = Some((other, surface, view));
+                        } else {
+                            emit(&json!({ "type": "data", "kind": "facebook-window-error", "data": "" }).to_string());
+                        }
+                    } else {
+                        emit(&json!({ "type": "data", "kind": "facebook-window-error", "data": "" }).to_string());
+                    }
+                }
+                UserEvent::SyncFacebookGroups => {
+                    if group_reader.is_some() { return; }
+                    let Some(group_nonce) = crate::nonce() else {
+                        emit(&json!({ "type": "data", "kind": "group-sync-error", "data": "{}" }).to_string());
+                        return;
+                    };
+                    // Facebook does not load further groups when the page is hidden.
+                    if let Ok(other) = WindowBuilder::new().with_title("Đồng bộ Nhóm Facebook")
+                        .with_visible(true).with_inner_size(WindowSize::new(1120.0, 800.0)).build(_target) {
+                        let surface = surface_of(&other);
+                        #[cfg(target_os = "macos")]
+                        let builder = {
+                            use wry::WebViewBuilderExtDarwin;
+                            WebViewBuilder::new().with_data_store_identifier(profile.store_id)
+                        };
+                        #[cfg(not(target_os = "macos"))]
+                        let builder = WebViewBuilder::new_with_web_context(&mut context);
+                        let proxy = proxy.clone();
+                        let script = format!("{}\n{}", GROUP_NETWORK, GROUP_READER.replace("__GROUP_NONCE__", &group_nonce));
+                        let reader_nonce = group_nonce.clone();
+                        let ready_nonce = group_nonce.clone();
+                        let ready_proxy = proxy.clone();
+                        let builder = builder.with_url("https://www.facebook.com/groups/joins/")
+                            .with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled)
+                            .with_initialization_script_for_main_only(script, true)
+                            .with_on_page_load_handler(move |event, _| {
+                                if matches!(event, wry::PageLoadEvent::Finished) {
+                                    let _ = ready_proxy.send_event(UserEvent::GroupReaderReady(ready_nonce.clone()));
+                                }
+                            })
+                            .with_navigation_handler(|url| url == "about:blank" || host_allowed(&url, &["facebook.com".into()]))
+                            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+                            .with_permission_handler(|_| PermissionResponse::Deny)
+                            .with_ipc_handler(move |request| forward_group_report(request.body(), &request.uri().to_string(), &group_nonce, &proxy));
+                        if let Ok(view) = attach(builder, &other, &surface) {
+                            let size = other.inner_size().to_logical::<f64>(other.scale_factor());
+                            let _ = view.set_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(size.width, size.height).into() });
+                            other.set_focus();
+                            group_reader = Some((other, surface, view, Instant::now(), reader_nonce));
+                        } else {
+                            emit(&json!({ "type": "data", "kind": "group-sync-error", "data": r#"{"message":"Không tạo được cửa sổ đọc nhóm."}"# }).to_string());
+                        }
+                    } else {
+                        emit(&json!({ "type": "data", "kind": "group-sync-error", "data": r#"{"message":"Không tạo được cửa sổ đọc nhóm."}"# }).to_string());
                     }
                 }
                 // Only a page of an allowed site may be driven by the app.
@@ -397,5 +675,48 @@ fn main() -> ExitCode {
     match run(profile, config) {
         Ok(()) => ExitCode::SUCCESS,
         Err(reason) => fail(reason),
+    }
+}
+
+#[cfg(test)]
+mod facebook_window_tests {
+    use super::*;
+
+    #[test]
+    fn diagnostic_reports_are_origin_scoped_and_strip_unknown_fields() {
+        let data = json!({"page":true,"identity":true,"editor":true,"author":true,"options":["audience","private input"],"private":"secret"});
+        let body = json!(["personal-composer-diagnostic", "nonce", data.to_string()]).to_string();
+        let result = parse_diagnostic_report(&body, "https://www.facebook.com/post/create", "nonce").unwrap();
+        assert_eq!(result["options"], json!(["audience"]));
+        assert!(result.get("private").is_none());
+        assert!(parse_diagnostic_report(&body, "https://other.example/", "nonce").is_none());
+        assert!(parse_diagnostic_report(&body, "https://www.facebook.com/post/create", "wrong").is_none());
+    }
+    #[test]
+    fn post_reports_require_facebook_nonce_and_unambiguous_state() {
+        let body = json!(["personal-post-result", "nonce-a", json!({"state":"unknown"}).to_string()]).to_string();
+        assert_eq!(parse_post_report(&body, "https://www.facebook.com/post/create", "nonce-a"), Some(("unknown".into(), None)));
+        assert_eq!(parse_post_report(&body, "https://other.example/", "nonce-a"), None);
+        assert_eq!(parse_post_report(&body, "http://www.facebook.com/post/create", "nonce-a"), None);
+        assert_eq!(parse_post_report(&body, "https://www.facebook.com/post/create", "nonce-b"), None);
+        let success = json!(["personal-post-result", "nonce-a", json!({"state":"success"}).to_string()]).to_string();
+        assert_eq!(parse_post_report(&success, "https://www.facebook.com/post/create", "nonce-a"), None);
+        let failed = json!(["personal-post-result", "nonce-a", json!({"state":"failed", "reason":"author_mismatch"}).to_string()]).to_string();
+        assert_eq!(parse_post_report(&failed, "https://www.facebook.com/post/create", "nonce-a"), Some(("failed".into(), Some("author_mismatch".into()))));
+        let private = json!(["personal-post-result", "nonce-a", json!({"state":"failed", "reason":"private input"}).to_string()]).to_string();
+        assert_eq!(parse_post_report(&private, "https://www.facebook.com/post/create", "nonce-a"), Some(("failed".into(), None)));
+    }
+    #[test]
+    fn fixed_destinations_and_account_stores_are_isolated() {
+        assert_eq!(facebook_destination("profile"), Some("https://www.facebook.com/".into()));
+        assert_eq!(facebook_destination("compose"), Some("https://www.facebook.com/post/create".into()));
+        assert_eq!(facebook_destination("groups"), Some("https://www.facebook.com/groups/".into()));
+        assert_eq!(facebook_destination("https://elsewhere.example"), None);
+        assert_eq!(facebook_destination("group:123"), Some("https://www.facebook.com/groups/123/".into()));
+        assert_eq!(facebook_destination("group:../other"), None);
+        let a = read_profile("/tmp/personal-browser/messenger/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        let b = read_profile("/tmp/personal-browser/messenger/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").unwrap();
+        assert_ne!(a.store_id, b.store_id);
+        assert_eq!(a.store_id, read_profile("/tmp/personal-browser/messenger/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap().store_id);
     }
 }

@@ -1740,7 +1740,7 @@ function InboxContent({
           onAddAccount={() => setConnectFor(external.channel)}
           onDismissConnect={() => setConnectFor(null)}
           connectPanel={
-            connectFor === external.channel && (connectFor === 'messenger' || connectFor === 'discord') ? (
+            connectFor === external.channel && connectFor === 'discord' ? (
               <PersonalLoginCard service={connectFor} onClose={() => setConnectFor(null)} />
             ) : undefined
           }
@@ -2346,7 +2346,6 @@ function InboxContent({
         </>
       )}
       {connectFor &&
-        connectFor !== 'messenger' &&
         connectFor !== 'discord' &&
         (() => {
           const controller = controllers[connectFor];

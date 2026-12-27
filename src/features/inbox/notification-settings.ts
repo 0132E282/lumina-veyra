@@ -70,9 +70,7 @@ export function muteUntil(scope: string) {
 }
 
 export function chatMuted(account: string, thread: string) {
-  return (
-    muteUntil(JSON.stringify([account])) !== undefined || muteUntil(JSON.stringify([account, thread])) !== undefined
-  );
+  return muteUntil(JSON.stringify([account, thread])) !== undefined;
 }
 
 // Lumina overrides keyed by channel:account. Missing fields use the shared defaults.
@@ -81,6 +79,21 @@ export function chatMuted(account: string, thread: string) {
 export type NotifyScope = 'all' | 'mentions';
 export type AccountNotice = Partial<Pick<NotificationSettings, 'sound' | 'preview'>> & { notifyScope?: NotifyScope };
 const accountKey = 'lumina.notifications.accounts.v1';
+// Only shared controls in Lumina Settings remain effective. Preserve legacy account entries on disk.
+const sharedScopes = new Set(['discord', 'discord:personal', 'messenger', 'messenger:personal', 'zalo', 'mail', 'linkedin']);
+const soundScopes = new Set(['discord', 'messenger', 'zalo', 'mail', 'linkedin']);
+function sharedAccountSettings() {
+  return Object.fromEntries(Object.entries(overrides())
+    .filter(([key, value]) => soundScopes.has(key) && typeof value.sound === 'boolean')
+    .map(([key, value]) => [key, { sound: value.sound }]));
+}
+function isConversationScope(scope: string) {
+  try {
+    const parts: unknown = JSON.parse(scope);
+    return Array.isArray(parts) && parts.length === 2 && parts.every((part) => typeof part === 'string');
+  } catch { return false; }
+}
+
 function overrides(): Record<string, AccountNotice> {
   try {
     const value = JSON.parse(localStorage.getItem(accountKey) ?? '{}');
@@ -108,11 +121,11 @@ function overrides(): Record<string, AccountNotice> {
   }
 }
 export function accountNotice(account: string): AccountNotice {
-  return overrides()[account] ?? {};
+  return sharedScopes.has(account) ? { sound: overrides()[account]?.sound } : {};
 }
 export async function saveAccountNotice(account: string, value: AccountNotice) {
   const previous = overrides();
-  localStorage.setItem(accountKey, JSON.stringify({ ...previous, [account]: value }));
+  localStorage.setItem(accountKey, JSON.stringify({ ...previous, [account]: { ...previous[account], ...value } }));
   try {
     await configure(loadNotificationSettings());
   } catch (error) {
@@ -149,12 +162,12 @@ function configure(settings: NotificationSettings) {
   return invoke('notifications_configure', {
     ...settings,
     mutedAccounts: [],
-    accountSettings: overrides(),
-    mutedScopes: mutedScopes(),
+    accountSettings: sharedAccountSettings(),
+    mutedScopes: mutedScopes().filter((scope) => sharedScopes.has(scope)),
     quietHours: settings.quiet
       ? { from: minutes(settings.quietFrom), to: minutes(settings.quietTo), offset: -new Date().getTimezoneOffset() }
       : null,
-    mutedChats: Object.fromEntries([...mutes].filter(([scope]) => scope.startsWith('["messenger:personal:'))),
+    mutedChats: Object.fromEntries([...mutes].filter(([scope]) => isConversationScope(scope) && scope.startsWith('["messenger:personal:'))),
   });
 }
 

@@ -357,6 +357,18 @@
           "markdownDescription": "Enables the everai_tts_is_configured command without any pre-configured scope."
         },
         {
+          "description": "Enables the facebook_publish_page command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-facebook-publish-page",
+          "markdownDescription": "Enables the facebook_publish_page command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the instagram_profile_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-instagram-profile-status",
+          "markdownDescription": "Enables the instagram_profile_status command without any pre-configured scope."
+        },
+        {
           "description": "Enables the linkedin_accounts command without any pre-configured scope.",
           "type": "string",
           "const": "allow-linkedin-accounts",
@@ -579,10 +591,22 @@
           "markdownDescription": "Enables the messenger_conversations command without any pre-configured scope."
         },
         {
+          "description": "Enables the messenger_diagnose_personal command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-messenger-diagnose-personal",
+          "markdownDescription": "Enables the messenger_diagnose_personal command without any pre-configured scope."
+        },
+        {
           "description": "Enables the messenger_enter_pin command without any pre-configured scope.",
           "type": "string",
           "const": "allow-messenger-enter-pin",
           "markdownDescription": "Enables the messenger_enter_pin command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the messenger_facebook_groups_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-messenger-facebook-groups-status",
+          "markdownDescription": "Enables the messenger_facebook_groups_status command without any pre-configured scope."
         },
         {
           "description": "Enables the messenger_forget command without any pre-configured scope.",
@@ -597,16 +621,40 @@
           "markdownDescription": "Enables the messenger_messages command without any pre-configured scope."
         },
         {
+          "description": "Enables the messenger_open_facebook command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-messenger-open-facebook",
+          "markdownDescription": "Enables the messenger_open_facebook command without any pre-configured scope."
+        },
+        {
           "description": "Enables the messenger_personal_accounts command without any pre-configured scope.",
           "type": "string",
           "const": "allow-messenger-personal-accounts",
           "markdownDescription": "Enables the messenger_personal_accounts command without any pre-configured scope."
         },
         {
+          "description": "Enables the messenger_personal_post_ack command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-messenger-personal-post-ack",
+          "markdownDescription": "Enables the messenger_personal_post_ack command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the messenger_personal_post_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-messenger-personal-post-login",
+          "markdownDescription": "Enables the messenger_personal_post_login command without any pre-configured scope."
+        },
+        {
           "description": "Enables the messenger_personal_profile command without any pre-configured scope.",
           "type": "string",
           "const": "allow-messenger-personal-profile",
           "markdownDescription": "Enables the messenger_personal_profile command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the messenger_publish_personal command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-messenger-publish-personal",
+          "markdownDescription": "Enables the messenger_publish_personal command without any pre-configured scope."
         },
         {
           "description": "Enables the messenger_react command without any pre-configured scope.",
@@ -619,6 +667,12 @@
           "type": "string",
           "const": "allow-messenger-send",
           "markdownDescription": "Enables the messenger_send command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the messenger_sync_facebook_groups command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-messenger-sync-facebook-groups",
+          "markdownDescription": "Enables the messenger_sync_facebook_groups command without any pre-configured scope."
         },
         {
           "description": "Enables the messenger_unsend command without any pre-configured scope.",
@@ -1161,6 +1215,18 @@
           "markdownDescription": "Denies the everai_tts_is_configured command without any pre-configured scope."
         },
         {
+          "description": "Denies the facebook_publish_page command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-facebook-publish-page",
+          "markdownDescription": "Denies the facebook_publish_page command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the instagram_profile_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-instagram-profile-status",
+          "markdownDescription": "Denies the instagram_profile_status command without any pre-configured scope."
+        },
+        {
           "description": "Denies the linkedin_accounts command without any pre-configured scope.",
           "type": "string",
           "const": "deny-linkedin-accounts",
@@ -1383,10 +1449,22 @@
           "markdownDescription": "Denies the messenger_conversations command without any pre-configured scope."
         },
         {
+          "description": "Denies the messenger_diagnose_personal command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-messenger-diagnose-personal",
+          "markdownDescription": "Denies the messenger_diagnose_personal command without any pre-configured scope."
+        },
+        {
           "description": "Denies the messenger_enter_pin command without any pre-configured scope.",
           "type": "string",
           "const": "deny-messenger-enter-pin",
           "markdownDescription": "Denies the messenger_enter_pin command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the messenger_facebook_groups_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-messenger-facebook-groups-status",
+          "markdownDescription": "Denies the messenger_facebook_groups_status command without any pre-configured scope."
         },
         {
           "description": "Denies the messenger_forget command without any pre-configured scope.",
@@ -1401,16 +1479,40 @@
           "markdownDescription": "Denies the messenger_messages command without any pre-configured scope."
         },
         {
+          "description": "Denies the messenger_open_facebook command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-messenger-open-facebook",
+          "markdownDescription": "Denies the messenger_open_facebook command without any pre-configured scope."
+        },
+        {
           "description": "Denies the messenger_personal_accounts command without any pre-configured scope.",
           "type": "string",
           "const": "deny-messenger-personal-accounts",
           "markdownDescription": "Denies the messenger_personal_accounts command without any pre-configured scope."
         },
         {
+          "description": "Denies the messenger_personal_post_ack command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-messenger-personal-post-ack",
+          "markdownDescription": "Denies the messenger_personal_post_ack command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the messenger_personal_post_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-messenger-personal-post-login",
+          "markdownDescription": "Denies the messenger_personal_post_login command without any pre-configured scope."
+        },
+        {
           "description": "Denies the messenger_personal_profile command without any pre-configured scope.",
           "type": "string",
           "const": "deny-messenger-personal-profile",
           "markdownDescription": "Denies the messenger_personal_profile command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the messenger_publish_personal command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-messenger-publish-personal",
+          "markdownDescription": "Denies the messenger_publish_personal command without any pre-configured scope."
         },
         {
           "description": "Denies the messenger_react command without any pre-configured scope.",
@@ -1423,6 +1525,12 @@
           "type": "string",
           "const": "deny-messenger-send",
           "markdownDescription": "Denies the messenger_send command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the messenger_sync_facebook_groups command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-messenger-sync-facebook-groups",
+          "markdownDescription": "Denies the messenger_sync_facebook_groups command without any pre-configured scope."
         },
         {
           "description": "Denies the messenger_unsend command without any pre-configured scope.",

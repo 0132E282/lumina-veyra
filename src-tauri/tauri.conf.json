@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "app.luminaveyra.desktop",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "cargo build --manifest-path src-tauri/Cargo.toml --bin lumina-browser && node scripts/tauri-dev-server.mjs",
     "beforeBuildCommand": "npm run build",
-    "devUrl": "http://127.0.0.1:5173",
+    "devUrl": "http://127.0.0.1:5174",
     "frontendDist": "../dist"
   },
   "app": {
@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: data: blob:; media-src 'self' blob: data: https://*.everai.vn https://*.everaicdn.com https://*.r2.cloudflarestorage.com; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:5173"
+      "csp": "default-src 'self'; img-src 'self' asset: data: blob:; media-src 'self' blob: data: https://*.everai.vn https://*.everaicdn.com https://*.r2.cloudflarestorage.com; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:5174"
     }
   },
   "bundle": {
@@ -51,7 +51,9 @@
       }
     },
     "resources": {
-      "../workers/personal/telegram/dist/worker.cjs": "telegram-worker.cjs"
+      "../workers/personal/telegram/dist/worker.cjs": "telegram-worker.cjs",
+      "../workers/personal/facebook/": "facebook-post-worker/",
+      "../node_modules/playwright-core/": "playwright-core/"
     }
   }
 }

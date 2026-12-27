@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-messenger-diagnose-personal"
+description = "Enables the messenger_diagnose_personal command without any pre-configured scope."
+commands.allow = ["messenger_diagnose_personal"]
+
+[[permission]]
+identifier = "deny-messenger-diagnose-personal"
+description = "Denies the messenger_diagnose_personal command without any pre-configured scope."
+commands.deny = ["messenger_diagnose_personal"]

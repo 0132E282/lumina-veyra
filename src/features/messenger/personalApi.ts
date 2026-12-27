@@ -90,6 +90,11 @@ const threadPath = (id: string) => `/v1/messenger/personal/threads/${encodeURICo
 
 export const fetchPersonalAccounts = () =>
   request<{ accounts: PersonalAccount[] }>('/v1/messenger/personal/accounts').then((record) => record.accounts);
+export type PersonalSyncStatus = { running: boolean; done: number; total: number };
+export const startPersonalSync = (account: string) =>
+  request<{ accepted: boolean; total: number }>(`/v1/messenger/personal/sync${query(account)}`, { method: 'POST' });
+export const personalSyncStatus = (account: string) =>
+  request<PersonalSyncStatus>(`/v1/messenger/personal/sync${query(account)}`);
 export const fetchPersonalThreads = (account: string, avatars: boolean) =>
   request<PersonalThreads>(`/v1/messenger/personal/threads${query(account, avatars ? { avatars: '1' } : {})}`);
 export const fetchPersonalMessages = (account: string, id: string, activate = true) =>

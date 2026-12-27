@@ -1,0 +1,54 @@
+import { chromium } from 'playwright-core';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+
+const server = spawn('./node_modules/.bin/vite', ['--host', '127.0.0.1', '--port', '15368', '--strictPort'], { stdio: 'ignore' });
+let browser;
+try {
+  const url = 'http://127.0.0.1:15368/scripts/fixtures/publishing-ai/';
+  for (let i = 0; i < 100; i++) { try { if ((await fetch(url)).ok) break; } catch {} await delay(100); }
+  browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+  const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  await page.goto(url);
+  assert.equal(await page.getByRole('table', { name: 'Danh sách bài đăng đang soạn' }).count(), 1);
+  await page.getByRole('button', { name: 'Mở Bài 1' }).click();
+  assert.equal(await page.getByRole('table').count(), 0);
+  assert.equal(await page.getByRole('heading', { name: 'Chuẩn bị bài đăng' }).count(), 0);
+  assert.equal(await page.getByRole('heading', { name: 'Bài 1', exact: true }).count(), 1);
+  const textTop = await page.getByPlaceholder('Viết nội dung của bạn…').evaluate(el => el.getBoundingClientRect().top);
+  const destinationTop = await page.getByRole('group', { name: 'Đăng đến' }).evaluate(el => el.getBoundingClientRect().top);
+  assert.ok(textTop < destinationTop, 'Nội dung cần xuất hiện trước nơi đăng');
+  await page.getByPlaceholder('Viết nội dung của bạn…').fill('Nội dung bài đầu');
+  await page.getByLabel('Hình ảnh', { exact: true }).setInputFiles({ name: 'anh.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') });
+  await page.getByRole('img', { name: 'Xem trước anh.png' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Thêm bài' }).count(), 0);
+  await page.getByRole('button', { name: /Danh sách/ }).click();
+  await page.getByRole('button', { name: 'Thêm bài' }).click();
+  await page.getByRole('heading', { name: 'Bài 2', exact: true }).waitFor({ timeout: 3000 });
+  await page.getByText('Thay đổi được giữ trong phiên làm việc.').waitFor();
+  assert.equal(await page.getByPlaceholder('Viết nội dung của bạn…').inputValue(), '');
+  assert.equal(await page.getByRole('img', { name: 'Xem trước anh.png' }).count(), 0);
+  await page.getByPlaceholder('Viết nội dung của bạn…').fill('Nội dung bài hai');
+  await page.goBack();
+  await page.getByRole('table', { name: 'Danh sách bài đăng đang soạn' }).waitFor();
+  await page.goBack();
+  assert.equal(await page.getByPlaceholder('Viết nội dung của bạn…').inputValue(), 'Nội dung bài đầu');
+  await page.getByRole('img', { name: 'Xem trước anh.png' }).waitFor();
+  await page.goForward();
+  await page.getByRole('table', { name: 'Danh sách bài đăng đang soạn' }).waitFor();
+  await page.goForward();
+  assert.equal(await page.getByPlaceholder('Viết nội dung của bạn…').inputValue(), 'Nội dung bài hai');
+  await page.getByRole('button', { name: /Danh sách/ }).click();
+  await page.getByRole('button', { name: 'Mở Bài 1' }).click();
+  assert.equal(await page.getByPlaceholder('Viết nội dung của bạn…').inputValue(), 'Nội dung bài đầu');
+  await page.getByRole('img', { name: 'Xem trước anh.png' }).waitFor();
+  await page.getByRole('button', { name: /Danh sách/ }).click();
+  await page.getByRole('button', { name: 'Mở Bài 2' }).click();
+  assert.equal(await page.getByPlaceholder('Viết nội dung của bạn…').inputValue(), 'Nội dung bài hai');
+  await page.getByRole('button', { name: /Danh sách/ }).click();
+  await page.getByRole('button', { name: 'Thêm bài' }).click();
+  await page.getByRole('heading', { name: 'Bài 3', exact: true }).waitFor();
+  assert.equal(await page.getByPlaceholder('Viết nội dung của bạn…').inputValue(), '');
+  console.log('PASS: new draft opens from list; editor changes and back/forward preserve text and image');
+} finally { await browser?.close(); server.kill(); }

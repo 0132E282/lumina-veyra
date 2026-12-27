@@ -27,6 +27,7 @@ type Outgoing = { slot: string; id: string; text: string; at: number; prior: num
 export function usePersonalMessenger() {
   const [slots, setSlots] = useState<PersonalSlot[]>([]);
   const [lists, setLists] = useState<Record<string, SlotList>>({});
+  const [listStates, setListStates] = useState<Record<string, 'ready' | 'error'>>({});
   const [chat, setChat] = useState<OpenChat | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<{ slot: string; id: string } | null>(null);
@@ -41,8 +42,8 @@ export function usePersonalMessenger() {
   const avatars = useRef(new Map<string, string>());
   const session = useRef(0);
   const pullList = useCallback(async (slot: string) => {
+    const version = session.current;
     try {
-      const version = session.current;
       let next = await fetchPersonalThreads(slot, false);
       if (version !== session.current) return;
       const cache = avatars.current;
@@ -66,8 +67,10 @@ export function usePersonalMessenger() {
           ? { ...prev, [slot]: { ...prev[slot]!, seen: merged.seen } }
           : { ...prev, [slot]: merged },
       );
+      setListStates((prev) => prev[slot] === 'ready' ? prev : { ...prev, [slot]: 'ready' });
     } catch {
-      /* 503 until the Messenger window is open and signed in */
+      if (version !== session.current) return;
+      setListStates((prev) => prev[slot] === 'error' ? prev : { ...prev, [slot]: 'error' });
     }
   }, []);
 
@@ -168,6 +171,11 @@ export function usePersonalMessenger() {
         Object.fromEntries(Object.entries(prev).filter(([key]) => !mine(key)));
       setHistory(without);
       setHistoryState(without);
+      setListStates((prev) => {
+        if (!slot) return {};
+        const { [slot]: _gone, ...rest } = prev;
+        return rest;
+      });
       if (!slot || openRef.current?.slot === slot) {
         openRef.current = null;
         setChat(null);
@@ -275,6 +283,7 @@ export function usePersonalMessenger() {
   return {
     slots,
     lists,
+    listStates,
     chat,
     outgoing,
     error,

@@ -1,16 +1,10 @@
 import { Icon } from '@/components/Icon';
+import { invoke } from '@tauri-apps/api/core';
+import { messagingEnabled, setMessagingEnabled, useMessagingChanges } from '@/features/messenger/messaging-setting';
+import { personalSyncStatus, startPersonalSync, type PersonalSyncStatus } from '@/features/messenger/personalApi';
 import { Select } from '@/components/Select';
 import { ui } from '@/components/ui';
-import { setEmoticonsEnabled, useEmoticonsEnabled } from '@/features/inbox/emoticon-setting';
 import { clearNextWordData, setNextWordEnabled, useNextWordEnabled } from '@/features/inbox/next-word-store';
-import {
-  accountNotice,
-  loadNotificationSettings,
-  muteUntil,
-  saveAccountNotice,
-  setMute,
-  type AccountNotice,
-} from '@/features/inbox/notification-settings';
 import { ConfirmAIWrite } from '@/features/inbox/ConfirmAIWrite';
 import { AI_ACCOUNT_PERMISSION_EVENT, aiKey, consentAt, grantWrite, policy, saveReadOnly } from '@/features/inbox/ai-policy';
 import {
@@ -19,7 +13,7 @@ import {
   saveAccountReadOnly,
   useAccountReadOnly,
 } from '@/features/inbox/read-only';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
 const row =
@@ -186,25 +180,6 @@ function AccountAIRules({ account, name }: { account: string; name: string }) {
   );
 }
 
-function ComposerEmoticons() {
-  const on = useEmoticonsEnabled();
-  return (
-    <>
-      <label className={row}>
-        Tự đổi ký tự biểu cảm thành emoji
-        <input
-          className={toggle}
-          type="checkbox"
-          role="switch"
-          checked={on}
-          onChange={(event) => setEmoticonsEnabled(event.target.checked)}
-        />
-      </label>
-      <p className={note}>Ví dụ gõ :&gt; rồi nhấn cách. Áp dụng cho mọi hội thoại, chỉ lưu trên máy này.</p>
-    </>
-  );
-}
-
 function ComposerNextWord() {
   const on = useNextWordEnabled();
   const [cleared, setCleared] = useState(false);
@@ -237,121 +212,158 @@ function ComposerNextWord() {
   );
 }
 
-function AccountNotifications({ account }: { account: string }) {
-  const [notice, setNotice] = useState(() => accountNotice(account));
-  const scope = JSON.stringify([account]);
-  const [muted, setMuted] = useState(() => muteUntil(scope) !== undefined);
+function MessengerSync({ slot }: { slot: string }) {
+  const [status, setStatus] = useState<PersonalSyncStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  async function changeNotifications(on: boolean) {
+  useMessagingChanges();
+  const enabled = messagingEnabled(slot);
+  useEffect(() => {
+    if (!status?.running) return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      void personalSyncStatus(slot).then((next) => { if (active) setStatus(next); }).catch((failure) => {
+        if (active) { setError(failure instanceof Error ? failure.message : 'Không đọc được trạng thái đồng bộ.'); setStatus(null); }
+      });
+    }, 2000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [slot, status?.running]);
+  async function start() {
     setBusy(true);
     setError('');
     try {
-      await setMute(scope, on ? undefined : 0);
-      setMuted(!on);
-    } catch {
-      setError('Không lưu được tùy chọn thông báo.');
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function update(patch: AccountNotice) {
-    const next = { ...notice, ...patch };
-    setBusy(true);
-    setError('');
-    try {
-      await saveAccountNotice(account, next);
-      setNotice(next);
-    } catch {
-      setError('Không lưu được tùy chọn thông báo.');
-    } finally {
-      setBusy(false);
-    }
+      const result = await startPersonalSync(slot);
+      setStatus({ running: true, done: 0, total: result.total });
+    } catch (failure) {
+      if (failure instanceof Error && failure.message === 'Đang đồng bộ.') {
+        try { setStatus(await personalSyncStatus(slot)); }
+        catch { setError('Không đọc được trạng thái đồng bộ.'); }
+      } else setError(failure instanceof Error ? failure.message : 'Không thể bắt đầu đồng bộ.');
+    } finally { setBusy(false); }
   }
   return (
-    <>
-      <label className={row}>
-        Thông báo tin nhắn
-        <input
-          className={toggle}
-          type="checkbox"
-          role="switch"
-          checked={!muted}
-          disabled={busy}
-          onChange={(event) => void changeNotifications(event.target.checked)}
-        />
+    <div className="border-t border-(--line) py-3">
+      <label className="flex items-center gap-3 pb-3">
+        Cho phép gửi tin trong Lumina
+        <input type="checkbox" role="switch" className={toggle} checked={enabled} onChange={(event) => {
+          try { setMessagingEnabled(slot, event.target.checked); setError(''); }
+          catch { setError('Không lưu được cài đặt nhắn tin trên máy.'); }
+        }} />
       </label>
-      {!muted && (
-        <>
-          {loadNotificationSettings().doNotDisturb && (
-            <p className={note}>Thông báo tin nhắn đang tắt (không làm phiền) trên toàn ứng dụng.</p>
-          )}
-          <label className={row}>
-            Chuông thông báo
-            <Select
-              disabled={busy}
-              value={notice.sound === undefined ? '' : String(notice.sound)}
-              onChange={(event) =>
-                void update({ sound: event.target.value ? event.target.value === 'true' : undefined })
-              }
-            >
-              <option value="">Theo mặc định</option>
-              <option value="true">Bật</option>
-              <option value="false">Tắt</option>
-            </Select>
-          </label>
-          <label className={row}>
-            Nội dung hiển thị
-            <Select
-              disabled={busy}
-              value={notice.preview ?? ''}
-              onChange={(event) =>
-                void update({ preview: (event.target.value || undefined) as AccountNotice['preview'] })
-              }
-            >
-              <option value="">Theo mặc định</option>
-              <option value="sender">Tên người gửi</option>
-              <option value="full">Tên và nội dung</option>
-              <option value="hidden">Ẩn tất cả</option>
-            </Select>
-          </label>
-          {['discord:personal:', 'zalo:', 'messenger:personal:'].some((prefix) => account.startsWith(prefix)) && (
-            <>
-              <label className={row}>
-                Thông báo trong nhóm / máy chủ
-                <Select
-                  disabled={busy}
-                  value={notice.notifyScope ?? ''}
-                  onChange={(event) =>
-                    void update({ notifyScope: (event.target.value || undefined) as AccountNotice['notifyScope'] })
-                  }
-                >
-                  <option value="">Theo mặc định (chỉ khi được tag)</option>
-                  <option value="all">Mọi tin nhắn</option>
-                  <option value="mentions">Chỉ khi được tag (@)</option>
-                </Select>
-              </label>
-              <p className={note}>
-                Chỉ áp dụng trong Lumina. Tin nhắn riêng luôn được báo. Mặc định hiện là "Chỉ khi được tag (@)": tin
-                nhóm không tag không báo và không tính vào số chưa đọc.
-                {account.startsWith('discord:personal:') &&
-                  ' Với máy chủ Discord, chọn "Mọi tin nhắn" thì thêm tin mới ở kênh đang mở.'}
-              </p>
-            </>
-          )}
-        </>
-      )}
-      {error && (
-        <p className={alert} role="alert">
-          {error}
-        </p>
-      )}
-    </>
+      <p className={note}>Chỉ áp dụng cho việc gửi từ hộp thư Lumina của tài khoản này; không thay đổi Facebook hoặc API cục bộ.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span>Đồng bộ tin nhắn</span>
+        <button type="button" className={ui.btnSecondary} disabled={busy || !!status?.running} onClick={() => void start()}>
+          {busy || status?.running ? 'Đang đồng bộ…' : 'Đồng bộ ngay'}
+        </button>
+      </div>
+      <p className={note}>Mở lần lượt các hội thoại đang có trong danh sách và lưu tin được trang tải. Việc mở có thể đánh dấu tin đã đọc trên Facebook; không bao gồm toàn bộ lịch sử.</p>
+      {status && <p role="status" className={note}>Đã thử mở {status.done}/{status.total} hội thoại. Một số hội thoại có thể không tải được.</p>}
+      {error && <p role="alert" className={alert}>{error}</p>}
+    </div>
   );
 }
 
-export function AccountChatSettings({ account, name }: { account: string; name: string }) {
+type GroupDiagnostics = { navRegions: number; labelledRegions: number; sidebarLinks: number; sidebarScrollables: number; scrollCandidates: number; scrollTargets: number; scrollMoves: number; maxScroll: number; maxOffset: number; outsideSection: number; missingActivity: number; duplicateGroups: number; matchedLinks: number; network?: { operation: string; responses: number; groups: number; edges: number; pageInfo: number; hasNext: number }[] };
+type FacebookGroupSync = { api_version: number; running: boolean; seen: number; steps: number; scan_limit: number; error: string | null; groups: { id: string; name: string }[]; diagnostics?: GroupDiagnostics | null };
+const GROUP_TIMEOUT_MS = 8000;
+function groupInvoke<T>(command: string, slot: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('Không nhận được phản hồi từ trình duyệt. Tác vụ có thể vẫn đang chạy; hãy kiểm tra lại trước khi thử.')), GROUP_TIMEOUT_MS);
+    void invoke<T>(command, { slot }).then(
+      (value) => { window.clearTimeout(timer); resolve(value); },
+      (error) => { window.clearTimeout(timer); reject(error); },
+    );
+  });
+}
+function checkedGroupStatus(status: FacebookGroupSync): FacebookGroupSync {
+  if (status?.api_version !== 9) throw new Error('Ứng dụng chưa cập nhật phần đồng bộ nhóm. Hãy build và khởi động lại ứng dụng.');
+  return status;
+}
+function groupError(failure: unknown) {
+  const message = typeof failure === 'string' ? failure : failure instanceof Error ? failure.message : '';
+  if (/not allowed|command not found/i.test(message)) return 'Ứng dụng đang chạy chưa có lệnh đồng bộ nhóm. Hãy build và khởi động lại ứng dụng.';
+  return message || 'Không đọc được trạng thái nhóm.';
+}
+function FacebookGroupsSync({ slot }: { slot: string }) {
+  const [status, setStatus] = useState<FacebookGroupSync | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const revision = useRef(0);
+  const needsRestart = /trình duyệt đọc nhóm chưa được cập nhật/i.test(status?.error || '');
+  useEffect(() => {
+    const version = ++revision.current;
+    void groupInvoke<FacebookGroupSync>('messenger_facebook_groups_status', slot)
+      .then(checkedGroupStatus)
+      .then((value) => { if (revision.current === version) { setStatus(value); setError(''); } })
+      .catch((failure) => { if (revision.current === version) setError(groupError(failure)); });
+    return () => { revision.current++; };
+  }, [slot]);
+  useEffect(() => {
+    if (!status?.running) return;
+    let active = true;
+    let timer: number;
+    const version = revision.current;
+    const refresh = async () => {
+      try {
+        const value = checkedGroupStatus(await groupInvoke<FacebookGroupSync>('messenger_facebook_groups_status', slot));
+        if (!active || revision.current !== version) return;
+        setStatus(value);
+        setError('');
+        if (value.running) timer = window.setTimeout(() => void refresh(), 2000);
+      } catch (failure) {
+        if (!active || revision.current !== version) return;
+        setStatus((previous) => previous ? { ...previous, running: false } : previous);
+        setError(groupError(failure));
+      }
+    };
+    timer = window.setTimeout(() => void refresh(), 2000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [slot, status?.running]);
+  async function start() {
+    const version = ++revision.current;
+    setBusy(true);
+    setError('');
+    try {
+      await groupInvoke<void>('messenger_sync_facebook_groups', slot);
+      const next = checkedGroupStatus(await groupInvoke<FacebookGroupSync>('messenger_facebook_groups_status', slot));
+      if (revision.current === version) setStatus(next);
+    } catch (failure) {
+      if (revision.current === version) {
+        setStatus((previous) => previous ? { ...previous, running: false } : previous);
+        setError(groupError(failure));
+      }
+    } finally { if (revision.current === version) setBusy(false); }
+  }
+  return (
+    <div className="border-t border-(--line) py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span>Đồng bộ nhóm Facebook</span>
+        <button type="button" className={ui.btnSecondary} disabled={busy || !status || !!status.running || needsRestart} onClick={() => void start()}>
+          {busy || status?.running ? 'Đang đồng bộ…' : 'Đồng bộ nhóm'}
+        </button>
+      </div>
+      <p className={note}>Chỉ ghi nhận nhóm xuất hiện trong mục nhóm của bạn hoặc nhóm đã tham gia. Danh sách có thể chưa đầy đủ và được lưu trên máy theo tài khoản; không thay đổi nhóm.</p>
+      {status?.running && (
+        <div role="status" className={note}>
+          <label htmlFor={`group-sync-${slot}`}>Lượt quét {status.steps}/{status.scan_limit} · đã thấy {status.seen} nhóm; chưa biết tổng số nhóm.</label>
+          <progress id={`group-sync-${slot}`} className="mt-1 block h-2 w-full accent-(--blue)" max={status.scan_limit} value={Math.min(status.steps, status.scan_limit)} />
+          <p>Giữ cửa sổ Facebook đang đồng bộ ở phía trước cho đến khi hoàn tất.</p>
+        </div>
+      )}
+      {!status?.running && !!status?.groups.length && <details className="text-sm"><summary>Lần trước ghi nhận {status.groups.length} nhóm · có thể thiếu</summary><ul className="mt-2 max-h-40 overflow-y-auto pl-5">{status.groups.map((group) => <li key={group.id}>{group.name}</li>)}</ul></details>}
+      {!status?.running && status?.diagnostics?.scrollTargets === 1 && status.diagnostics.maxScroll > 0 && status.diagnostics.maxOffset >= status.diagnostics.maxScroll && (
+        <p className={note}>Đã tới cuối vùng cuộn được chọn; chưa xác định được Facebook còn nhóm chưa tải hay không.</p>
+      )}
+      {(error || status?.error) && <p role="alert" className={alert}>{error || status?.error}</p>}
+    </div>
+  );
+}
+
+export function AccountChatSettings({ account, name, messengerSlot }: { account: string; name: string; messengerSlot?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const [showGroups, setShowGroups] = useState(false);
   return (
     <>
       <button
@@ -359,7 +371,11 @@ export function AccountChatSettings({ account, name }: { account: string; name: 
         className={ui.btnSecondary + ' inline-flex items-center justify-center gap-1.5 whitespace-nowrap'}
         aria-haspopup="dialog"
         aria-label={'Cài đặt cho ' + name}
-        onClick={() => dialog.current?.showModal()}
+        onClick={() => {
+          dialog.current?.showModal();
+          setShowGroups(true);
+          if (body.current) body.current.scrollTop = 0;
+        }}
       >
         <Icon name="settings" size={17} />
         Cài đặt
@@ -369,17 +385,18 @@ export function AccountChatSettings({ account, name }: { account: string; name: 
           ref={dialog}
           className={
             ui.dialog +
-            ' max-h-[90dvh] w-[min(460px,calc(100vw-32px))]! overflow-auto bg-(--surface)! p-[22px]! text-base text-(--ink) motion-safe:open:animate-[reply-open_180ms_ease-out]'
+            ' h-[min(740px,calc(100dvh-32px))] max-h-[calc(100dvh-32px)] w-[min(760px,calc(100vw-32px))]! max-w-[calc(100vw-32px)] overflow-hidden bg-(--surface)! p-0! text-base open:flex open:flex-col text-(--ink) motion-safe:open:animate-[reply-open_180ms_ease-out]'
           }
           aria-label="Cài đặt tài khoản"
+          onClose={() => setShowGroups(false)}
         >
-          <header className="mb-3 flex items-center justify-between">
+          <header className="flex shrink-0 items-start justify-between gap-3 bg-(--surface) px-[22px] pt-[22px] pb-3">
             <div className="min-w-0">
               <h2 className="m-0! text-[19px]!">Cài đặt tài khoản</h2>
               <span className="mt-1 block text-sm text-(--muted) [overflow-wrap:anywhere]">{name}</span>
             </div>
             <button
-              className="grid min-h-10 w-[34px] cursor-pointer place-items-center border-0 bg-transparent text-[15px]! text-(--muted)!"
+              className="grid min-h-10 w-[34px] shrink-0 cursor-pointer place-items-center border-0 bg-transparent text-[15px]! text-(--muted)!"
               type="button"
               aria-label="Đóng"
               onClick={() => dialog.current?.close()}
@@ -387,11 +404,12 @@ export function AccountChatSettings({ account, name }: { account: string; name: 
               <Icon name="close" />
             </button>
           </header>
-          {readOnlySupported(account) && <AccountReadOnly account={account} />}
-          <AccountAIRules account={account} name={name} />
-          <ComposerEmoticons />
-          <ComposerNextWord />
-          <AccountNotifications key={account} account={account} />
+          <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-[22px] pb-[22px]" data-account-settings-body>
+            {messengerSlot && <><MessengerSync slot={messengerSlot} />{showGroups && <FacebookGroupsSync slot={messengerSlot} />}</>}
+            {readOnlySupported(account) && <AccountReadOnly account={account} />}
+            <AccountAIRules account={account} name={name} />
+            <ComposerNextWord />
+          </div>
         </dialog>,
         document.body,
       )}

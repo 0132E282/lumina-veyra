@@ -1,5 +1,5 @@
 export type Destination = 'profile' | 'group' | 'page' | 'linkedin';
-export type Draft = { id: string; text: string; destination: Destination; status: string };
+export type Draft = { id: string; text: string; destination: Destination; status: string; images: File[]; videos: File[]; profileSlot: string; groupSlot: string; groupEnabled?: boolean; groupSelectedIds?: string[]; pageId: string; linkedinId: string; pagePublishMode?: 'now' | 'scheduled'; pageScheduledTime?: string };
 export type DestinationInfo = {
   id: Destination;
   title: string;
@@ -14,9 +14,9 @@ export type DestinationInfo = {
 export const destinations: DestinationInfo[] = [
   {
     id: 'profile',
-    title: 'Facebook cá nhân',
+    title: 'Facebook',
     badge: 'f',
-    hint: 'Sao chép nội dung rồi đăng thủ công trên trang cá nhân.',
+    hint: 'Đăng bài cá nhân dùng phiên Lumina của tài khoản đã chọn và sẽ dừng nếu không xác minh được danh tính.',
     limit: 63206,
     service: 'facebook',
     serviceLabel: 'Facebook',
@@ -26,7 +26,7 @@ export const destinations: DestinationInfo[] = [
     id: 'group',
     title: 'Nhóm Facebook',
     badge: 'f',
-    hint: 'Sao chép nội dung rồi đăng thủ công trong nhóm.',
+    hint: 'Chưa hỗ trợ đăng trực tiếp vào nhóm; hãy đăng thủ công trên Facebook.',
     limit: 63206,
     service: 'facebook_groups',
     serviceLabel: 'Facebook',
@@ -46,7 +46,7 @@ export const destinations: DestinationInfo[] = [
     id: 'linkedin',
     title: 'LinkedIn',
     badge: 'in',
-    hint: 'Sao chép nội dung rồi đăng thủ công trên LinkedIn.',
+    hint: 'Chưa hỗ trợ đăng trực tiếp lên LinkedIn; hãy đăng thủ công trên LinkedIn.',
     limit: 3000,
     service: 'linkedin',
     serviceLabel: 'LinkedIn',
@@ -55,11 +55,17 @@ export const destinations: DestinationInfo[] = [
 ];
 const [fallbackInfo] = destinations;
 export const infoOf = (id: Destination): DestinationInfo =>
-  destinations.find((item) => item.id === id) ?? fallbackInfo!;
+  destinations.find((item) => item.id === (id === 'group' ? 'profile' : id)) ?? fallbackInfo!;
 export const newDraft = (): Draft => ({
   id: crypto.randomUUID(),
   text: '',
   destination: 'profile',
   status: 'Bản nháp',
+  images: [],
+  videos: [],
+  profileSlot: '',
+  groupSlot: '',
+  pageId: '',
+  linkedinId: '',
 });
 export const formatCount = (value: number) => value.toLocaleString('vi-VN');

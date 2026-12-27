@@ -1,6 +1,8 @@
 //! Messenger Fanpage integration through the official Meta Graph API.
 //! Page tokens stay in the OS vault; only ids, names and plain text reach the webview (never attachment URLs).
 pub(crate) mod api;
+mod facebook_groups;
+mod personal_post;
 pub(crate) mod vault;
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, HashMap}, path::PathBuf, sync::{atomic::Ordering, Arc, Mutex}, time::Duration};
@@ -1311,8 +1313,18 @@ fn launch_personal(app: &AppHandle, slot: &str, mode: Mode) -> Result<(), String
 fn personal_handler(app: &AppHandle, slot: &str) -> web_profile::Handler {
     let (app, slot) = (app.clone(), slot.to_owned());
     Arc::new(move |event| match event {
+        web_profile::Event::Data { kind, data } if kind.starts_with("group-sync-") => facebook_groups::report(&app, &slot, &kind, &data),
+        web_profile::Event::Data { kind, data } if kind == "personal-post-result" => personal_post::report(&app, &slot, &data),
+        web_profile::Event::Data { kind, data } if kind == "personal-composer-diagnostic" => {
+            if let Ok(result) = serde_json::from_str::<Value>(&data) {
+                let _ = tauri::Emitter::emit(&app, "facebook-composer-diagnostic", json!({ "slot": slot, "result": result }));
+            }
+        },
+        web_profile::Event::Data { kind, data: _ } if kind == "facebook-window-error" => {
+            report_personal_error(&app, &slot, "Không mở được cửa sổ Facebook. Hãy thử lại.");
+        }
         web_profile::Event::Data { kind, data } => handle_page_report(&app, &slot, &kind, &data),
-        web_profile::Event::Closed { lived } => resume_in_background(&app, &slot, lived),
+        web_profile::Event::Closed { lived } => { facebook_groups::stopped(&app, &slot); resume_in_background(&app, &slot, lived); },
     })
 }
 
@@ -1449,7 +1461,7 @@ pub async fn open_messenger_personal(app: tauri::AppHandle, slot: Option<String>
             if !valid_slot(&s) || !known.contains(&s) { return Err("Tài khoản Messenger không còn trong danh sách.".into()); }
             s
         }
-        None => match SLOTS.accounts().into_iter().find(|(_, account)| account.is_empty()) {
+        None => match SLOTS.accounts().into_iter().find(|(slot, account)| account.is_empty() && !web_profile::was_signed_in(&app, CHANNEL, slot)) {
             Some((pending, _)) => pending,
             None => {
                 let mut random = [0u8; 16];
@@ -1476,6 +1488,101 @@ pub async fn open_messenger_personal(app: tauri::AppHandle, slot: Option<String>
         return Err(message);
     }
     Ok(slot)
+}
+
+#[tauri::command]
+pub async fn messenger_personal_post_login(app: AppHandle, slot: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = SLOTS.get(&slot).ok_or("Tài khoản Messenger không còn trong danh sách.")?;
+        let connected = state.snapshot.lock().map_err(|_| "Không đọc được phiên Messenger.")?
+            .as_ref().is_some_and(personal_connected);
+        if !connected { return Err("Hãy kết nối tài khoản Facebook trước.".into()); }
+        personal_post::login(&app, &slot)
+    }).await.map_err(|_| "Không mở được Chrome Playwright.".to_owned())?
+}
+
+#[tauri::command]
+pub async fn messenger_personal_post_ack(app: AppHandle, slot: String, message: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = SLOTS.get(&slot).ok_or("Tài khoản Messenger không còn trong danh sách.")?;
+        let owner = {
+            let snapshot = state.snapshot.lock().map_err(|_| "Không đọc được phiên Messenger.")?;
+            let snapshot = snapshot.as_ref().filter(|value| personal_connected(value)).ok_or("Hãy đăng nhập lại Facebook.")?;
+            snapshot["accountId"].as_str().filter(|id| !id.is_empty() && *id != "0").ok_or("Chưa xác minh tài khoản Facebook.")?.to_owned()
+        };
+        personal_post::acknowledge(&app, &slot, &owner, &message)
+    }).await.map_err(|_| "Không xác nhận được lượt đăng.".to_owned())?
+}
+
+#[tauri::command]
+pub async fn messenger_diagnose_personal(slot: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = SLOTS.get(&slot).ok_or("Tài khoản Messenger không còn trong danh sách.")?;
+        let owner = {
+            let snapshot = state.snapshot.lock().map_err(|_| "Không đọc được phiên Messenger.")?;
+            let snapshot = snapshot.as_ref().filter(|value| personal_connected(value)).ok_or("Hãy đăng nhập lại Facebook.")?;
+            snapshot["accountId"].as_str().filter(|id| !id.is_empty() && *id != "0").ok_or("Chưa xác minh tài khoản Facebook.")?.to_owned()
+        };
+        if !web_profile::is_running(CHANNEL, &slot) { return Err("Hãy đăng nhập lại Facebook.".into()); }
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).map_err(|_| "Không tạo được mã kiểm tra.")?;
+        let nonce: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        web_profile::diagnose_facebook(CHANNEL, &slot, &owner, &nonce)
+    }).await.map_err(|_| "Không thể kiểm tra Facebook.".to_owned())?
+}
+
+#[tauri::command]
+pub async fn messenger_publish_personal(app: AppHandle, slot: String, message: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+    let state = SLOTS.get(&slot).ok_or("Tài khoản Messenger không còn trong danh sách.")?;
+    let owner = {
+        let snapshot = state.snapshot.lock().map_err(|_| "Không đọc được phiên Messenger.")?;
+        let snapshot = snapshot.as_ref().filter(|value| personal_connected(value)).ok_or("Hãy đăng nhập lại Facebook.")?;
+        snapshot["accountId"].as_str().filter(|id| !id.is_empty() && *id != "0").ok_or("Chưa xác minh tài khoản Facebook.")?.to_owned()
+    };
+    if !web_profile::is_running(CHANNEL, &slot) { return Err("Hãy đăng nhập lại Facebook.".into()); }
+    personal_post::start(&app, &slot, &owner, &message)
+    }).await.map_err(|_| "Không thể bắt đầu đăng bài.".to_owned())?
+}
+
+#[tauri::command]
+pub fn messenger_open_facebook(app: AppHandle, slot: String, destination: String) -> Result<(), String> {
+    let state = SLOTS.get(&slot).ok_or("Tài khoản Messenger không còn trong danh sách.")?;
+    let connected = state.snapshot.lock().map_err(|_| "Không đọc được phiên Messenger.")?
+        .as_ref().is_some_and(personal_connected);
+    if !connected || !web_profile::is_running(CHANNEL, &slot) {
+        return Err("Hãy đăng nhập lại tài khoản Messenger trước khi mở Facebook.".into());
+    }
+    if let Some(id) = destination.strip_prefix("group:") {
+        let owner = personal_snapshot(&slot)["accountId"].as_str().filter(|id| !id.is_empty() && *id != "0").ok_or("Chưa xác định tài khoản Facebook.")?.to_owned();
+        if !facebook_groups::status(&app, &slot, &owner).groups.iter().any(|group| group.id == id) {
+            return Err("Nhóm không có trong danh sách đã đồng bộ của tài khoản này.".into());
+        }
+    }
+    web_profile::open_facebook(CHANNEL, &slot, &destination)
+}
+
+#[tauri::command]
+pub async fn messenger_sync_facebook_groups(app: AppHandle, slot: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+    let state = SLOTS.get(&slot).ok_or("Tài khoản Messenger không còn trong danh sách.")?;
+    let connected = state.snapshot.lock().map_err(|_| "Không đọc được phiên Messenger.")?
+        .as_ref().is_some_and(personal_connected);
+    if !connected || !web_profile::is_running(CHANNEL, &slot) {
+        return Err("Hãy đăng nhập lại tài khoản Facebook trước khi đồng bộ nhóm.".into());
+    }
+    let owner = personal_snapshot(&slot)["accountId"].as_str().filter(|id| !id.is_empty() && *id != "0").ok_or("Chưa xác định tài khoản Facebook.")?.to_owned();
+        facebook_groups::start(&app, &slot, &owner)
+    }).await.map_err(|_| "Không thể bắt đầu đồng bộ nhóm.".to_owned())?
+}
+
+#[tauri::command]
+pub async fn messenger_facebook_groups_status(app: AppHandle, slot: String) -> Result<facebook_groups::Status, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if SLOTS.get(&slot).is_none() { return Err("Tài khoản Messenger không còn trong danh sách.".into()); }
+        let owner = personal_snapshot(&slot)["accountId"].as_str().filter(|id| !id.is_empty() && *id != "0").ok_or("Chưa xác định tài khoản Facebook.")?.to_owned();
+        Ok(facebook_groups::status(&app, &slot, &owner))
+    }).await.map_err(|_| "Không đọc được trạng thái đồng bộ nhóm.".to_owned())?
 }
 
 /// Called at startup: every account that was signed in before gets its browser back in the background so its list keeps syncing.
@@ -2286,11 +2393,12 @@ fn personal_login_is_independent_of_thread_count() {
 
 // Account settings stay available even with the loopback API off or an empty inbox.
 #[tauri::command]
-pub fn messenger_personal_accounts() -> Vec<Value> {
+pub fn messenger_personal_accounts(app: AppHandle) -> Vec<Value> {
     let mut accounts = personal_accounts();
     for account in &mut accounts {
         let open = account["slot"].as_str().is_some_and(|slot| web_profile::is_running(CHANNEL, slot));
         account["connected"] = json!(open && account["connected"] == true);
+        account["previouslySignedIn"] = json!(account["slot"].as_str().is_some_and(|slot| web_profile::was_signed_in(&app, CHANNEL, slot)));
         if let Some(object) = account.as_object_mut() { object.remove("hasAvatar"); }
     }
     accounts

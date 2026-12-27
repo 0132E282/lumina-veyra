@@ -2,6 +2,7 @@ import { Icon } from '@/components/Icon';
 import { useDropPaste } from '@/components/useDropPaste';
 import {
   onAskAgent,
+  onOpenAgent,
   RETRY_STEP,
   sanitizeContext,
   setAgentSlot,
@@ -36,8 +37,11 @@ import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from '
 /**
  * Khung chat Agent theo ngữ cảnh ở cạnh phải.
  * Nguồn dữ liệu: ngữ cảnh do trang đang hiển thị đăng ký (agent-context). Nơi lưu: trạng thái mở/rộng nằm trong localStorage của thiết bị;
- * cuộc trò chuyện chỉ giữ trong bộ nhớ phiên, tách theo khóa ngữ cảnh (kênh/tài khoản/hội thoại). Agent chỉ gợi ý; chỉ chèn/áp dụng khi người dùng bấm nút.
+ * cuộc trò chuyện chỉ giữ trong bộ nhớ phiên, tách theo khóa ngữ cảnh (kênh/tài khoản/hội thoại). Agent trả lời theo ngữ cảnh; bài viết hoàn chỉnh có thể tự vào bản nháp nếu chưa bị thay đổi.
  */
+const FINAL_POST_REQUEST = 'Viết bài hoàn chỉnh theo dàn ý đã duyệt';
+const SEO_IDEAS_REQUEST = 'Gợi ý các ý tưởng bài viết SEO từ nội dung bản nháp.';
+const SEO_OUTLINE_REQUEST = 'Lập dàn ý SEO cho ý tưởng đã chọn:';
 const OPEN_KEY = 'lumina.contextAgent.open';
 const WIDTH_KEY = 'lumina.contextAgent.width';
 const MIN_W = 320;
@@ -196,6 +200,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
   const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
   const [threads, setThreads] = useState<Record<string, Msg[]>>({});
   const [prompt, setPrompt] = useState('');
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   const staging = useStagedFiles(() => {}, 'agent');
   const drop = useDropPaste({
     onFiles: (files) => {
@@ -225,6 +230,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
   });
   const listRef = useRef<HTMLDivElement>(null);
   const googleRequest = useRef<AbortController | null>(null);
+  const pendingWrittenReplies = useRef(new Map<string, { owner: string; apply: (text: string) => boolean }>());
   const option = modelOption(ai.model);
   const ready = isModelReady(ai.providers, option);
   const browserKey = getBrowserGoogleKey();
@@ -324,6 +330,9 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     void send(request.text, false);
   };
   useEffect(() => onAskAgent((request) => asked.current(request)), []);
+  const openRequested = useRef<(contextId: string) => void>(() => {});
+  openRequested.current = (contextId) => { if (ctx?.id === contextId) changeOpen(true); };
+  useEffect(() => onOpenAgent((contextId) => openRequested.current(contextId)), []);
   function changeOpen(next: boolean) {
     if (narrow) {
       setNarrowOpen(next);
@@ -384,6 +393,9 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     if (!ctx) return;
     const owner = ctx.id;
     const summary = sanitizeContext(ctx.summary());
+    const writingPost = owner.startsWith('content:draft:') &&
+      (request.startsWith(FINAL_POST_REQUEST) || /^viết bài(?:\s|[,:.!?]|$)/iu.test(request));
+    const applyWrittenReply = writingPost ? ctx.prepareWrittenReply() : undefined;
     // Tệp văn bản đính kèm: đọc nội dung (cắt bớt) và chèn vào câu hỏi gửi cho AI; tin hiển thị chỉ ghi tên tệp.
     const files = includeStaged ? staging.staged : [];
     const imageFiles = files.filter(isImage);
@@ -434,6 +446,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
         modelLabel: 'Gemini',
         at: Date.now(),
       };
+      if (applyWrittenReply) pendingWrittenReplies.current.set(bubble.id, { owner, apply: applyWrittenReply });
       const controller = new AbortController();
       googleRequest.current = controller;
       setThreads((current) => ({ ...current, [owner]: [...(current[owner] ?? []), userMsg, bubble] }));
@@ -464,6 +477,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
       modelLabel: option.label,
       at: Date.now(),
     };
+    if (applyWrittenReply) pendingWrittenReplies.current.set(bubble.id, { owner, apply: applyWrittenReply });
     setThreads((current) => ({ ...current, [owner]: [...(current[owner] ?? []), userMsg, bubble] }));
     try {
       await startChat(requestId, option, ai.effort, full, true, images);
@@ -512,7 +526,8 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
   function optionsAt(list: Msg[], index: number): string[] {
     const message = list[index];
     const request = list[index - 1]?.role === 'user' ? list[index - 1]!.text : '';
-    if (!message || message.role !== 'assistant' || message.status !== 'done' || !wantsOptions(request)) return [];
+    if (!message || message.role !== 'assistant' || message.status !== 'done' ||
+      (!wantsOptions(request) && !(ctx?.id.startsWith('content:draft:') && request.startsWith(SEO_IDEAS_REQUEST)))) return [];
     const found = message.text
       .split('\n')
       .map(
@@ -678,6 +693,18 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     const first = start ?? { index: 0, outputs: [] as string[], idea: brief };
     void runFrom(pipeline.steps, first.index, first.idea, first.outputs);
   }
+  // Apply only completed writing requests, to their original unchanged draft.
+  useEffect(() => {
+    for (const [id, pending] of pendingWrittenReplies.current) {
+      const message = threads[pending.owner]?.find((item) => item.id === id);
+      if (!message || message.status === 'thinking') continue;
+      pendingWrittenReplies.current.delete(id);
+      if (message.status === 'done' && message.text.trim() && !pending.apply(message.text.trim())) {
+        setActionNote({ id, text: 'Bản nháp đã thay đổi; hãy dùng nút Thay nội dung nếu muốn áp dụng bài AI.' });
+      }
+    }
+  }, [threads]);
+
   // Each time the agent finishes the step being waited for: apply its answer, then ask for the next one.
   useEffect(() => {
     if (!flow?.waiting || active) return;
@@ -721,6 +748,20 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flow, active, messages]);
   const prompts = ctx && ctx.quickPrompts.length ? ctx.quickPrompts : GENERIC_QUICK_PROMPTS;
+  const isWritePost = (item: string) => ctx?.id.startsWith('content:draft:') && item === 'Viết bài';
+  const selectPrompt = (item: string) => {
+    if (ctx && isWritePost(item)) {
+      const source = ctx.ideaSource().trim();
+      if (!source) {
+        setActionNote({ id: 'flow', text: 'Nhập nội dung vào bản nháp trước khi gợi ý ý tưởng.' });
+        return;
+      }
+      setActionNote(null);
+      void send(`${SEO_IDEAS_REQUEST} Đề xuất 3–5 ý tưởng khác nhau phù hợp nội dung, ý định tìm kiếm và người đọc; không bịa số liệu. Chỉ trả lời bằng danh sách đánh số, mỗi ý tưởng một dòng.\n\nNội dung gốc:\n${sanitizeContext(source)}`, false);
+      return;
+    }
+    void send(item);
+  };
   const shown = narrow ? narrowOpen : open;
   const chips = (center: boolean) => (
     <div className={center ? 'flex w-full max-w-[330px] flex-col gap-2' : 'mb-2 flex flex-wrap gap-1.5'}>
@@ -754,10 +795,8 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
             key={item}
             type="button"
             className="group/card flex cursor-pointer items-center gap-3 rounded-xl border border-[#e4e7ec] bg-white p-[9px_12px] text-left text-[13px] text-(--ink) shadow-[0_1px_2px_rgba(16,24,40,.05)] transition-[border-color,background-color,box-shadow] duration-150 hover:enabled:border-(--blue-line) hover:enabled:bg-(--blue-soft) hover:enabled:shadow-[0_2px_8px_rgba(56,131,245,.14)] disabled:cursor-not-allowed disabled:opacity-50 dark:border-(--line) dark:bg-(--surface)"
-            disabled={!connected || !!active}
-            onClick={() => {
-              void send(item);
-            }}
+            disabled={!!active || (!connected && !isWritePost(item))}
+            onClick={() => selectPrompt(item)}
           >
             <span
               className="grid size-8 flex-none place-items-center rounded-[10px] bg-(--blue-soft) text-base group-hover/card:enabled:bg-white dark:bg-(--raised)"
@@ -773,10 +812,8 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
             key={item}
             type="button"
             className={chipClass}
-            disabled={!connected || !!active}
-            onClick={() => {
-              void send(item);
-            }}
+            disabled={!!active || (!connected && !isWritePost(item))}
+            onClick={() => selectPrompt(item)}
           >
             {item}
           </button>
@@ -925,6 +962,9 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
         ) : null}
         {messages.map((message, messageIndex) => {
           const options = optionsAt(messages, messageIndex);
+          const previousRequest = messages[messageIndex - 1]?.text ?? '';
+          const ideasRequest = previousRequest.startsWith(SEO_IDEAS_REQUEST);
+          const outlineRequest = ctx?.id.startsWith('content:draft:') && previousRequest.startsWith(SEO_OUTLINE_REQUEST);
           return (
             <div key={message.id} className={'flex items-start' + (message.role === 'user' ? ' justify-end' : '')}>
               <div
@@ -961,7 +1001,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
                 {options.length ? (
                   <div className="flex w-full min-w-0 flex-col gap-1.5">
                     <span className="text-[13px] font-semibold text-(--muted)">
-                      Chọn một phương án để đưa vào ô soạn tin
+                      {ideasRequest ? 'Chọn một ý tưởng để tạo dàn ý SEO' : 'Chọn một phương án để đưa vào ô soạn tin'}
                     </span>
                     {options.map((option, optionIndex) => {
                       const chosen = picked[message.id] === optionIndex;
@@ -977,6 +1017,13 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
                               : 'border-(--blue-line) bg-white hover:bg-(--blue-soft) dark:bg-transparent dark:hover:bg-(--raised)')
                           }
                           onClick={() => {
+                            if (ideasRequest) {
+                              if (active) return;
+                              setPicked((current) => ({ ...current, [message.id]: optionIndex }));
+                              const source = messages[messageIndex - 1]?.text.split('\n\nNội dung gốc:\n')[1] ?? '';
+                              void send(`${SEO_OUTLINE_REQUEST} ${option}\n\nDựa trên nội dung gốc sau, đề xuất ý định tìm kiếm, từ khóa dự kiến, tiêu đề, mô tả và các mục H2/H3 phù hợp. Không bịa số liệu hoặc khẳng định thứ hạng.\n\nNội dung gốc:\n${source}`, false);
+                              return;
+                            }
                             const action = actions.find((item) => item.optionsFor);
                             if (!action) return;
                             setPicked((current) => ({ ...current, [message.id]: optionIndex }));
@@ -988,6 +1035,11 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
                       );
                     })}
                   </div>
+                ) : null}
+                {ideasRequest && message.status === 'done' && !options.length ? (
+                  <p className="m-0 text-xs text-(--muted)" role="status">
+                    Chưa nhận được danh sách ý tưởng để chọn. Hãy yêu cầu Agent gợi ý lại bằng danh sách đánh số.
+                  </p>
                 ) : null}
                 {!options.length && (message.text || message.status === 'error' || message.status === 'cancelled') ? (
                   <div
@@ -1033,7 +1085,19 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
                     {new Date(message.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                   </time>
                 ) : null}
-                {message.role === 'assistant' &&
+                {outlineRequest && message.role === 'assistant' && message.status === 'done' && message.text.trim() ? (
+                  <button
+                    type="button"
+                    className="cursor-pointer rounded-lg border border-(--blue-line) bg-white px-2.5 py-1 text-xs font-semibold text-(--blue) hover:bg-(--blue-soft) disabled:opacity-50 dark:bg-transparent dark:hover:bg-(--raised)"
+                    disabled={!!active}
+                    onClick={() => {
+                      void send(`${FINAL_POST_REQUEST} dưới đây. Phù hợp với kênh và nội dung gốc trong ngữ cảnh; diễn đạt tự nhiên, không bịa thông tin hoặc hứa hẹn thứ hạng SEO.\n\nDàn ý đã duyệt:\n${message.text.trim()}`, false);
+                    }}
+                  >
+                    Duyệt dàn ý và viết bài
+                  </button>
+                ) : null}
+                {!ideasRequest && message.role === 'assistant' &&
                 message.status === 'done' &&
                 message.text.trim() &&
                 actions.some((action) => !action.optionsFor) ? (
@@ -1064,7 +1128,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
           );
         })}
       </div>
-      <div ref={setAgentSlot} className="flex-none empty:hidden" />
+      <div ref={setAgentSlot} className="max-h-[45vh] flex-none overflow-y-auto empty:hidden" />
       <form
         className="flex-none bg-white px-3.5 pt-2.5 pb-3 dark:bg-(--surface) dark:text-(--ink)"
         onSubmit={(event: FormEvent) => {
@@ -1142,7 +1206,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
             {actionNote.text}
           </p>
         ) : null}
-        {messages.length > 0 && flow ? chips(false) : null}
+        {messages.length > 0 && (flow || ctx?.id.startsWith('content:draft:')) ? chips(false) : null}
         <div
           className={
             'rounded-[14px] border bg-white px-2 pt-2 pb-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-(--blue-line) focus-within:shadow-[0_0_0_3px_rgba(26,98,232,.1)] dark:bg-[#171717] dark:focus-within:border-[#b5b5b5] dark:focus-within:shadow-[0_0_0_2px_#555] ' +
@@ -1163,6 +1227,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
           </label>
           <textarea
             id="ctx-agent-prompt"
+            ref={promptRef}
             className="field-sizing-content max-h-[140px] min-h-10 w-full resize-none border-0 bg-transparent px-1.5 py-1 text-[15px] leading-normal text-[#39413a] outline-0! placeholder:text-[#a2a9a1] dark:bg-transparent dark:text-[#f2f2f2] dark:placeholder:text-[#aaa]"
             value={prompt}
             rows={2}

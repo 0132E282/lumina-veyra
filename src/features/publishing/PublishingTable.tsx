@@ -85,6 +85,7 @@ export function PublishingTable({
                   >
                     Bài {index + 1}
                   </button>
+                  <span className="block max-w-32 truncate text-xs text-(--muted) sm:hidden">{preview || 'Chưa có nội dung'}</span>
                 </td>
                 <td className={td}>
                   <span className="inline-flex max-w-full items-center gap-2 whitespace-nowrap">

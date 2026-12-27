@@ -12,6 +12,8 @@ pub use rusqlite;
 mod backup;
 mod search;
 mod zalo_cache;
+mod facebook_groups;
+pub use facebook_groups::FacebookGroup;
 pub use zalo_cache::{ZaloCachedGroup, ZaloCachedMessage, ZaloSnapshot};
 pub use backup::{restore_to_staging, BackupManifest, ManifestEntry, RestoreError};
 pub use search::SearchHit;
@@ -37,6 +39,13 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 4, name: "integrations", sql: include_str!("../migrations/0004_integrations.sql") },
     Migration { version: 5, name: "zalo_contacts", sql: include_str!("../migrations/0005_zalo_contacts.sql") },
     Migration { version: 6, name: "social_accounts", sql: include_str!("../migrations/0006_social_accounts.sql") },
+    Migration { version: 7, name: "social_account_name", sql: include_str!("../migrations/0007_social_account_name.sql") },
+    Migration { version: 8, name: "facebook_groups", sql: include_str!("../migrations/0008_facebook_groups.sql") },
+    Migration { version: 9, name: "groups", sql: include_str!("../migrations/0009_groups.sql") },
+    Migration { version: 10, name: "group_source", sql: include_str!("../migrations/0010_group_source.sql") },
+    Migration { version: 11, name: "group_image", sql: include_str!("../migrations/0011_group_image.sql") },
+    Migration { version: 12, name: "group_source_identity", sql: include_str!("../migrations/0012_group_source_identity.sql") },
+    Migration { version: 13, name: "group_local_key", sql: include_str!("../migrations/0013_group_local_key.sql") },
 ];
 
 pub fn latest_version(migrations: &[Migration]) -> i64 {

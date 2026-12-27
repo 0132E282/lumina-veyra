@@ -41,6 +41,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
+const FacebookGroupsPage = lazy(() => import('@/features/groups/FacebookGroupsPage'));
 const AIWorkspace = lazy(() => import('@/features/chat/AIWorkspace'));
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((message) => ({ default: message.SettingsPage })),
@@ -61,7 +62,7 @@ const ExportDialog = lazy(() =>
   import('@/features/media/ExportDialog').then((message) => ({ default: message.ExportDialog })),
 );
 
-type Screen = 'ai' | 'projects' | 'workspace' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system';
+type Screen = 'ai' | 'projects' | 'workspace' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'contacts';
 type SaveState = 'saved' | 'saving' | 'error';
 
 function formatDate(timestamp: number): string {
@@ -349,18 +350,20 @@ export default function App() {
         onGoContent={() => setScreen('content')}
         onGoSchedule={() => setScreen('schedule')}
         onGoSystem={() => setScreen('system')}
+        onGoContacts={() => setScreen('contacts')}
         current={
           screen === 'ai' ||
           screen === 'settings' ||
           screen === 'inbox' ||
           screen === 'content' ||
           screen === 'schedule' ||
-          screen === 'system'
+          screen === 'system' ||
+          screen === 'contacts'
             ? screen
             : 'video'
         }
         agent={
-          screen === 'ai'
+          screen === 'ai' || screen === 'contacts'
             ? null
             : {
                 screen,
@@ -383,7 +386,8 @@ export default function App() {
         screen === 'inbox' ||
         screen === 'content' ||
         screen === 'schedule' ||
-        screen === 'system' ? null : screen !== 'workspace' || !activeProject || !storageReady ? (
+        screen === 'system' ||
+        screen === 'contacts' ? null : screen !== 'workspace' || !activeProject || !storageReady ? (
           <header
             className={
               topbarBase + ' h-[60px] min-h-[60px] gap-3.5 px-5 max-[900px]:flex-wrap max-[900px]:px-3 max-[900px]:py-2'
@@ -441,6 +445,8 @@ export default function App() {
           </main>
           {screen === 'inbox' ? null : screen === 'ai' ? (
             <AIWorkspace initial={aiStart} consume={setAIStart} />
+          ) : screen === 'contacts' ? (
+            <FacebookGroupsPage />
           ) : screen === 'system' ? (
             <SystemPage />
           ) : screen === 'schedule' ? (

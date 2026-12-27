@@ -26,18 +26,83 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::time::Duration;
 
-#[tauri::command]
-async fn facebook_publish_page(page_id: String, token: String, message: String) -> Result<String, String> {
-    if page_id.is_empty() || !page_id.bytes().all(|b| b.is_ascii_digit()) || token.trim().is_empty() || message.trim().is_empty() {
-        return Err("Cần ID Page dạng số, Page access token và nội dung.".into());
+fn valid_page_schedule(due: i64, now: i64) -> bool {
+    due >= now.saturating_add(600) && due <= now.saturating_add(75 * 86400)
+}
+
+fn page_publish_form(message: &str, scheduled_at: Option<i64>) -> Vec<(&'static str, String)> {
+    let mut form = vec![("message", message.to_owned())];
+    if let Some(due) = scheduled_at {
+        form.push(("published", "false".into()));
+        form.push(("scheduled_publish_time", due.to_string()));
     }
+    form
+}
+
+fn verified_page_schedule(post: &serde_json::Value, due: i64) -> bool {
+    let time = post.get("scheduled_publish_time").and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| {
+        s.parse().ok().or_else(|| chrono::DateTime::parse_from_rfc3339(s).ok().map(|time| time.timestamp()))
+            .or_else(|| chrono::DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%z").ok().map(|time| time.timestamp()))
+    })));
+    post.get("is_published").and_then(|v| v.as_bool()) == Some(false) && time == Some(due)
+}
+
+#[cfg(test)]
+mod page_schedule_tests {
+    use super::{page_publish_form, valid_page_schedule, verified_page_schedule};
+    use serde_json::json;
+
+    #[test]
+    fn schedule_window_and_provider_confirmation() {
+        let now = 1_700_000_000;
+        assert!(!valid_page_schedule(now + 599, now));
+        assert!(valid_page_schedule(now + 600, now));
+        assert!(valid_page_schedule(now + 75 * 86400, now));
+        assert!(!valid_page_schedule(now + 75 * 86400 + 1, now));
+        let due = 1_735_689_600;
+        assert!(verified_page_schedule(&json!({"is_published": false, "scheduled_publish_time": due}), due));
+        assert!(verified_page_schedule(&json!({"is_published": false, "scheduled_publish_time": "2025-01-01T00:00:00+0000"}), due));
+        assert!(!verified_page_schedule(&json!({"is_published": true, "scheduled_publish_time": due}), due));
+        assert!(!verified_page_schedule(&json!({"is_published": false, "scheduled_publish_time": due + 1}), due));
+        assert!(!verified_page_schedule(&json!({"is_published": false}), due));
+        assert_eq!(page_publish_form("text", None), vec![("message", "text".to_owned())]);
+        assert_eq!(page_publish_form("text", Some(due)), vec![("message", "text".to_owned()), ("published", "false".to_owned()), ("scheduled_publish_time", due.to_string())]);
+    }
+}
+
+#[tauri::command]
+async fn facebook_publish_page(page_id: String, message: String, scheduled_at: Option<i64>) -> Result<String, String> {
+    if !messenger::vault::valid_page_id(&page_id) || message.trim().is_empty() {
+        return Err("Cần chọn Page hợp lệ và nhập nội dung.".into());
+    }
+    if let Some(due) = scheduled_at {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "Không xác định được giờ hệ thống.")?.as_secs() as i64;
+        if !valid_page_schedule(due, now) { return Err("Thời gian đăng phải cách hiện tại từ 10 phút đến 75 ngày.".into()); }
+    }
+    let token = messenger::vault::load(&page_id)?.ok_or_else(|| "Chưa kết nối Page này.".to_owned())?;
     let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(30)).build().map_err(|_| "Không thể khởi tạo kết nối.")?;
+    let form = page_publish_form(&message, scheduled_at);
     let response = client.post(format!("https://graph.facebook.com/v24.0/{page_id}/feed"))
-        .bearer_auth(token.trim()).form(&[("message", message.as_str())]).send().await
+        .bearer_auth(token.trim()).form(&form).send().await
         .map_err(|_| "Chưa xác định bài đã được đăng hay chưa. Hãy kiểm tra Page trước khi thử lại.".to_owned())?;
     if !response.status().is_success() { return Err("Facebook từ chối yêu cầu hoặc xảy ra lỗi. Hãy kiểm tra quyền và Page trước khi thử lại.".into()); }
     let body: serde_json::Value = response.json().await.map_err(|_| "Chưa xác định kết quả. Hãy kiểm tra Page trước khi thử lại.".to_owned())?;
-    body.get("id").and_then(|v| v.as_str()).map(str::to_owned).ok_or_else(|| "Chưa xác định kết quả. Hãy kiểm tra Page trước khi thử lại.".to_owned())
+    let id = body.get("id").and_then(|v| v.as_str()).ok_or_else(|| "Chưa xác định kết quả. Hãy kiểm tra Page trước khi thử lại.".to_owned())?;
+    if let Some(due) = scheduled_at {
+        let valid_id = !id.is_empty() && id.chars().all(|ch| ch.is_ascii_digit() || ch == '_') && id.len() <= 100;
+        if !valid_id { return Err("Facebook đã nhận yêu cầu nhưng chưa xác minh được lịch. Hãy kiểm tra Page trước khi thử lại.".into()); }
+        let check = client.get(format!("https://graph.facebook.com/v24.0/{id}"))
+            .bearer_auth(token.trim()).query(&[("fields", "is_published,scheduled_publish_time")]).send().await;
+        let verified = match check {
+            Ok(response) if response.status().is_success() => match response.json::<serde_json::Value>().await {
+                Ok(post) => verified_page_schedule(&post, due),
+                Err(_) => false,
+            },
+            _ => false,
+        };
+        if !verified { return Err(format!("Facebook đã nhận bài {id}, nhưng chưa xác minh được lịch. Hãy kiểm tra Page trước khi thử lại.")); }
+    }
+    Ok(id.to_owned())
 }
 
 /// Opens a web address from a chat message in the system browser. Only plain http(s) addresses are accepted, never anything else a message could carry.
@@ -266,7 +331,7 @@ open_personal_service, open_zalo_app, open_external_link, facebook_publish_page,
             media::sticker::sticker_png,
             zalo::zalo_start, zalo::zalo_restore_background, zalo::zalo_accounts, zalo::zalo_download_attachment, zalo::zalo_verify_direct, zalo::zalo_typing, zalo::zalo_read_only_configure, zalo::zalo_react, zalo::zalo_undo, zalo::zalo_send, zalo::zalo_send_file, zalo::zalo_group_history, zalo::zalo_groups_sync, zalo::zalo_phone_sync, zalo::zalo_cached_load, zalo::links::zalo_link_preview, zalo::zalo_restore, zalo::zalo_forget_session, zalo::zalo_cleanup_sessions, zalo::zalo_stop,
             mail::mail_connect, mail::mail_connect_google, mail::mail_google_env_configured, mail::mail_google_cancel, mail::mail_open_link,mail::avatar::mail_sender_avatar, mail::mail_accounts, mail::mail_google_signature, mail::mail_list, mail::mail_fetch, mail::mail_send, mail::mail_fetch_many, mail::mail_compose, mail::mail_remove,
-            messenger::messenger_connect, messenger::messenger_accounts, messenger::messenger_forget, messenger::messenger_conversations, messenger::messenger_messages, messenger::messenger_send, messenger::messenger_react, messenger::messenger_unsend, messenger::messenger_download_file, messenger::open_messenger_personal, messenger::messenger_enter_pin, messenger::logout_messenger, messenger::messenger_personal_accounts, events::events_publish, storage::chat::chat_search, notify::notifications_configure, notify::notifications_message, messenger::api::messenger_api_start, messenger::api::messenger_api_stop, messenger::api::messenger_api_status,
+            messenger::messenger_connect, messenger::messenger_accounts, messenger::messenger_forget, messenger::messenger_conversations, messenger::messenger_messages, messenger::messenger_send, messenger::messenger_react, messenger::messenger_unsend, messenger::messenger_download_file, messenger::open_messenger_personal, messenger::messenger_open_facebook, messenger::messenger_personal_post_login, messenger::messenger_personal_post_ack, messenger::messenger_diagnose_personal, messenger::messenger_publish_personal, messenger::messenger_sync_facebook_groups, messenger::messenger_facebook_groups_status, messenger::messenger_enter_pin, messenger::logout_messenger, messenger::messenger_personal_accounts, events::events_publish, storage::chat::chat_search, notify::notifications_configure, notify::notifications_message, messenger::api::messenger_api_start, messenger::api::messenger_api_stop, messenger::api::messenger_api_status,
             discord::personal::open_discord_personal, discord::personal::discord_personal_accounts, discord::personal::discord_personal_conversations, discord::personal::discord_personal_guilds, discord::personal::discord_personal_open_guild, discord::personal::discord_personal_messages, discord::personal::discord_personal_send, discord::personal::discord_personal_send_file, discord::personal::discord_personal_pins, discord::personal::discord_personal_edit, discord::personal::discord_personal_delete, discord::personal::discord_personal_react, discord::personal::logout_discord_personal,
             linkedin::linkedin_connect, linkedin::linkedin_connect_browser, linkedin::linkedin_accounts, linkedin::linkedin_forget, linkedin::linkedin_conversations, linkedin::linkedin_messages, linkedin::linkedin_send,
             commands::app_ping,
@@ -278,7 +343,7 @@ open_personal_service, open_zalo_app, open_external_link, facebook_publish_page,
             ai::cli::ai_cli_cancel,
 ai::cli::ai_anthropic_models,
 storage::secrets::secret_status,
-storage::secrets::secret_set, storage::secrets::secret_manage, service_profiles::open_service_profile,
+storage::secrets::secret_set, storage::secrets::secret_manage, service_profiles::open_service_profile, service_profiles::instagram_profile_status,
 storage::secrets::secret_clear,
 ai::cli::ai_cli_login,
 ai::cli::ai_openai_models,

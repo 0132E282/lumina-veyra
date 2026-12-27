@@ -10,6 +10,8 @@ export type ChannelAccount = {
   name: string | null;
   avatar?: string;
   connected: boolean;
+  /** Availability of this account's conversation list. */
+  listState?: 'loading' | 'ready' | 'error';
   /** Unread count shown next to the account and summed into the channel total. */ unread?: number;
 };
 /** A server-like grouping of a channel's conversations (a Discord server). */

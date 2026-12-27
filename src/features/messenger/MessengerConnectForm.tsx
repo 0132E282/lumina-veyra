@@ -20,6 +20,7 @@ export function MessengerConnectForm({
   onDone: () => void;
   onCancel: () => void;
 }) {
+  const [showPage, setShowPage] = useState(pageOnly);
   const [pageId, setPageId] = useState('');
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
@@ -60,6 +61,31 @@ export function MessengerConnectForm({
   };
   const field = 'grid gap-1.5 [&_label]:text-[13px] [&_label]:font-medium [&_label]:text-[#344054]';
   const action = 'inline-flex min-h-10! items-center justify-center px-4! text-sm! font-semibold whitespace-nowrap';
+  if (!showPage) {
+    return (
+      <div className="grid gap-3">
+        <button
+          type="button"
+          className={ui.btnSecondary + ' min-h-11! w-full justify-start! text-left!'}
+          onClick={() => {
+            setError('');
+            void invoke('open_messenger_personal', { slot: null })
+              .then(onDone)
+              .catch((failure) => setError(typeof failure === 'string' ? failure : 'Không mở được Trình duyệt Lumina cho Messenger. Hãy chạy ứng dụng desktop.'));
+          }}
+        >
+          Facebook cá nhân
+        </button>
+        <button type="button" className={ui.btnSecondary + ' min-h-11! w-full justify-start! text-left!'} onClick={() => { setError(''); setShowPage(true); }}>
+          Facebook Page
+        </button>
+        {error && <p role="alert" className="m-0 text-[13px] text-[#b42318]">{error}</p>}
+        <div className={ui.dialogActions + ' justify-end'}>
+          <button type="button" className={ui.btnSecondary + ' ' + action} onClick={onCancel}>Đóng</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <form
       className={
@@ -71,41 +97,7 @@ export function MessengerConnectForm({
         void submit();
       }}
     >
-      {!pageOnly && (
-        <>
-          <section
-            className={connectPersonal + ' sm:flex-row! sm:items-center! sm:justify-between! sm:gap-4!'}
-            aria-label="Messenger cá nhân"
-          >
-            <div>
-              <strong>Messenger cá nhân</strong>
-              <span>Mỗi tài khoản mở một cửa sổ Trình duyệt Lumina và hồ sơ riêng; thêm được nhiều tài khoản.</span>
-            </div>
-            <button
-              type="button"
-              className={ui.btnSecondary + ' ' + action}
-              onClick={() => {
-                invoke('open_messenger_personal', { slot: null }).catch((event) =>
-                  setError(
-                    typeof event === 'string'
-                      ? event
-                      : 'Không mở được Trình duyệt Lumina cho Messenger. Hãy chạy ứng dụng desktop.',
-                  ),
-                );
-              }}
-            >
-              Đăng nhập cá nhân
-            </button>
-          </section>
-          <div className="flex items-center gap-3 text-xs text-(--muted)" role="separator" aria-label="hoặc">
-            <span className="h-px flex-1 bg-(--line)" />
-            hoặc
-            <span className="h-px flex-1 bg-(--line)" />
-          </div>
-        </>
-      )}
       <div className="grid gap-1">
-        <h3 className="m-0 text-sm font-semibold text-[#344054]">Facebook Page · Messenger API</h3>
         <p className={connectHint + ' mb-0!'}>
           Lấy Page Access Token (quyền <code>pages_messaging</code>) trong Meta for Developers, mục Messenger API
           settings. Token được lưu trong kho khóa của hệ điều hành và không hiển thị lại.

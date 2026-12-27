@@ -1,0 +1,42 @@
+import { chromium } from 'playwright-core';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+const server = spawn('./node_modules/.bin/vite', ['--host', '127.0.0.1', '--port', '15361', '--strictPort'], { stdio: 'ignore' });
+let browser;
+try {
+  for (let i = 0; i < 100; i++) { try { if ((await fetch('http://127.0.0.1:15361/scripts/fixtures/facebook-groups-page/')).ok) break; } catch {} await delay(100); }
+  browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+  const page = await browser.newPage();
+  await page.goto('http://127.0.0.1:15361/scripts/fixtures/facebook-groups-page/');
+  await page.getByText('Nhóm Một', { exact: true }).waitFor();
+  await page.getByText('Trang 1/3').waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('[data-avatar] img').length === 1 && document.querySelector('[data-avatar] img')?.naturalWidth > 0);
+  assert.equal(await page.locator('img[src^="https:"]').count(), 0);
+  await page.getByRole('button', { name: 'Trang sau' }).click();
+  await page.getByText('Trang 2/3').waitFor();
+  assert.equal(await page.getByText('Nhóm Một', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Trang sau' }).click();
+  await page.getByText('Trang 3/3').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Trang sau' }).isDisabled(), true);
+  await page.getByLabel('Tài khoản Facebook').selectOption('two');
+  await page.getByText('Nhóm Hai', { exact: true }).waitFor();
+  await page.getByLabel('Tài khoản Facebook').selectOption('one');
+  await page.getByText('Trang 1/3').waitFor();
+  await page.getByLabel('Tìm nhóm').fill('khác');
+  assert.equal(await page.getByText('Nhóm Một', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Mở trên Facebook' }).click();
+  assert.deepEqual(await page.evaluate(() => window.lastOpen), { slot: 'one', destination: 'group:102' });
+  await page.getByLabel('Tìm nhóm').fill('');
+  await page.getByLabel('Tài khoản Facebook').selectOption('two');
+  await page.getByText('Nhóm Hai', { exact: true }).waitFor();
+  assert.equal(await page.getByText('Nhóm Một', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Mở trên Facebook' }).click();
+  assert.deepEqual(await page.evaluate(() => window.lastOpen), { slot: 'two', destination: 'group:201' });
+  await page.goto('http://127.0.0.1:15361/scripts/fixtures/facebook-groups-page/?empty');
+  await page.getByText(/Chưa có tài khoản Facebook/).waitFor();
+  await page.goto('http://127.0.0.1:15361/scripts/fixtures/facebook-groups-page/?error');
+  await page.getByRole('alert').getByText('Không đọc được tài khoản thử.').waitFor();
+  assert.equal(await page.getByText(/Chưa có tài khoản Facebook/).count(), 0);
+  console.log('PASS: search, account isolation, opening, empty and error states');
+} finally { await browser?.close(); server.kill(); }

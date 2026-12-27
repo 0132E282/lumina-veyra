@@ -60,7 +60,8 @@ export function AccountRow({
   );
 }
 
-type WebProfile = { id: string; name: string; loggedOut?: boolean; playwright?: boolean };
+// Instagram confirmation is sourced from the native web-session check; only this local flag is persisted here.
+type WebProfile = { id: string; name: string; loggedOut?: boolean; playwright?: boolean; instagramVerified?: boolean };
 function readProfiles(key: string): WebProfile[] {
   try {
     const rows = JSON.parse(localStorage.getItem(key) || '[]');
@@ -99,6 +100,9 @@ export function AccountManager({
   const [opening, setOpening] = useState(false);
   const openingRef = useRef(false);
   const pendingProfile = useRef<{ id: string; name: string } | null>(null);
+  const [instagramCheck, setInstagramCheck] = useState<{ id: string; name: string } | null>(null);
+  const [instagramStatus, setInstagramStatus] = useState<'idle' | 'waiting' | 'closed' | 'unverified' | 'login_required'>('idle');
+  const instagramVersion = useRef(0);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (form) input.current?.focus();
@@ -113,17 +117,79 @@ export function AccountManager({
       return false;
     }
   }
-  async function open(id: string, playwright = false): Promise<boolean> {
+  useEffect(() => {
+    if (service !== 'instagram' || !instagramCheck) return;
+    let active = true;
+    let busy = false;
+    const version = instagramVersion.current;
+    async function check() {
+      if (busy || !instagramCheck) return;
+      busy = true;
+      try {
+        const status = await invoke<string>('instagram_profile_status', { id: instagramCheck.id });
+        if (!active || version !== instagramVersion.current) return;
+        if (status === 'authenticated') {
+          const rows = readProfiles(key);
+          const existing = rows.some((row) => row.id === instagramCheck.id);
+          const next = existing
+            ? rows.map((row) => row.id === instagramCheck.id ? { ...row, instagramVerified: true, loggedOut: false } : row)
+            : [...rows, { ...instagramCheck, instagramVerified: true }];
+          if (store(next)) {
+            pendingProfile.current = null;
+            setInstagramStatus('idle');
+            setInstagramCheck(null);
+          }
+        } else if (status === 'closed') {
+          setInstagramStatus('closed');
+          setInstagramCheck(null);
+        } else if (status === 'login_required') {
+          const rows = readProfiles(key);
+          const wasConfirmed = rows.some((row) => row.id === instagramCheck.id && (row.instagramVerified || row.loggedOut));
+          if (rows.some((row) => row.id === instagramCheck.id && row.instagramVerified))
+            store(rows.map((row) => row.id === instagramCheck.id ? { ...row, instagramVerified: false, loggedOut: true } : row));
+          setInstagramStatus(wasConfirmed ? 'login_required' : 'waiting');
+        } else {
+          if (status === 'waiting') setInstagramStatus('waiting');
+          else {
+            setInstagramStatus('unverified');
+            setInstagramCheck(null);
+          }
+        }
+      } catch {
+        if (active && version === instagramVersion.current) {
+          setInstagramStatus('unverified');
+          setInstagramCheck(null);
+        }
+      } finally {
+        busy = false;
+      }
+    }
+    void check();
+    const timer = setInterval(() => void check(), 15_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [instagramCheck, key, service]);
+  async function open(id: string, playwright = false, targetService = service): Promise<boolean> {
     if (openingRef.current) return false;
+    if (service === 'instagram') {
+      instagramVersion.current++;
+      setInstagramCheck(null);
+      setInstagramStatus('idle');
+    }
     openingRef.current = true;
     setOpening(true);
     setError('');
     try {
-      await invoke('open_service_profile', { service, id, playwright });
-      if (profiles.some((row) => row.id === id && row.loggedOut)) {
+      await invoke('open_service_profile', { service: targetService, id, playwright });
+      if (service !== 'instagram' && profiles.some((row) => row.id === id && row.loggedOut)) {
         store(profiles.map((row) => (row.id === id ? { ...row, loggedOut: false } : row)));
       }
-      if (service === 'instagram' && pendingProfile.current?.id === id) pendingProfile.current = null;
+      if (service === 'instagram') {
+        const profile = pendingProfile.current?.id === id ? pendingProfile.current : readProfiles(key).find((row) => row.id === id);
+        if (profile) {
+          setInstagramStatus('waiting');
+          setInstagramCheck({ id: profile.id, name: profile.name });
+        }
+      }
       return true;
     } catch (error) {
       setError(typeof error === 'string' && error ? error : 'Không mở được cửa sổ đăng nhập. Hãy thử lại.');
@@ -138,14 +204,20 @@ export function AccountManager({
     let profile = pendingProfile.current;
     if (!profile || profile.name !== profileName) {
       profile = { id: crypto.randomUUID().replaceAll('-', ''), name: profileName };
-      if (!store([...profiles, { ...profile, playwright: service === 'messenger' }])) return;
+      if (service !== 'instagram' && !store([...profiles, { ...profile, playwright: service === 'messenger' }])) return;
       pendingProfile.current = profile;
     }
     if (await open(profile.id, service === 'messenger')) {
-      pendingProfile.current = null;
+      if (service !== 'instagram') pendingProfile.current = null;
       setName('');
       setForm(false);
     }
+  }
+  function addInstagramProfile() {
+    const used = new Set(readProfiles(key).map((profile) => profile.name.trim().toLocaleLowerCase()));
+    let number = 1;
+    while (used.has(`hồ sơ instagram ${number}`)) number++;
+    void createProfile(pendingProfile.current?.name ?? `Hồ sơ Instagram ${number}`);
   }
   return (
     <>
@@ -156,10 +228,9 @@ export function AccountManager({
             {add}
             <button type="button" className={toolBtn} disabled={!isTauri() || opening} onClick={() => {
               if (service === 'instagram') {
-                const used = new Set(readProfiles(key).map((profile) => profile.name.trim().toLocaleLowerCase()));
-                let number = 1;
-                while (used.has(`hồ sơ instagram ${number}`)) number++;
-                void createProfile(pendingProfile.current?.name ?? `Hồ sơ Instagram ${number}`);
+                const existing = pendingProfile.current ?? readProfiles(key)[0];
+                if (existing) void open(existing.id);
+                else addInstagramProfile();
                 return;
               }
               pendingProfile.current = null;
@@ -167,6 +238,11 @@ export function AccountManager({
             }}>
               {opening && service === 'instagram' ? 'Đang mở…' : form ? 'Hủy' : service === 'instagram' ? 'Đăng nhập' : addLabel}
             </button>
+            {service === 'instagram' && profiles.some((profile) => profile.instagramVerified) && (
+              <button type="button" className={ui.btnSecondary} disabled={!isTauri() || opening} onClick={addInstagramProfile}>
+                Đăng nhập tài khoản khác
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -199,24 +275,37 @@ export function AccountManager({
         </form>
       )}
       {opening && <p role="status" className="my-2 text-sm text-(--muted)">Đang mở cửa sổ đăng nhập…</p>}
+      {service === 'instagram' && instagramStatus !== 'idle' && (
+        <p role="status" className="my-2 text-sm text-(--muted)">
+          {instagramStatus === 'closed' ? 'Cửa sổ đã đóng; chưa xác nhận đăng nhập.'
+            : instagramStatus === 'login_required' ? 'Phiên Instagram cần đăng nhập lại.'
+              : instagramStatus === 'unverified' ? 'Chưa xác minh được phiên Instagram. Hãy nhấn Đăng nhập để thử lại.'
+                : 'Đang chờ đăng nhập Instagram.'}
+        </p>
+      )}
       {error && (
         <p role="alert" className="m-0 my-3 text-sm text-[#b42318]">
           {error}
         </p>
       )}
       {prefix}
-      {profiles.map((row) => (
+      {profiles.filter((row) => service !== 'instagram' || row.instagramVerified).map((row) => (
         <AccountRow
           icon={icon}
           key={row.id}
           name={row.name}
           detail={
-            row.loggedOut ? 'Đã đăng xuất' : row.playwright ? 'Hồ sơ Trình duyệt Lumina riêng' : 'Hồ sơ web riêng'
+            row.loggedOut ? 'Đã đăng xuất' : service === 'instagram' ? 'Đã xác nhận trước đó · Hồ sơ web riêng' : row.playwright ? 'Hồ sơ Trình duyệt Lumina riêng' : 'Hồ sơ web riêng'
           }
         >
           <button type="button" className={ui.btnSecondary} disabled={opening} onClick={() => void open(row.id, row.playwright)}>
             {row.loggedOut ? 'Đăng nhập' : 'Mở'}
           </button>
+          {service === 'facebook' && (
+            <button type="button" className={ui.btnSecondary} disabled={opening} onClick={() => void open(row.id, false, 'facebook_groups_shared')}>
+              Mở Nhóm
+            </button>
+          )}
           {service === 'messenger' && !row.loggedOut && (
             <LogoutButton
               label="Xóa phiên web trên máy này?"
@@ -235,7 +324,14 @@ export function AccountManager({
                   'Gỡ hồ sơ khỏi danh sách? Hãy đăng xuất trong cửa sổ dịch vụ trước. Dữ liệu phiên web vẫn còn trên máy.',
                 )
               ) {
-                if (service === 'instagram' && pendingProfile.current?.id === row.id) pendingProfile.current = null;
+                if (service === 'instagram') {
+                  if (pendingProfile.current?.id === row.id) pendingProfile.current = null;
+                  if (instagramCheck?.id === row.id) {
+                    instagramVersion.current++;
+                    setInstagramCheck(null);
+                    setInstagramStatus('idle');
+                  }
+                }
                 store(profiles.filter((webProfile) => webProfile.id !== row.id));
               }
             }}
@@ -244,7 +340,7 @@ export function AccountManager({
           </button>
         </AccountRow>
       ))}
-      {!profiles.length && !prefix && !form && (
+      {!profiles.some((row) => service !== 'instagram' || row.instagramVerified) && !prefix && !form && (
         <div className={empty}>
           <h2>Chưa có tài khoản</h2>
           {!isTauri() && <p>Mở ứng dụng desktop để quản lý hồ sơ riêng.</p>}

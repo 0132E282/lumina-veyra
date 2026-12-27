@@ -132,7 +132,8 @@ export function ChatNotice() {
                 (notice.target
                   ? 'cursor-pointer transition-shadow hover:shadow-[0_10px_30px_#10182840] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--blue) '
                   : '') +
-                'flex w-[min(320px,92vw)] items-center gap-3.5 rounded-[14px] border border-l-4 border-[#e4e7ec] border-l-(--blue) bg-white px-4 py-3 text-sm [overflow-wrap:anywhere] text-[#1d2939] shadow-[0_8px_26px_#10182824] dark:border-[#454851] dark:border-l-(--blue) dark:bg-[#2a2c33] dark:text-(--ink) dark:shadow-[0_12px_36px_rgba(0,0,0,.75),0_0_0_1px_rgba(255,255,255,.04)]'
+                (notice.target?.channel === 'mail' ? 'w-[min(400px,calc(100vw-32px))] ' : 'w-[min(320px,92vw)] ') +
+                'flex items-center gap-3.5 rounded-[14px] border border-l-4 border-[#e4e7ec] border-l-(--blue) bg-white px-4 py-3 text-sm [overflow-wrap:anywhere] text-[#1d2939] shadow-[0_8px_26px_#10182824] dark:border-[#454851] dark:border-l-(--blue) dark:bg-[#2a2c33] dark:text-(--ink) dark:shadow-[0_12px_36px_rgba(0,0,0,.75),0_0_0_1px_rgba(255,255,255,.04)]'
               }
               key={index}
             >

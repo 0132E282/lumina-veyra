@@ -48,7 +48,7 @@ const services = {
   gmail: { name: 'Gmail', icon: 'gmail.png' },
   outlook: { name: 'Outlook', icon: 'outlook.svg' },
   zalo: { name: 'Zalo', icon: 'zalo.png' },
-  messenger: { name: 'Messenger', icon: 'messenger.svg' },
+  messenger: { name: 'Facebook cá nhân', icon: 'facebook.svg' },
   page: { name: 'Facebook Page', icon: 'facebook.svg' },
   instagram: { name: 'Instagram', icon: 'instagram.svg' },
   whatsapp: { name: 'WhatsApp', icon: 'whatsapp.svg' },
@@ -66,7 +66,7 @@ const descriptions: Record<Service, string> = {
   gmail: 'Đọc, gửi thư và quản lý chữ ký',
   outlook: 'Mở hộp thư Outlook trên web',
   zalo: 'Nhắn tin cá nhân và trò chuyện nhóm',
-  messenger: 'Trò chuyện với bạn bè trên Facebook',
+  messenger: 'Facebook cá nhân, Nhóm và Messenger',
   page: 'Trả lời tin nhắn của khách hàng',
   instagram: 'Mở tin nhắn Instagram trên web',
   whatsapp: 'Trò chuyện qua WhatsApp Web',
@@ -87,7 +87,7 @@ const sites: Partial<Record<Service, string>> = {
 const categories: [string, Service[]][] = [
   ['AI Agents', aiIds],
   ['Dịch vụ liên lạc', ['gmail', 'outlook', 'zalo', 'messenger', 'page', 'instagram', 'whatsapp', 'discord', 'telegram']],
-  ['Dịch vụ đăng bài', ['facebook', 'facebook_groups', 'linkedin']],
+  ['Dịch vụ đăng bài', ['linkedin']],
 ];
 
 function LinkedInAccounts() {

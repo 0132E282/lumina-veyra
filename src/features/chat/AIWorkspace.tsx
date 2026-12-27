@@ -16,6 +16,7 @@ import { DraftReview } from '@/features/chat/DraftReview';
 import { ModelPicker } from '@/features/chat/ModelPicker';
 import { commands, parseCommand, parseMention } from '@/features/chat/ai-commands';
 import { removeChat, searchChats } from '@/features/chat/ai-history';
+import { clearSubmittedDraft, composerDraft, draftSession, moveComposerDraft } from '@/features/chat/ai-draft';
 import { googleChat } from '@/features/chat/googleChat';
 import { agentReplyText, RichMessageText } from '@/features/inbox/RichMessageText';
 import { type AIStart, type Source, findSources, sourceSnapshot, subscribeSources } from '@/features/inbox/ai-sources';
@@ -123,12 +124,43 @@ export default function AIWorkspace(props: StartProps) {
 }
 
 function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: string }) {
-  const [draft, setDraft] = useState('');
-  const [sourceId, setSourceId] = useState('');
-  const [cursor, setCursor] = useState(0);
+  const [session] = useState(() => draftSession(storageKey));
+  const [selected, setSelected] = useState(() => session.selected);
+  const selectedRef = useRef(selected);
+  const saved = composerDraft(session, selected);
+  const [draft, setDraftState] = useState(() => saved.text);
+  const [sourceId, setSourceIdState] = useState(() => saved.sourceId);
+  const [cursor, setCursorState] = useState(() => saved.cursor);
   const [dismissed, dismiss] = useState(false);
   const [index, highlight] = useState(0);
-  const [tag, setTag] = useState('');
+  const [tag, setTagState] = useState(() => saved.tag);
+  function select(id: string) {
+    session.selected = id;
+    selectedRef.current = id;
+    setSelected(id);
+  }
+  function setDraft(value: string) {
+    const entry = composerDraft(session, selectedRef.current);
+    if (entry.text !== value) entry.revision++;
+    entry.text = value;
+    setDraftState(value);
+  }
+  function setSourceId(value: string) {
+    const entry = composerDraft(session, selectedRef.current);
+    if (entry.sourceId !== value) entry.revision++;
+    entry.sourceId = value;
+    setSourceIdState(value);
+  }
+  function setTag(value: string) {
+    const entry = composerDraft(session, selectedRef.current);
+    if (entry.tag !== value) entry.revision++;
+    entry.tag = value;
+    setTagState(value);
+  }
+  function setCursor(value: number) {
+    composerDraft(session, selectedRef.current).cursor = value;
+    setCursorState(value);
+  }
   const mirror = useRef<HTMLDivElement>(null);
   const start = sourceId && tag ? draft.indexOf(tag) : -1;
   const end = start + tag.length;
@@ -142,7 +174,6 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   const choosePlatform = !sourceId && /^\/(message|write)\s+$/i.test(draft);
   const slash = /^\/\w*$/.test(prefix) && prefix === draft;
   const snapshot = useSyncExternalStore(subscribeSources, sourceSnapshot);
-  const [selected, select] = useState('');
   const [chats, setChats] = useState(() => load(storageKey));
   const chat = chats.find((chat) => chat.id === selected);
   const listing = !!mention || !!sourceId || !!chat?.turns.some((turn) => turn.writing && turn.targetId);
@@ -233,6 +264,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     setConfirming('');
     if (job.current) return;
     const result = removeChat(chats, id, selected);
+    session.drafts.delete(id);
     save(result.chats);
     if (result.selected !== selected) open(result.selected);
   }
@@ -253,11 +285,14 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   }, []);
   function open(id: string) {
     select(id);
-    setSourceId('');
-    setCursor(0);
-    setDraft('');
+    const entry = composerDraft(session, id);
+    setSourceIdState(entry.sourceId);
+    setTagState(entry.tag);
+    setCursorState(entry.cursor);
+    setDraftState(entry.text);
     if (window.innerWidth <= 800) setHistory(false);
     input.current?.focus();
+    requestAnimationFrame(() => input.current?.setSelectionRange(entry.cursor, entry.cursor));
   }
   async function send() {
     if (job.current) return;
@@ -304,6 +339,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       return;
     }
     const id = chat?.id ?? crypto.randomUUID();
+    const submittedRevision = composerDraft(session, selectedRef.current).revision;
     const request = crypto.randomUUID();
     const controller = new AbortController();
     job.current = controller;
@@ -320,10 +356,8 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       { id, turns: [...(chat?.turns ?? []), { ...turn, answer, error }] },
       ...chats.filter((chat) => chat.id !== id),
     ];
+    if (!chat) moveComposerDraft(session, selectedRef.current, id);
     select(id);
-    setSourceId('');
-    setCursor(0);
-    setDraft('');
     setWarning('');
     setProgress('Đang gửi…');
     setChats(next(''));
@@ -354,7 +388,15 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
         }
       }
       if (!answer.trim()) throw new Error('AI chưa trả về nội dung.');
-      if (!controller.signal.aborted) save(next(answer));
+      if (!controller.signal.aborted) {
+        save(next(answer));
+        if (clearSubmittedDraft(session, id, submittedRevision) && selectedRef.current === id) {
+          setDraftState('');
+          setSourceIdState('');
+          setTagState('');
+          setCursorState(0);
+        }
+      }
     } catch (error) {
       if (!controller.signal.aborted) save(next(answer, error instanceof Error ? error.message : String(error)));
     } finally {
@@ -585,16 +627,23 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
           {!chat ? (
             <div className="mx-auto mt-auto mb-[30px] px-4 text-center">
               <svg
-                className="size-[76px] text-(--blue) @max-[720px]:size-[60px]"
+                className="mx-auto block size-[88px] text-(--ink) @max-[720px]:size-[68px]"
                 viewBox="-40 -40 80 80"
                 aria-hidden="true"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="1.65"
+                strokeWidth="1.8"
               >
-                {Array.from({ length: 18 }, (_ignored, index) => (
-                  <ellipse key={index} cx="12" cy="0" rx="23" ry="10" transform={`rotate(${index * 20})`} />
-                ))}
+                <g className="[transform-origin:0px_0px] motion-safe:animate-[spin_28s_linear_infinite]">
+                  {Array.from({ length: 9 }, (_ignored, index) => (
+                    <ellipse key={index} cx="12" cy="0" rx="23" ry="10" transform={`rotate(${index * 40})`} />
+                  ))}
+                </g>
+                <g className="[transform-origin:0px_0px] motion-safe:animate-[spin_36s_linear_infinite_reverse]" opacity=".75">
+                  {Array.from({ length: 9 }, (_ignored, index) => (
+                    <ellipse key={index} cx="12" cy="0" rx="23" ry="10" transform={`rotate(${index * 40 + 20})`} />
+                  ))}
+                </g>
               </svg>
               <h1 className="m-0 mt-[15px] text-[clamp(25px,4.4cqi,38px)] leading-[1.25] font-semibold tracking-[-.035em] text-balance text-(--ink)">
                 Bạn muốn làm gì hôm nay?

@@ -10,7 +10,7 @@ const navItem =
 const navItems: { id: string; label: string; icon: IconName }[] = [
   { id: 'ai', label: 'AI', icon: 'ai' },
   { id: 'inbox', label: 'Hộp thư', icon: 'mail' },
-  { id: 'contacts', label: 'Danh bạ', icon: 'contacts' },
+  { id: 'contacts', label: 'Nhóm Facebook', icon: 'contacts' },
   { id: 'video', label: 'Video', icon: 'video' },
   { id: 'media', label: 'Media', icon: 'media' },
   { id: 'content', label: 'Nội dung', icon: 'content' },
@@ -30,6 +30,7 @@ export function Sidebar({
   onGoContent,
   onGoSchedule,
   onGoSystem,
+  onGoContacts,
   current,
 }: {
   onGoAI: () => void;
@@ -39,7 +40,8 @@ export function Sidebar({
   onGoContent: () => void;
   onGoSchedule: () => void;
   onGoSystem: () => void;
-  current: 'ai' | 'video' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system';
+  onGoContacts: () => void;
+  current: 'ai' | 'video' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'contacts';
 }) {
   useEffect(() => {
     void refreshProviders();
@@ -68,7 +70,7 @@ export function Sidebar({
       </button>
       <nav className="grid w-full justify-items-center gap-1.5 pt-3">
         {navItems.map((item) =>
-          ['ai', 'video', 'settings', 'inbox', 'content', 'schedule', 'system'].includes(item.id) ? (
+          ['ai', 'video', 'settings', 'inbox', 'content', 'schedule', 'system', 'contacts'].includes(item.id) ? (
             <button
               key={item.id}
               className={
@@ -91,7 +93,9 @@ export function Sidebar({
                           ? onGoSchedule
                           : item.id === 'system'
                             ? onGoSystem
-                            : onGoContent
+                            : item.id === 'contacts'
+                              ? onGoContacts
+                              : onGoContent
               }
               aria-current={current === item.id ? 'page' : undefined}
               aria-label={item.label}
@@ -140,6 +144,7 @@ export function AppLayout({
   onGoContent,
   onGoSchedule,
   onGoSystem,
+  onGoContacts,
   current,
   agent,
   children,
@@ -151,7 +156,8 @@ export function AppLayout({
   onGoContent: () => void;
   onGoSchedule: () => void;
   onGoSystem: () => void;
-  current: 'ai' | 'video' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system';
+  onGoContacts: () => void;
+  current: 'ai' | 'video' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'contacts';
   /** Bật khung Agent theo ngữ cảnh (null ở trang chat Agent). */ agent?: { screen: string; title: string } | null;
   children: ReactNode;
 }) {
@@ -170,6 +176,7 @@ export function AppLayout({
         onGoContent={onGoContent}
         onGoSchedule={onGoSchedule}
         onGoSystem={onGoSystem}
+        onGoContacts={onGoContacts}
         current={current}
       />
       <div className="min-w-0">{children}</div>
