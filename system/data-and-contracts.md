@@ -94,6 +94,8 @@ Transaction ngắn: sync page + cursor; draft revision + outbox snapshot; approv
 
 Tên dưới là **command nội bộ đề xuất**, không phải endpoint provider đã kiểm chứng. Frontend gọi wrapper typed; DTO Rust là nguồn generate TS, kiểm thêm runtime tại boundary. Không xuất arbitrary SQL, arbitrary URL fetch hoặc raw process command.
 
+Ngoại lệ đã triển khai cho Chat AI desktop: mục AI mở cửa sổ Tauri `ai-chat` chỉ chứa AIWorkspace; browser giữ route inline. UI tự khởi chạy `lumina serve-http` bằng sidecar, nhận port/token ngẫu nhiên qua stdout riêng của child process, rồi gửi envelope JSON qua `POST /v1/dispatch`. CLI bind duy nhất `127.0.0.1` trên cổng động. Mọi HTTP operation yêu cầu bearer token của lần chạy hiện tại và Origin nằm trong allowlist; token không được persist hoặc log. Request dùng `{requestId, schemaVersion, command, input}`; response có đúng một trong `data` hoặc `error`. Provider/model/chat/login/secret/MCP hiện đi qua CLI. `lumina serve` JSONL vẫn tồn tại để tương thích trong khi các command family khác được migrate. Các giá trị credential không được ghi log; secret lưu trong OS keyring.
+
 Envelope request: `requestId`, `schemaVersion`, `input`. Result: `data` hoặc `error {code, message, retryable, requestId, detailsSafe}`. Mọi mutation nhận `idempotencyKey` nếu có thể gây side effect; chỉnh tài liệu nhận `expectedRevision`.
 
 | Nhóm/command | Input chính | Output/validation |
@@ -119,6 +121,45 @@ Envelope request: `requestId`, `schemaVersion`, `input`. Result: `data` hoặc `
 | automation_save/enable/run_history | rule, scope, expectedRevision | Validate DAG/allowlist, version và dry-run |
 | backup_create/inspect/restore | native location reference, backupId | Background job; restore xác nhận thay thế dữ liệu |
 | settings_get/update / diagnostics_export | keys / patch / redaction options | Không secrets; export opt-in |
+
+| Sidecar command | Input | Output |
+|---|---|---|
+| `ai_cli_detect` | `{}` | Danh sách provider đã cài/cấu hình; không có credential |
+| `ai_anthropic_models` | `{}` | Danh sách model Claude hoặc lỗi an toàn |
+| `ai_openai_models` | `{}` | Danh sách model OpenAI hoặc lỗi an toàn |
+| `ai_prompt_build` | `{kind, ...dữ liệu}` (`cli/src/prompts/mod.rs`) | chuỗi prompt; CLI giữ câu chữ và giới hạn độ dài (đơn vị UTF-16). Trình duyệt không có CLI dùng `desktop/src/prompts/browser.ts`, khớp qua `cli/fixtures/ai-prompts.json` |
+| `ai_cli_start` | `jobId`, provider, model, effort, prompt, images | `{}` sau khi job được nhận; lỗi provider trả trong `error` |
+| `ai_cli_poll` | `jobId` | `ChatPoll` với `status`, `phase`, `text`, lỗi an toàn và thời gian chạy |
+| `ai_cli_cancel` | `jobId` | `{}` sau khi yêu cầu hủy được xử lý |
+| `resources_snapshot` | `{}` | CPU/RAM của CLI và tiến trình con do CLI chạy; không trả command/args/env |
+| `resources_stop` | `pid` | `{}`; CLI chỉ dừng PID con nằm trong allowlist đã lấy từ snapshot |
+| `system_overview` | `sort`, `query` | CPU/RAM/ổ đĩa/process từ CLI local; query giới hạn độ dài, không lấy process args/env |
+| `project_store_list` | `{}` | JSON của các project đã lưu |
+| `project_store_save` | `id`, `json`, `keep` | Ghi project và xóa blob cũ không còn tham chiếu |
+| `project_store_remove` | `id` | Xóa thư mục project theo ID đã validate |
+| `app_state_get` / `app_state_put` | `name` / `name`, `json` | Lưu/đọc trạng thái nhỏ của giao diện Agent |
+| `storage_location_get` / `storage_location_set` | `{}` / `path` | Đọc/đổi root lưu; lựa chọn thư mục vẫn do native picker |
+| `storage_location_suggestions` | `{}` | Gợi ý Desktop và Google Drive đã đồng bộ cục bộ |
+| `media_gen_configured` / `media_gen_providers` | `{}` | Trạng thái provider tạo ảnh/video; không trả key |
+| `media_gen_start` | `requestId`, `kind`, `prompt`, `aspectRatio`, `durationSeconds`, `refs`, `provider` | Bắt đầu yêu cầu Google/OpenAI; ảnh tham chiếu bị giới hạn kích thước và MIME type |
+| `media_gen_poll` | `requestId` | Trạng thái job và nội dung kết quả base64 khi hoàn tất |
+| `remotion_gen_providers` | `{}` | Kiểm tra CLI agent và công cụ render có trên máy |
+| `remotion_gen_start` | `requestId`, `provider`, `description`, `aspectRatio`, `durationSeconds`, `references`, `style`, `font`, `narration`, `voice` | Chạy agent và render Remotion cục bộ trong CLI |
+| `remotion_gen_poll` | `requestId` | Trạng thái các bước và video base64 khi hoàn tất |
+| `PUT /v1/projects/{id}/blobs/{name}` | Binary body tối đa 200 MiB | Lưu blob theo ID và tên file đã validate |
+| `GET /v1/projects/{id}/blobs/{name}` | Path ID/name | Đọc blob đã lưu; response binary |
+| `ai_cli_login` | `provider` | `{}` sau khi mở luồng đăng nhập của provider |
+| `secret_status` | `{}` | Tên, nguồn và ID key đã lưu; không trả giá trị key |
+| `secret_set` | `name`, `value` | `{}`; chỉ CLI ghi keyring |
+| `secret_manage` | `name`, `id`, `remove` | `{}`; chỉ CLI cập nhật keyring |
+| `secret_clear` | `name` | `{}`; chỉ CLI xóa keyring |
+| `mcp_list` | `{}` | Cấu hình Agent đã lọc, không trả secret |
+| `mcp_save` | `input` | DTO cấu hình đã validate và lưu |
+| `mcp_delete` | `id` | `{}` sau khi xóa cấu hình |
+| `mcp_set_enabled` | `id`, `enabled` | `{}` sau khi cập nhật |
+| `mcp_test` | `id` | Trạng thái kiểm tra an toàn |
+
+`jobId` được kiểm tra ở CLI trước khi chạy. Capability cho phép spawn đúng `binaries/lumina` với `serve-http` (và `serve` trong thời gian giữ tương thích JSONL); không cho phép command hay argv tùy ý. `serve-http` lấy port động trên loopback, token mới mỗi process, và chỉ gửi token một lần qua pipe cha-con. Các command family ngoài AI vẫn còn Tauri handlers và chưa được migrate. Source package `cli/` có Cargo manifest/lock độc lập, không phụ thuộc crate hoặc source trong `desktop/`; desktop crates nằm dưới `desktop/crates/`. Cả hai thư mục vẫn thuộc cùng một Git repository cha.
 
 Error codes chuẩn: `INVALID_INPUT`, `NOT_FOUND`, `ACCOUNT_MISMATCH`, `CAPABILITY_UNAVAILABLE`, `AUTH_REQUIRED`, `VAULT_LOCKED`, `CONFLICT`, `RATE_LIMITED`, `OFFLINE`, `REMOTE_RESULT_UNKNOWN`, `MEDIA_MISSING`, `UNSUPPORTED_FORMAT`, `DISK_FULL`, `CANCEL_PENDING`, `SCHEMA_INCOMPATIBLE`, `INTERNAL`.
 

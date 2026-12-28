@@ -1,5 +1,5 @@
 // Editor adapter contract (TASK-017). Types only: no OpenCut code is vendored because the
-// TASK-015 native gate has not passed. Persistence rules mirror crates/core/src/projects.rs.
+// TASK-015 native gate has not passed. Persistence rules mirror desktop/crates/core/src/projects.rs.
 
 export const SUPPORTED_DOCUMENT_SCHEMA_VERSION = 1;
 

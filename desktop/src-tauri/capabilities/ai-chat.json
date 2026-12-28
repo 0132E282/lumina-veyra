@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ai-chat",
+  "description": "Native access for the dedicated Lumina AI chat window.",
+  "windows": ["ai-chat"],
+  "permissions": [
+    "core:window:allow-set-focus",
+    "allow-open-service-profile",
+    "allow-open-personal-service",
+    "allow-open-external-link",
+    "shell:allow-kill",
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        { "name": "binaries/lumina", "sidecar": true, "args": ["serve-http"] }
+      ]
+    }
+  ]
+}

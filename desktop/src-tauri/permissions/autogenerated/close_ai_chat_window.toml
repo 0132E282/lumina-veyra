@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-ai-chat-window"
+description = "Enables the close_ai_chat_window command without any pre-configured scope."
+commands.allow = ["close_ai_chat_window"]
+
+[[permission]]
+identifier = "deny-close-ai-chat-window"
+description = "Denies the close_ai_chat_window command without any pre-configured scope."
+commands.deny = ["close_ai_chat_window"]
