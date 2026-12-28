@@ -483,7 +483,7 @@ export function ConversationSettings({
                   ? 'Đang chờ…'
                   : !replying
                     ? 'Chỉ đọc'
-                    : 'Đọc và trả lời';
+                    : 'Đọc và nhắn tin';
   const openSettings = () => {
     setEditing(saved);
     dialog.current?.showModal();
@@ -497,7 +497,7 @@ export function ConversationSettings({
   const editRestrictions = aiReplyRestrictions(write || editingGrant, accountReadOnly && !editingGrant, threadReadOnly && !editingGrant);
   const restrictionMessage = (reason: (typeof restrictions)[number]) =>
     reason === 'account-permission'
-      ? 'Tài khoản chưa cho phép AI đọc và trả lời.'
+      ? 'Tài khoản chưa cho phép AI đọc và nhắn tin.'
       : reason === 'account-read-only'
         ? 'Chế độ theo tài khoản hiện không cho phép AI trả lời.'
         : 'Hội thoại đang tắt quyền AI nhắn và trả lời. Thay đổi trong Thông tin hội thoại nếu bạn muốn AI trả lời.';
@@ -580,7 +580,7 @@ export function ConversationSettings({
               <ReplyIcon enabled={enabled} />
               Trả lời bằng AI
               <span data-enabled={enabled}>
-                {busy ? 'Đang soạn…' : status || (replying ? 'Đọc và trả lời' : enabled ? 'Chỉ đọc' : 'Tắt')}
+                {busy ? 'Đang soạn…' : status || (replying ? 'Đọc và nhắn tin' : enabled ? 'Chỉ đọc' : 'Tắt')}
               </span>
               <Icon name="chevron" size={16} />
             </button>
@@ -638,14 +638,14 @@ export function ConversationSettings({
               }}
             >
               <option value="inherit">
-                Theo tài khoản · {!defaultOn ? 'Tắt' : aiReplyRestrictions(write, accountReadOnly, threadReadOnly).length === 0 ? 'Đọc và trả lời' : 'Chỉ đọc'}
+                Theo tài khoản · {!defaultOn ? 'Tắt' : aiReplyRestrictions(write, accountReadOnly, threadReadOnly).length === 0 ? 'Đọc và nhắn tin' : 'Chỉ đọc'}
               </option>
               <option value="off">Tắt</option>
               <option value="read" disabled={!model}>
                 Chỉ đọc
               </option>
               <option value="write" disabled={!ready}>
-                {!ready ? 'Đọc và trả lời (cần kết nối AI)' : 'Đọc và trả lời'}
+                {!ready ? 'Đọc và nhắn tin (cần kết nối AI)' : 'Đọc và nhắn tin'}
               </option>
             </Select>
           </label>
@@ -665,7 +665,7 @@ export function ConversationSettings({
           </p>
           {wantsWrite && restrictionText.length > 0 && (
             <div className={note} role="status">
-              <p className="m-0">Lựa chọn đọc và trả lời chưa có hiệu lực:</p>
+              <p className="m-0">Lựa chọn đọc và nhắn tin chưa có hiệu lực:</p>
               <ul className="mt-1 mb-0 pl-5">
                 {restrictionText.map((reason) => <li key={reason}>{reason}</li>)}
               </ul>
@@ -681,7 +681,7 @@ export function ConversationSettings({
             <div>
               {options.paused && (
                 <p className={note}>
-                  AI đã tạm dừng vì thiếu thông tin. Kiểm tra tin nhắn trước khi chọn Đọc và trả lời.
+                  AI đã tạm dừng vì thiếu thông tin. Kiểm tra tin nhắn trước khi chọn Đọc và nhắn tin.
                 </p>
               )}
               <div className={expand} inert={!editWrite}>

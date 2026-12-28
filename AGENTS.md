@@ -6,6 +6,12 @@
 - Trong hội thoại, nút Hình nền chỉ nằm ở thanh bên Thông tin hội thoại. Khi đóng thanh bên hoặc mở cửa sổ chat nhỏ, giữ nền đã chọn và không đưa nút về tiêu đề.
 - Kiểm tra khi mở và đóng thanh bên, chuyển kênh, chuyển tài khoản và chuyển hội thoại. Không dùng chung dữ liệu riêng của các tài khoản.
 
+## Quyền AI đọc tin nhắn
+
+- Quyền đọc theo tài khoản, hội thoại đặt riêng thì theo hội thoại. Tài khoản mặc định được đọc, không hỏi lại. Không đọc được cài đặt thì không cho đọc.
+- Lumina AI lấy dữ liệu qua hàm truy vấn trong `features/chat/ai-read.ts`: chỉ gửi phần khớp, ghi rõ đã đọc gì. `@` dùng để đọc kỹ một hội thoại. Không đưa khóa hay token vào prompt.
+- Có hai quyền: “Chỉ đọc” và “Đọc và nhắn tin”. Được đọc không có nghĩa AI được gửi tin.
+
 ## Phân biệt dữ liệu nền tảng và dữ liệu riêng của Lumina
 
 - Ghi rõ nguồn và nơi lưu khi thêm tính năng. Tin nhắn, hồ sơ, trạng thái kết bạn và trạng thái đã đọc do nền tảng cung cấp đi qua bộ điều khiển của kênh. Chỉ cập nhật từ dữ liệu hoặc xác nhận của kênh.

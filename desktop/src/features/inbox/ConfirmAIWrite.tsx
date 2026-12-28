@@ -37,7 +37,7 @@ export function ConfirmAIWrite({
         onCancel();
       }}
     >
-      <h2 id="ai-write-title">Cho phép AI đọc và trả lời?</h2>
+      <h2 id="ai-write-title">Cho phép AI đọc và nhắn tin?</h2>
       <p className="m-0 mb-4 text-sm leading-normal text-(--muted) [overflow-wrap:anywhere]">
         {conversation ? <>AI sẽ tự soạn và GỬI tin nhắn từ tài khoản {name} trong hội thoại này sau khi bạn nhấn Lưu. Quyền chỉ áp dụng cho hội thoại này và có thể tắt trong cài đặt hội thoại.</> : <>AI sẽ tự soạn và GỬI tin nhắn từ tài khoản {name} tới người khác. Chỉ áp dụng cho tài khoản này. Bạn có thể tắt bất cứ lúc nào trong Cài đặt tài khoản.</>}
       </p>

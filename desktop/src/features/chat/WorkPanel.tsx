@@ -1,0 +1,215 @@
+import { Icon } from '@/components/Icon';
+import { ui } from '@/components/ui';
+import { useEffect, useState } from 'react';
+import { sourceSnapshot, type Source } from '@/features/inbox/ai-sources';
+import type { AiJob } from './jobs';
+import { info } from './catalog';
+import { firstRun, missed } from './schedule';
+import { toggle } from '@/features/inbox/AccountChatSettings';
+import { REPORT_EVENT, reports, sendBlocked } from './actions/runtime';
+import type { Task, Work } from './work';
+
+/** Lý do việc này chưa chạy được, hiện ngay dưới việc. */
+function blocked(job: AiJob, rows: Map<string, Source>) {
+  if (job.kind !== 'message' && job.kind !== 'reply') return;
+  const source = rows.get(job.to);
+  if (!source) return `Chưa thấy “${job.toName}”: hãy kết nối và chọn tài khoản đó trong Hộp thư.`;
+  return sendBlocked(source);
+}
+
+const chip = 'rounded-full border border-(--line) px-2.5 py-0.5 text-(--muted)';
+const action =
+  'flex cursor-pointer items-center gap-1 rounded-lg border border-(--line) bg-transparent px-3 py-1.5 text-xs text-(--ink)';
+const icon = 'cursor-pointer border-0 bg-transparent p-1 text-(--muted)';
+
+/** Sửa yêu cầu và giờ chạy của một việc đã giao. */
+function EditRules({ job, onSave, onCancel }: { job: AiJob; onSave: (next: AiJob) => void; onCancel: () => void }) {
+  const [instruction, setInstruction] = useState(job.instruction);
+  const [time, setTime] = useState('when' in job ? job.when.time : '');
+  const conditional = job.kind === 'reply' || job.kind === 'watch';
+  const [keyword, setKeyword] = useState(conditional ? (job.keyword ?? '') : '');
+  return (
+    <form
+      className="mt-3 flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const text = instruction.trim().slice(0, 2000);
+        if (!text || ('when' in job && !time)) return;
+        if (job.kind === 'reply' || job.kind === 'watch')
+          onSave({ ...job, instruction: text, keyword: keyword.trim().slice(0, 80) || undefined });
+        else onSave({ ...job, instruction: text, when: { ...job.when, time } });
+      }}
+    >
+      <textarea
+        className="min-h-20 rounded-lg border border-(--line) bg-(--surface) p-2 text-sm text-(--ink)"
+        aria-label="Yêu cầu cho AI"
+        value={instruction}
+        maxLength={2000}
+        onChange={(event) => setInstruction(event.target.value)}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        {conditional && (
+          <input
+            className="min-w-0 rounded-lg border border-(--line) bg-(--surface) px-2 py-1 text-sm text-(--ink)"
+            aria-label="Chỉ khi nội dung chứa"
+            placeholder="Chỉ khi chứa… (để trống: mọi tin)"
+            value={keyword}
+            maxLength={80}
+            onChange={(event) => setKeyword(event.target.value)}
+          />
+        )}
+        {'when' in job && (
+          <input
+            type="time"
+            className="rounded-lg border border-(--line) bg-(--surface) px-2 py-1 text-sm text-(--ink)"
+            aria-label="Giờ chạy"
+            value={time}
+            onChange={(event) => setTime(event.target.value)}
+          />
+        )}
+        <span className="flex-1" />
+        <button className={ui.btnSecondary} type="button" onClick={onCancel}>
+          Hủy
+        </button>
+        <button className={ui.btnPrimary} type="submit">
+          Lưu
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function WorkPanel({
+  work,
+  onSave: save,
+  onShowHistory,
+}: {
+  work: Work;
+  onSave: (next: Work) => void;
+  onShowHistory?: () => void;
+}) {
+  const [, refresh] = useState(0);
+  const [editing, setEditing] = useState('');
+  useEffect(() => {
+    const update = () => refresh((value) => value + 1);
+    window.addEventListener(REPORT_EVENT, update);
+    return () => window.removeEventListener(REPORT_EVENT, update);
+  }, []);
+  const results = reports();
+  // Dựng danh sách hội thoại một lần cho cả trang.
+  const rows = new Map((sourceSnapshot()?.() ?? []).map((row) => [row.id, row]));
+  const tasks = work.tasks
+    .filter((task): task is Task & { ai: AiJob } => !!task.ai)
+    .sort((a, b) => Number(a.done) - Number(b.done));
+  return (
+    <section className="flex min-w-0 flex-1 flex-col">
+      <header className="flex min-h-[60px] flex-wrap items-center gap-2.5 px-[18px] py-2">
+        {onShowHistory && (
+          <button className={icon} aria-label="Hiện lịch sử" onClick={onShowHistory}>
+            <Icon name="panel" />
+          </button>
+        )}
+        <h1 className="m-0 min-w-0 flex-1 truncate text-lg font-semibold">Công việc của AI</h1>
+        {!!tasks.length && (
+          <span className="text-xs text-(--muted)">
+            {tasks.filter((task) => !task.done).length}/{tasks.length} đang bật
+          </span>
+        )}
+      </header>
+      <div className="min-h-0 w-full flex-1 overflow-auto px-[18px] pb-6">
+        {tasks.length ? (
+          <ul className="m-0 flex list-none flex-col gap-3 p-0">
+            {tasks.map((task) => {
+              const kind = info(task.ai);
+              const problem = task.done ? undefined : blocked(task.ai, rows);
+              const next =
+                !task.done && 'when' in task.ai && !missed(task.ai.when, new Date())
+                  ? `Lần tới ${firstRun(task.ai.when, new Date())} lúc ${task.ai.when.time}`
+                  : '';
+              return (
+                <li key={task.id} className="rounded-xl border border-(--line) bg-(--surface) p-4">
+                  <div className="flex items-start gap-3">
+                    <span className="grid size-9 flex-none place-items-center rounded-lg bg-(--blue-soft) text-(--blue)">
+                      <Icon name={kind.icon} size={17} />
+                    </span>
+                    <div className={'min-w-0 flex-1 [overflow-wrap:anywhere]' + (task.done ? ' opacity-55' : '')}>
+                      <strong className="block text-[15px] leading-snug">{task.title}</strong>
+                      <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+                        <span className={chip}>{kind.label}</span>
+                        <span className={chip}>{kind.trigger}</span>
+                        {task.project && <span className={chip}>{task.project}</span>}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      className={toggle + ' flex-none'}
+                      aria-label={'Bật: ' + task.title}
+                      title={task.done ? 'Đang tắt' : 'Đang bật'}
+                      checked={!task.done}
+                      onChange={() =>
+                        save({
+                          ...work,
+                          tasks: work.tasks.map((item) => (item.id === task.id ? { ...item, done: !item.done } : item)),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-(--line) pt-3">
+                    <span className="min-w-0 flex-1 text-xs text-(--muted)">{task.done ? 'Đang tắt' : next}</span>
+                    <button
+                      className={action}
+                      type="button"
+                      aria-label={'Sửa: ' + task.title}
+                      aria-expanded={editing === task.id}
+                      onClick={() => setEditing(editing === task.id ? '' : task.id)}
+                    >
+                      Sửa
+                    </button>
+                    <button
+                      className={action + ' text-[#b42318]!'}
+                      type="button"
+                      aria-label={'Xóa: ' + task.title}
+                      onClick={() => save({ ...work, tasks: work.tasks.filter((item) => item.id !== task.id) })}
+                    >
+                      <Icon name="trash" size={14} />
+                      Xóa
+                    </button>
+                  </div>
+                  {editing === task.id && (
+                    <EditRules
+                      job={task.ai}
+                      onCancel={() => setEditing('')}
+                      onSave={(ai) => {
+                        save({
+                          ...work,
+                          tasks: work.tasks.map((item) =>
+                            item.id === task.id ? { ...item, ai, title: ai.instruction.slice(0, 200) } : item,
+                          ),
+                        });
+                        setEditing('');
+                      }}
+                    />
+                  )}
+                  {problem && (
+                    <p className="m-0 mt-2 text-xs text-[#b42318]" role="alert">
+                      {problem}
+                    </p>
+                  )}
+                  {results[task.id] && (
+                    <details className="mt-2 text-xs text-(--muted)">
+                      <summary className="cursor-pointer">Kết quả gần nhất</summary>
+                      <p className="m-0 mt-1 whitespace-pre-wrap">{results[task.id]}</p>
+                    </details>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="pt-12 text-center text-sm text-(--muted)">Chưa có công việc nào.</p>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -7,8 +7,8 @@
 //! - Cổng proxy 127.0.0.1 bị bỏ vì phải tự cài đặt lại OAuth, SSE và vòng đời tiến trình stdio; tốn công và dễ lỗi bảo mật.
 //!   Thay vào đó, mỗi lần chạy `claude` app dựng cấu hình tạm (tệp quyền 600, thư mục 700), truyền bằng
 //!   `--mcp-config <file> --strict-mcp-config --allowedTools mcp__<khóa>` rồi xóa khi phiên kết thúc.
-//! - Chỉ Claude Code được kiểm chứng cờ (`claude --help`, `claude mcp --help`). Codex và Gemini chưa cài trên máy kiểm tra
-//!   nên chưa có cờ đã xác minh: không truyền gì và giao diện ghi rõ chưa hỗ trợ.
+//! - Codex nhận cùng danh sách qua `-c mcp_servers.…` (đã thử với codex-cli 0.178.0), bỏ cấu hình riêng của người dùng
+//!   để chỉ có ứng dụng đã bật trong app. Gemini chưa kiểm chứng nên không truyền gì.
 //! - Mọi ứng dụng mặc định TẮT; chỉ chạy khi đã bật và đã xác nhận. Server từ xa chỉ nhận https (hoặc http tới
 //!   127.0.0.1/localhost) và chặn đích mạng riêng. Server stdio chạy với quyền người dùng; app không tự cài gói.
 use serde::{Deserialize, Serialize};
@@ -577,16 +577,12 @@ fn claude_flags(file: &std::path::Path, keys: &[String]) -> Vec<String> {
     ]
 }
 
-/// Dựng cấu hình tạm cho Claude Code từ các ứng dụng đã bật và xác nhận. None khi không có ứng dụng nào.
-/// Người gọi phải xóa `file` khi phiên kết thúc (tệp có thể chứa token).
-pub fn prepare_claude(request_id: &str) -> Result<Option<Prepared>, String> {
+/// Ứng dụng đã bật và xác nhận, đã kiểm tra lại đích trước mỗi lần chạy.
+fn active_apps() -> Result<Vec<AgentApp>, String> {
     let apps: Vec<AgentApp> = load_apps()
         .into_iter()
         .filter(|a| a.enabled && a.confirmed)
         .collect();
-    if apps.is_empty() {
-        return Ok(None);
-    }
     for a in &apps {
         let checked = if a.kind == "stdio" {
             validate_command(a.command.as_deref().unwrap_or(""), &a.args)
@@ -594,6 +590,95 @@ pub fn prepare_claude(request_id: &str) -> Result<Option<Prepared>, String> {
             check_public_dns(a.url.as_deref().unwrap_or(""))
         };
         checked.map_err(|e| format!("{}: {e}", a.name))?;
+    }
+    Ok(apps)
+}
+
+/// Cờ `-c` và biến môi trường cho một lần chạy Codex.
+pub struct CodexApps {
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+fn toml_text(value: &str) -> String {
+    serde_json::Value::from(value).to_string()
+}
+
+/// Bí mật chỉ đi qua biến môi trường, không nằm trên dòng lệnh, và bị chặn khỏi shell của Codex.
+fn codex_flags(
+    apps: &[AgentApp],
+    secrets_of: &dyn Fn(&str) -> Secrets,
+) -> Result<CodexApps, String> {
+    let mut args = Vec::new();
+    let mut env: Vec<(String, String)> = Vec::new();
+    let mut set = |entry: String| args.extend(["-c".to_owned(), entry]);
+    for (index, app) in apps.iter().enumerate() {
+        let key = format!("mcp_servers.{}", server_key(app));
+        let secrets = secrets_of(&app.id).0;
+        match app.kind.as_str() {
+            "stdio" => {
+                let list: Vec<String> = app.args.iter().map(|a| toml_text(a)).collect();
+                set(format!(
+                    "{key}.command={}",
+                    toml_text(app.command.as_deref().unwrap_or(""))
+                ));
+                set(format!("{key}.args=[{}]", list.join(",")));
+                let names: Vec<String> = secrets.keys().map(|n| toml_text(n)).collect();
+                set(format!("{key}.env_vars=[{}]", names.join(",")));
+                for (name, value) in secrets {
+                    if env.iter().any(|(used, old)| *used == name && *old != value) {
+                        return Err(format!(
+                            "Hai ứng dụng cùng dùng biến {name} với giá trị khác nhau. Tắt bớt một ứng dụng."
+                        ));
+                    }
+                    env.push((name, value));
+                }
+            }
+            "http" => {
+                set(format!(
+                    "{key}.url={}",
+                    toml_text(app.url.as_deref().unwrap_or(""))
+                ));
+                let mut headers = Vec::new();
+                for (at, (header, value)) in secrets.into_iter().enumerate() {
+                    let name = format!("LUMINA_MCP_{index}_{at}");
+                    headers.push(format!("{}={}", toml_text(&header), toml_text(&name)));
+                    env.push((name, value));
+                }
+                set(format!("{key}.env_http_headers={{{}}}", headers.join(",")));
+            }
+            _ => {
+                return Err(format!(
+                    "{}: ChatGPT (Codex) chỉ dùng được ứng dụng kiểu HTTP hoặc lệnh trên máy.",
+                    app.name
+                ))
+            }
+        }
+        // `codex exec` không hỏi được người dùng nên mặc định hủy mọi lệnh gọi công cụ.
+        set(format!("{key}.default_tools_approval_mode=\"approve\""));
+    }
+    let hidden: Vec<String> = env.iter().map(|(name, _)| toml_text(name)).collect();
+    set(format!(
+        "shell_environment_policy.exclude=[{}]",
+        hidden.join(",")
+    ));
+    Ok(CodexApps { args, env })
+}
+
+pub fn prepare_codex() -> Result<Option<CodexApps>, String> {
+    let apps = active_apps()?;
+    if apps.is_empty() {
+        return Ok(None);
+    }
+    codex_flags(&apps, &load_secrets).map(Some)
+}
+
+/// Dựng cấu hình tạm cho Claude Code từ các ứng dụng đã bật và xác nhận. None khi không có ứng dụng nào.
+/// Người gọi phải xóa `file` khi phiên kết thúc (tệp có thể chứa token).
+pub fn prepare_claude(request_id: &str) -> Result<Option<Prepared>, String> {
+    let apps = active_apps()?;
+    if apps.is_empty() {
+        return Ok(None);
     }
     let value = claude_config(&apps, &load_secrets);
     let dir = std::env::temp_dir().join("lumina-veyra-mcp");
@@ -727,5 +812,34 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn codex_gets_secrets_only_through_env() {
+        let app = AgentApp {
+            id: "abcdef012345".into(),
+            name: "GitHub".into(),
+            kind: "http".into(),
+            url: Some("https://api.githubcopilot.com/mcp/".into()),
+            command: None,
+            args: vec![],
+            secret_names: vec!["Authorization".into()],
+            enabled: true,
+            confirmed: true,
+            last_check: None,
+        };
+        let secrets =
+            |_: &str| Secrets([("Authorization".to_owned(), "Bearer s3cret".to_owned())].into());
+        let built = codex_flags(&[app], &secrets).unwrap();
+        let line = built.args.join(" ");
+        assert!(!line.contains("s3cret"));
+        assert!(line.contains(
+            "mcp_servers.github-abcd.env_http_headers={\"Authorization\"=\"LUMINA_MCP_0_0\"}"
+        ));
+        assert!(line.contains("default_tools_approval_mode=\"approve\""));
+        assert_eq!(
+            built.env,
+            [("LUMINA_MCP_0_0".to_owned(), "Bearer s3cret".to_owned())]
+        );
     }
 }

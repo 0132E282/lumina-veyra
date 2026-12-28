@@ -23,7 +23,7 @@ try {
   assert.equal(await page.getByLabel('Chế độ AI cho hội thoại này').inputValue(),'write');
   await page.getByText('Quyền AI riêng chưa được áp dụng cho hội thoại này. Nhấn Lưu để áp dụng lựa chọn hiện tại.').waitFor();
   await page.getByRole('button',{name:'Lưu',exact:true}).click();
-  await page.getByRole('status').getByText('Đọc và trả lời',{exact:true}).waitFor();
+  await page.getByRole('status').getByText('Đọc và nhắn tin',{exact:true}).waitFor();
   const config=await page.evaluate(()=>window.configs.at(-1));
   assert.deepEqual(config.accounts,[]);
   assert.deepEqual(config.threads,[{account:'111',threadId:'222',group:true}]);
@@ -31,7 +31,7 @@ try {
   await page.getByText('account',{exact:true}).click();
   await page.getByRole('status').getByText('Chỉ đọc',{exact:true}).waitFor();
   await page.getByText('account',{exact:true}).click();
-  await page.getByRole('status').getByText('Đọc và trả lời',{exact:true}).waitFor();
+  await page.getByRole('status').getByText('Đọc và nhắn tin',{exact:true}).waitFor();
   const scope=JSON.stringify(['zalo:111','group:222']);
   await page.evaluate(scope => { localStorage.setItem('lumina.thread.readonly.v1.'+scope,'1'); window.dispatchEvent(new Event('lumina-account-readonly')); },scope);
   const readOnly=page.getByRole('status').getByText('Chỉ đọc',{exact:true});
@@ -42,7 +42,7 @@ try {
   await page.getByRole('button',{name:'Đóng',exact:true}).click();
   await page.waitForFunction(()=>window.configs.at(-1)?.deniedThreads.some(x=>x.account==='111'&&x.threadId==='222'&&x.group));
   await page.evaluate(scope => {localStorage.removeItem('lumina.thread.readonly.v1.'+scope); window.dispatchEvent(new Event('lumina-account-readonly'));},scope);
-  await page.getByRole('status').getByText('Đọc và trả lời',{exact:true}).waitFor();
+  await page.getByRole('status').getByText('Đọc và nhắn tin',{exact:true}).waitFor();
   await page.getByText('thread',{exact:true}).click();
   await page.getByRole('status').getByText('Chỉ đọc',{exact:true}).waitFor();
   await page.evaluate(scope => { const key='veyra.chat.ai.v1.'+scope; const value=JSON.parse(localStorage.getItem(key)); localStorage.setItem(key,JSON.stringify({...value,confirmedThread:false})); window.dispatchEvent(new StorageEvent('storage',{key})); },scope);

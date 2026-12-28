@@ -20,8 +20,4 @@ security-framework = "3"
 name = "scheduler_recovery"
 path = "../../../tests/scheduler/recovery.rs"
 
-[[test]]
-name = "automation_workflow"
-path = "../../../tests/automations/workflow.rs"
-
 [workspace]

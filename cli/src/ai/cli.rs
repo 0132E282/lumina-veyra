@@ -360,6 +360,29 @@ fn build_args(
     }
 }
 
+/// Cho CLI đúng hai công cụ đọc web; mọi công cụ khác vẫn tắt.
+fn allow_web(provider: Provider, args: &mut Vec<String>) {
+    const WEB_TOOLS: &str = "WebSearch,WebFetch";
+    match provider {
+        Provider::Claude => {
+            if let Some(at) = args.iter().position(|arg| arg == "--tools") {
+                args[at + 1] = WEB_TOOLS.to_owned();
+                args.extend(["--allowedTools".to_owned(), WEB_TOOLS.to_owned()]);
+            }
+        }
+        Provider::Codex => args.insert(0, "--search".to_owned()),
+        Provider::Gemini => {}
+    }
+}
+
+fn without_hook_lines(output: &str) -> String {
+    output
+        .lines()
+        .filter(|line| !line.starts_with("hook: "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn set_error(job: &Job, message: String) {
     let mut state = job.state.lock().unwrap();
     if state.status == "running" {
@@ -392,7 +415,22 @@ fn claude_notice_is_never_a_reply() {
 
 /// Dòng log nội bộ của CLI (ví dụ máy chủ MCP chưa đăng nhập) không phải tiến độ để hiện cho người dùng.
 fn is_log_line(line: &str) -> bool {
-    line.contains(" ERROR ") || line.contains(" WARN ") || line.contains("rmcp::") || line.contains("AuthRequired")
+    line.contains(" ERROR ")
+        || line.contains(" WARN ")
+        || line.contains("rmcp::")
+        || line.contains("AuthRequired")
+}
+
+/// Dòng tiến trình cho người dùng. Codex in cả prompt, hook và đường dẫn ra stderr
+/// nên chỉ lấy bước đã biết, không đưa log thô lên màn hình.
+fn step_label(provider: Provider, line: &str) -> Option<String> {
+    let line = line.trim();
+    if provider == Provider::Codex {
+        return line
+            .starts_with("web search:")
+            .then(|| "Đang tìm trên web…".to_owned());
+    }
+    (!line.is_empty() && !is_log_line(line)).then(|| redact(line).chars().take(140).collect())
 }
 
 fn run_job(
@@ -402,8 +440,11 @@ fn run_job(
     args: Vec<String>,
     prompt: String,
     sandbox: PathBuf,
+    answer_file: Option<PathBuf>,
+    env: Vec<(String, String)>,
 ) {
     let mut command = Command::new(&binary);
+    command.envs(env);
     command
         .args(&args)
         .current_dir(&sandbox)
@@ -468,7 +509,7 @@ fn run_job(
                     if valid > 0 {
                         let chunk = String::from_utf8_lossy(&pending[..valid]).into_owned();
                         pending.drain(..valid);
-                        if provider == Provider::Claude {
+                        if provider == Provider::Claude || answer_file.is_some() {
                             structured.push_str(&chunk);
                             continue;
                         }
@@ -485,6 +526,15 @@ fn run_job(
             if let Some(answer) = claude_result(&structured) {
                 out_job.state.lock().unwrap().text = answer;
             }
+        }
+        if let Some(file) = &answer_file {
+            let answer = std::fs::read_to_string(file).unwrap_or_default();
+            let _ = std::fs::remove_file(file);
+            out_job.state.lock().unwrap().text = if answer.trim().is_empty() {
+                without_hook_lines(&structured)
+            } else {
+                answer
+            };
         }
     });
 
@@ -506,14 +556,12 @@ fn run_job(
                     if provider == Provider::Claude {
                         continue;
                     }
-                    if let Some(line) = chunk
+                    if let Some(step) = chunk
                         .lines()
                         .rev()
-                        .map(str::trim)
-                        .find(|line| !line.is_empty() && !is_log_line(line))
+                        .find_map(|line| step_label(provider, line))
                     {
-                        let short: String = redact(line).chars().take(140).collect();
-                        err_job.state.lock().unwrap().activity = Some(short);
+                        err_job.state.lock().unwrap().activity = Some(step);
                     }
                 }
             }
@@ -1066,9 +1114,10 @@ pub fn ai_cli_start_backend(
     prompt: String,
     use_apps: Option<bool>,
     images: Option<Vec<String>>,
+    web_search: Option<bool>,
 ) -> Result<(), String> {
     ai_cli_start_inner(
-        request_id, provider, model, effort, prompt, use_apps, images,
+        request_id, provider, model, effort, prompt, use_apps, images, web_search,
     )
 }
 
@@ -1080,11 +1129,16 @@ fn ai_cli_start_inner(
     prompt: String,
     use_apps: Option<bool>,
     images: Option<Vec<String>>,
+    web_search: Option<bool>,
 ) -> Result<(), String> {
     if !valid_request_id(&request_id) {
         return Err("Mã yêu cầu AI không hợp lệ.".to_owned());
     }
     let prompt = prompt.trim().to_owned();
+    let web = web_search == Some(true);
+    if web && !matches!(provider.as_str(), "claude" | "codex") {
+        return Err("Tìm trên web chỉ chạy với ChatGPT (Codex) hoặc Claude Code.".to_owned());
+    }
     if prompt.is_empty() || prompt.chars().count() > MAX_PROMPT_CHARS {
         return Err("Nội dung gửi AI phải có từ 1 đến 20.000 ký tự.".to_owned());
     }
@@ -1153,6 +1207,16 @@ fn ai_cli_start_inner(
         .ok_or_else(|| format!("Chưa tìm thấy {} trên máy này.", provider.label()))?;
     let sandbox = sandbox_dir()?;
     let mut args = build_args(provider, &model, effort.as_deref().unwrap_or(""), &sandbox)?;
+    if web {
+        allow_web(provider, &mut args);
+    }
+    // Codex in cả log hook ra stdout nên lấy câu trả lời từ tệp riêng.
+    let answer_file = (provider == Provider::Codex && valid_request_id(&request_id))
+        .then(|| sandbox.join(format!("answer-{request_id}.txt")));
+    if let Some(file) = &answer_file {
+        let at = args.len().saturating_sub(1);
+        args.splice(at..at, ["-o".to_owned(), file.display().to_string()]);
+    }
     // Ảnh đính kèm (data URL) ghi thành tệp tạm trong thư mục chạy AI an toàn rồi truyền cho Codex bằng `--image`; xóa ngay khi phiên kết thúc.
     let mut image_files: Vec<PathBuf> = Vec::new();
     if let Some(list) = images.filter(|list| !list.is_empty()) {
@@ -1187,8 +1251,19 @@ fn ai_cli_start_inner(
     // Ứng dụng cho Agent (MCP): chỉ khi giao diện yêu cầu (khung Agent) và CLI có cờ truyền cấu hình đã kiểm chứng.
     // Hiện chỉ Claude Code (`--mcp-config`); Codex/Gemini chưa hỗ trợ nên không nhận ứng dụng nào.
     let mut temp_config: Option<PathBuf> = None;
+    let mut env: Vec<(String, String)> = Vec::new();
     if use_apps == Some(true) {
-        if provider == Provider::Claude {
+        if provider == Provider::Codex {
+            if let Some(apps) = crate::ai::mcp::prepare_codex()? {
+                let at = args.len().saturating_sub(1);
+                args.splice(at..at, apps.args);
+                // Chỉ nạp ứng dụng đã bật trong app, không kèm máy chủ MCP cấu hình riêng trên máy.
+                if let Some(exec) = args.iter().position(|arg| arg == "exec") {
+                    args.insert(exec + 1, "--ignore-user-config".to_owned());
+                }
+                env = apps.env;
+            }
+        } else if provider == Provider::Claude {
             if !valid_request_id(&request_id) {
                 return Err("Mã yêu cầu AI không hợp lệ.".to_owned());
             }
@@ -1225,7 +1300,16 @@ fn ai_cli_start_inner(
         map.insert(request_id, Arc::clone(&job));
     }
     thread::spawn(move || {
-        run_job(job, provider, binary, args, prompt, sandbox);
+        run_job(
+            job,
+            provider,
+            binary,
+            args,
+            prompt,
+            sandbox,
+            answer_file,
+            env,
+        );
         // Cấu hình tạm có thể chứa token: xóa ngay khi phiên kết thúc.
         if let Some(file) = temp_config {
             let _ = std::fs::remove_file(file);
@@ -1319,7 +1403,9 @@ mod tests {
         let sandbox = Path::new("/tmp/x");
         let claude = build_args(Provider::Claude, "sonnet", "high", sandbox).unwrap();
         assert!(claude.windows(2).any(|w| w == ["--effort", "high"]));
-        assert!(is_log_line("2026-12-28T16:28:36Z ERROR rmcp::transport::worker: worker quit"));
+        assert!(is_log_line(
+            "2026-12-28T16:28:36Z ERROR rmcp::transport::worker: worker quit"
+        ));
         assert!(!is_log_line("Đang đọc tệp"));
         let codex = build_args(Provider::Codex, "", "low", sandbox).unwrap();
         assert!(codex.iter().any(|a| a == "model_reasoning_effort=\"low\""));
@@ -1337,5 +1423,26 @@ mod tests {
     fn extracts_openai_text() {
         let value = serde_json::json!({"output": [{"type": "message", "content": [{"type": "output_text", "text": "xin chào"}]}]});
         assert_eq!(extract_openai_text(&value), "xin chào");
+    }
+
+    #[test]
+    fn web_search_opens_only_web_tools_and_hook_lines_are_dropped() {
+        let sandbox = Path::new("/tmp/x");
+        let mut claude = build_args(Provider::Claude, "sonnet", "", sandbox).unwrap();
+        allow_web(Provider::Claude, &mut claude);
+        let at = claude.iter().position(|a| a == "--tools").unwrap();
+        assert_eq!(claude[at + 1], "WebSearch,WebFetch");
+        let mut codex = build_args(Provider::Codex, "", "low", sandbox).unwrap();
+        allow_web(Provider::Codex, &mut codex);
+        assert_eq!(codex[0], "--search");
+        assert_eq!(
+            without_hook_lines("hook: Stop Completed\nXin chào"),
+            "Xin chào"
+        );
+        assert_eq!(step_label(Provider::Codex, "hook: Stop Completed"), None);
+        assert_eq!(
+            step_label(Provider::Codex, "web search: https://x.vn").as_deref(),
+            Some("Đang tìm trên web…")
+        );
     }
 }

@@ -56,15 +56,15 @@ export function aiSourceLabel(): string | null {
 }
 
 /** Gọi model AI đã chọn trong Cài đặt, chạy nền (không qua khung Agent) và trả về nguyên văn câu trả lời. */
-export async function askModel(prompt: string, signal: AbortSignal): Promise<string> {
+export async function askModel(prompt: string, signal: AbortSignal, web = false): Promise<string> {
   const ai = getAiState();
   const option = modelOption(ai.model);
   const ready = isModelReady(ai.providers, option);
   const browserKey = getBrowserGoogleKey();
-  if (!ready && browserKey) return googleChat(browserKey, prompt, signal);
+  if (!ready && browserKey && !web) return googleChat(browserKey, prompt, signal);
   if (!option || !ready) throw new Error('Chưa kết nối AI. Kết nối ở Cài đặt.');
   const requestId = crypto.randomUUID();
-  await startChat(requestId, option, ai.effort, prompt, false);
+  await startChat(requestId, option, ai.effort, prompt, false, [], web);
   const started = Date.now();
   for (;;) {
     if (signal.aborted) {

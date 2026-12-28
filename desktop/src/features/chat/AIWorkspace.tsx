@@ -15,11 +15,31 @@ import {
 } from '@/features/ai/aiCli';
 import { DraftReview } from '@/features/chat/DraftReview';
 import { ModelPicker } from '@/features/chat/ModelPicker';
-import { commands, parseCommand, parseMention } from '@/features/chat/ai-commands';
+import { collect } from '@/features/chat/actions/check';
+import { isImage, pickFiles, readAttachments } from '@/features/chat/attachments';
+import { useDropPaste } from '@/components/useDropPaste';
+import { StagedFilesBar, useStagedFiles } from '@/features/inbox/StagedFiles';
+import { VoiceMode } from '@/features/chat/VoiceMode';
+import { ABILITIES, asksForFile, FILE_HINT } from '@/features/chat/answer-files';
+import { TurnSteps } from '@/features/chat/TurnSteps';
+import { TypedAnswer } from '@/features/chat/TypedAnswer';
+import { asksToCompose, commands, parseCommand, parseMention } from '@/features/chat/ai-commands';
 import { removeChat, searchChats } from '@/features/chat/ai-history';
 import { clearSubmittedDraft, composerDraft, draftSession, moveComposerDraft } from '@/features/chat/ai-draft';
 import { googleChat } from '@/features/chat/googleChat';
-import { agentReplyText, RichMessageText } from '@/features/inbox/RichMessageText';
+import { agentReplyText } from '@/features/inbox/RichMessageText';
+import { WorkPanel } from './WorkPanel';
+import { NewProjectDialog } from './NewProjectDialog';
+import { loadWork, WORK_KEY, type Work } from './work';
+import { looksLikeAutomation, parseJob, planJob } from './planner';
+import { isRetry, readIntent, wantsWeb, typedTarget, type AiJob, type Intent } from './jobs';
+import { firstRun, passedToday } from './schedule';
+import { actionFor } from './actions';
+import { markSent, report, stamp } from './actions/runtime';
+import { info } from './catalog';
+import { confirmDialog } from '@/shared/confirm';
+import { canRead, needsData, parseCall, planPrompt, readOne, runRead } from './ai-read';
+import { askModel } from '@/features/agent/suggestReplies';
 import { type AIStart, type Source, findSources, sourceSnapshot, subscribeSources } from '@/features/inbox/ai-sources';
 import { buildPrompt } from '@/prompts/build';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -28,6 +48,7 @@ type Turn = {
   targetId?: string;
   reference?: string;
   writing?: boolean;
+  steps?: string[];
   sent?: boolean;
   question: string;
   answer: string;
@@ -35,7 +56,7 @@ type Turn = {
   time: number;
   error?: string;
 };
-type Chat = { id: string; turns: Turn[] };
+type Chat = { id: string; turns: Turn[]; project?: string };
 const suggestions = [
   { icon: 'file', label: 'Viết nội dung', hint: 'Soạn một bài đăng', prompt: 'Viết một bài đăng về ' },
   { icon: 'bolt', label: 'Lên ý tưởng', hint: 'Gợi ý 5 hướng mới', prompt: 'Gợi ý 5 ý tưởng cho ' },
@@ -45,6 +66,9 @@ const suggestions = [
     hint: 'Rút gọn thành các ý chính',
     prompt: 'Tóm tắt các ý chính trong văn bản sau\n',
   },
+  { icon: 'monitor', label: 'Làm PowerPoint', hint: 'Tạo tệp trình chiếu', prompt: 'Làm file PowerPoint về ' },
+  { icon: 'tasks', label: 'Làm bảng Excel', hint: 'Tạo tệp bảng tính', prompt: 'Làm file Excel về ' },
+  { icon: 'search', label: 'Tìm trên web', hint: 'Tra cứu kèm link', prompt: 'Tìm trên Google ' },
 ] as const;
 // Nút trong trang: bỏ kiểu mặc định của trình duyệt; "!" để thắng quy tắc button { font-size } không nằm trong layer.
 const reset = 'cursor-pointer text-inherit [font:inherit]! disabled:cursor-default';
@@ -155,6 +179,17 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   const mirror = useRef<HTMLDivElement>(null);
   const start = sourceId && tag ? draft.indexOf(tag) : -1;
   const end = start + tag.length;
+  const staging = useStagedFiles(undefined, selected ?? '');
+  const picker = useRef<HTMLInputElement>(null);
+  // Thời điểm mở chế độ nói; 0 là đang gõ chữ.
+  const [talking, setTalking] = useState(0);
+  const [spoken, setSpoken] = useState('');
+  function takeFiles(files: File[]) {
+    const { accepted, refused } = pickFiles(files, staging.staged.filter(isImage).length);
+    if (accepted.length) staging.add(accepted);
+    setWarning(refused);
+  }
+  const drop = useDropPaste({ onFiles: takeFiles });
   const plain = start < 0 ? draft : draft.slice(0, start) + draft.slice(end);
   const command = parseCommand(plain);
   const commandText = command.instruction || command.local ? (draft.match(/^\s*\/\w+/)?.[0] ?? '') : '';
@@ -222,6 +257,14 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   const [details, setDetails] = useState(false);
   const [history, setHistory] = useState(() => window.innerWidth > 800);
   const [progress, setProgress] = useState('');
+  /** true: khung chính hiện trang Công việc thay cho khung trò chuyện. */
+  const [showTasks, setShowTasks] = useState(false);
+  const [work, setWork] = useState(() => loadWork(localStorage, WORK_KEY));
+  /** Project của cuộc trò chuyện mới đang soạn; cuộc đã lưu thì theo `chat.project`. */
+  const [draftProject, setDraftProject] = useState('');
+  /** Đang mở popup tạo project. */
+  const [naming, setNaming] = useState(false);
+  const project = chat ? (chat.project ?? '') : draftProject;
   const [warning, setWarning] = useState('');
   const last = chat?.turns.at(-1);
   const connect = useRef<HTMLDialogElement>(null);
@@ -268,7 +311,44 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // Cửa sổ Chat AI riêng cũng sửa danh sách này: nạp lại để không bật lại việc đã tắt.
+  useEffect(() => {
+    const reload = () => setWork(loadWork(localStorage, WORK_KEY));
+    window.addEventListener('storage', reload);
+    return () => window.removeEventListener('storage', reload);
+  }, []);
+  function saveWork(next: Work) {
+    setWork(next);
+    try {
+      localStorage.setItem(WORK_KEY, JSON.stringify(next));
+    } catch {
+      setWarning('Không thể lưu trên máy.');
+    }
+  }
+  /** Cuộc trò chuyện mới, trong một project hoặc ngoài mọi project. */
+  function newChatIn(name: string) {
+    setDraftProject(name);
+    open('');
+  }
+  function createProject(name: string) {
+    setNaming(false);
+    if (!work.projects.includes(name)) saveWork({ ...work, projects: [...work.projects, name] });
+    newChatIn(name);
+  }
+  async function removeProject(name: string) {
+    if (
+      !(await confirmDialog(`Xóa project “${name}”? Cuộc trò chuyện và công việc được giữ lại, chỉ bỏ khỏi project.`))
+    )
+      return;
+    saveWork({
+      projects: work.projects.filter((item) => item !== name),
+      tasks: work.tasks.map((task) => (task.project === name ? { ...task, project: '' } : task)),
+    });
+    save(chats.map((item) => (item.project === name ? { ...item, project: undefined } : item)));
+    if (draftProject === name) setDraftProject('');
+  }
   function open(id: string) {
+    setShowTasks(false);
     select(id);
     const entry = composerDraft(session, id);
     setSourceIdState(entry.sourceId);
@@ -279,30 +359,93 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     input.current?.focus();
     requestAnimationFrame(() => input.current?.setSelectionRange(entry.cursor, entry.cursor));
   }
-  /** Câu giao việc (“mỗi ngày 17h gửi báo cáo…”) thì cài vào Automation; trả false để chat như thường. */
-  async function assignTask() {
-    const { looksLikeTask, planTask, runCall } = await import('@/features/automation/chatTask');
-    const last = chat?.turns.at(-1);
-    const followUp = last?.model === 'Automation';
-    if (!ready || (!followUp && !looksLikeTask(plain))) return false;
-    const controller = new AbortController();
-    job.current = controller;
-    setProgress('Đang hiểu yêu cầu…');
-    try {
-      const call = await planTask(plain, followUp ? `${last.question}\n${last.answer}` : '', controller.signal);
-      if (!call) return false;
-      const answer = await runCall(call);
+  /** Giao việc cho AI. App tự làm và trả lời, không hỏi AI để tránh nói đã làm khi chưa làm. */
+  async function assign(intent: Intent, plain: string, source: Source | undefined) {
+    const answerWith = (answer: string) => {
       const id = chat?.id ?? crypto.randomUUID();
-      const turn: Turn = { question: plain.trim(), answer, model: 'Automation', time: Date.now() };
+      const reference = source ? '@' + source.name + ' · ' + source.owner : undefined;
+      const question = [reference, plain.trim()].filter(Boolean).join(' ');
+      const turn: Turn = { question, reference, answer, model: 'Công việc', time: Date.now() };
+      const turns = [...(chat?.turns ?? []), turn];
       if (!chat) moveComposerDraft(session, selectedRef.current, id);
       select(id);
-      setWarning('');
-      save([{ id, turns: [...(chat?.turns ?? []), turn] }, ...chats.filter((item) => item.id !== id)]);
       replaceDraft('');
-      return true;
-    } catch {
-      // Không đọc được ý định thì để luồng chat thường xử lý và báo lỗi.
-      return controller.signal.aborted;
+      setSourceId('');
+      setTag('');
+      save([{ id, turns, ...(project && { project }) }, ...chats.filter((item) => item.id !== id)]);
+      // Viết thêm vào đúng lượt này; đoạn chat đã bị xóa thì bỏ qua.
+      return (patch: Partial<Turn>) =>
+        setChats((current) => {
+          const next = current.map((item) =>
+            item.id === id
+              ? { ...item, turns: item.turns.map((old) => (old.time === turn.time ? { ...old, ...patch } : old)) }
+              : item,
+          );
+          storage(storageKey).setItem(storageKey, JSON.stringify(next));
+          return next;
+        });
+    };
+    if (intent.kind === 'error') return answerWith('Chưa giao được việc. ' + intent.error);
+    const instruction = plain.trim().slice(0, 2000);
+    let job: AiJob;
+    try {
+      job = await actionFor(intent.kind).create({ intent, source, instruction });
+    } catch (error) {
+      return answerWith('Chưa giao được việc. ' + (error instanceof Error ? error.message : String(error)));
+    }
+    const { label, trigger, risky } = info(job);
+    const summary = `${label}: ${trigger}\nTheo yêu cầu: ${instruction}`;
+    // Mỗi hội thoại chỉ một việc tự trả lời, để một tin không bị trả lời hai lần.
+    const key = (item: AiJob) => (item.kind === 'reply' ? 'reply:' + item.to : JSON.stringify(item));
+    if (work.tasks.some((task) => !task.done && task.ai && key(task.ai) === key(job)))
+      return answerWith('Việc này đã được giao rồi, xem ở mục Công việc.');
+    if (risky && !(await confirmDialog(`Giao AI làm, không hỏi lại trước mỗi lần gửi?\n\n${summary}`))) return;
+    const task = {
+      id: crypto.randomUUID(),
+      title: instruction.slice(0, 200),
+      project,
+      mine: true,
+      done: false,
+      from: '',
+      ai: job,
+    };
+    const now = new Date();
+    let note =
+      'Chỉ trả lời tin đến từ bây giờ; trong nhóm chỉ khi được nhắc tên. Messenger chỉ tự trả lời khi hội thoại đã được mở trong Hộp thư.';
+    if (job.kind === 'watch') note = 'Chỉ tính tin đến từ bây giờ.';
+    else if (job.kind !== 'reply') {
+      note = `Lần đầu: ${firstRun(job.when, now)}.`;
+      // Giờ hôm nay đã qua: đánh dấu để không chạy bù ngay khi vừa tạo.
+      if (passedToday(job.when.time, now)) markSent(task.id, now.toDateString());
+    } else if (source?.last) markSent(task.id, stamp(source.last));
+    saveWork({ ...work, tasks: [...work.tasks, task] });
+    const assigned = `Đã giao, xem ở mục Công việc.\n${summary}\n${note} App phải đang chạy.`;
+    const update = answerWith(assigned);
+    if (job.kind === 'check') await runNow(task.id, job, assigned, update);
+  }
+
+  /** Việc chỉ đọc chạy luôn lần đầu và hiện từng bước đang làm. */
+  async function runNow(
+    taskId: string,
+    check: Extract<AiJob, { kind: 'check' }>,
+    head: string,
+    update: (patch: Partial<Turn>) => void,
+  ) {
+    const controller = new AbortController();
+    job.current = controller;
+    const steps = ['Tạo lịch'];
+    const finish = (tail: string) => update({ answer: `${head}\n\n${tail}`, steps: [...steps] });
+    try {
+      const text = await collect(check, sourceSnapshot()?.() ?? [], controller.signal, (name) => {
+        steps.push(name);
+        setProgress(name + '…');
+        update({ steps: [...steps] });
+      });
+      if (controller.signal.aborted) return;
+      report(taskId, text);
+      finish(text);
+    } catch (error) {
+      finish(controller.signal.aborted ? 'Đã dừng.' : error instanceof Error ? error.message : String(error));
     } finally {
       job.current = null;
       setProgress('');
@@ -311,6 +454,14 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
 
   async function send() {
     if (job.current) return;
+    if (command.name === 'clear') {
+      // Đoạn cũ vẫn nằm trong lịch sử; chỉ bắt đầu lại ngữ cảnh.
+      replaceDraft('');
+      setSourceId('');
+      setTag('');
+      staging.staged.forEach(() => staging.remove(0));
+      return newChatIn(project);
+    }
     if (parseMention(plain) || (sourceId && (!source || start < 0))) {
       setWarning('Chọn lại hồ sơ hoặc nhóm trong danh sách @.');
       return;
@@ -327,29 +478,105 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       if (!source) replaceDraft('/' + command.name + ' @');
       return;
     }
-    if (!command.name && !source && (await assignTask())) return;
     if (command.name && !command.instruction) {
       setWarning('Gõ / để xem các lệnh hỗ trợ.');
       return;
     }
-    if (!command.task && !(source && command.instruction)) {
+    const files = staging.staged;
+    const typed = source || command.name ? undefined : typedTarget(plain, sourceSnapshot()?.() ?? []);
+    const to = source ?? typed?.row;
+    const said = typed?.rest ?? plain;
+    const intent = command.name || files.length ? undefined : readIntent(said, !!to, new Date());
+    if (intent) return assign(intent, said, to);
+    // Câu giao việc viết kiểu khác: cho AI chọn sự kiện và hành động trong danh mục của app.
+    if (!command.name && !files.length && looksLikeAutomation(said) && ((ready && option) || google)) {
+      const planning = new AbortController();
+      job.current = planning;
+      setProgress('Đang hiểu yêu cầu…');
+      try {
+        const answer = await askModel(planJob(said, to?.name, new Date()), planning.signal);
+        const planned = parseJob(answer, said);
+        if (planned) return assign(planned, said, to);
+      } catch {
+        /* AI không trả lời được thì xử lý như câu thường. */
+      } finally {
+        job.current = null;
+        setProgress('');
+      }
+      if (planning.signal.aborted) return;
+    }
+    if (!command.name && !files.length && isRetry(plain)) {
+      // Lấy lại yêu cầu lên lịch gần nhất trong đoạn chat này, kèm người đã chọn bằng @.
+      const rows = sourceSnapshot()?.() ?? [];
+      for (const turn of [...(chat?.turns ?? [])].reverse()) {
+        const asked = turn.question.slice(turn.reference?.length ?? 0).trim();
+        const again = readIntent(asked, !!turn.reference, new Date());
+        if (!again) continue;
+        const target = source ?? rows.find((row) => '@' + row.name + ' · ' + row.owner === turn.reference);
+        return assign(again, asked, target);
+      }
+      return setWarning('Chưa thấy yêu cầu nào để làm lại. Ví dụ: @người lên lịch 6h sáng hàng ngày chúc…');
+    }
+    const compose = !!source?.send && !command.name && asksToCompose(plain);
+    const instruction = compose ? 'write' : command.instruction;
+    if (!command.task && !files.length && !(source && instruction)) {
       setWarning('Nhập yêu cầu cần soạn.');
       return;
     }
-    const reference = source && '@' + source.name + ' · ' + source.owner;
-    const question = [reference, plain.trim()].filter(Boolean).join(' ');
     // Dựng prompt trước (CLI kiểm tra cả độ dài); giữ chỗ để không gửi hai lần trong lúc chờ.
     const controller = new AbortController();
     job.current = controller;
     let prompt: string;
+    let reference = source && '@' + source.name + ' · ' + source.owner;
+    let question: string;
+    let images: string[] = [];
     try {
+      // Quyền đọc theo tài khoản rồi tới hội thoại. @ đọc một hội thoại, không @ thì AI chọn hàm truy vấn.
+      if (source && !canRead(localStorage, source)) {
+        setWarning('AI chưa được đọc hội thoại này. Hãy bật trong Cài đặt tài khoản hoặc hội thoại.');
+        return;
+      }
+      const reading = source && readOne(source, command.task);
+      let task = command.task || (files.length ? 'Đọc tệp đính kèm và tóm tắt.' : '');
+      const attached = await readAttachments(files);
+      images = attached.images;
+      if (images.length && (google || option?.provider !== 'codex')) {
+        setWarning('Ảnh chỉ đính kèm được khi chọn ChatGPT (Codex).');
+        return;
+      }
+      if (project) {
+        const todo = work.tasks.filter((item) => item.project === project && !item.done).map((item) => item.title);
+        task +=
+          `\n\nĐang làm việc trong project “${project}”.` +
+          (todo.length ? `\nViệc chưa xong: ${todo.slice(0, 30).join('; ')}` : '');
+      }
+      const last = chat?.turns.at(-1);
+      const followUp = !!last?.reference && /^(Đọc|Xem danh sách) /.test(last.reference);
+      if (!source && ((ready && option) || google) && (followUp || needsData(plain))) {
+        setProgress('Đang tìm dữ liệu…');
+        const previous = followUp ? `${last.question}\n${last.answer}` : '';
+        const call = parseCall(await askModel(planPrompt(plain, previous), controller.signal));
+        const found = runRead(call, snapshot?.() ?? [], localStorage);
+        if (found) {
+          reference = found.label;
+          task += found.text;
+        }
+      }
+      // Lịch và việc gửi tin do app làm; AI trong chat không được nhận là đã làm.
+      if (!command.name) task += '\n\n(Câu này chưa tạo lịch và chưa gửi gì: đừng nói là đã làm.)';
+      task += attached.text;
+      if (!command.name) task += ABILITIES;
+      if (asksForFile(plain)) task += FILE_HINT;
+      question = [reference, plain.trim(), ...files.map((file) => `📎 ${file.name || 'ảnh'}`)]
+        .filter(Boolean)
+        .join(' ');
       prompt = await buildPrompt({
         kind: 'workspace_chat',
         history: (chat?.turns ?? []).map(({ question, answer, error }) => ({ question, answer, error })),
-        command: command.instruction,
-        task: command.task,
-        ...(source && {
-          source: { name: source.name, group: source.group, info: source.info, lines: source.lines },
+        command: instruction,
+        task,
+        ...(reading && {
+          source: { name: reading.name, group: reading.group, info: reading.info, lines: reading.lines },
         }),
       });
     } catch (error) {
@@ -357,6 +584,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       return;
     } finally {
       job.current = null;
+      setProgress('');
     }
     if (controller.signal.aborted) return;
     if (!ready || (!option && !google)) {
@@ -370,28 +598,39 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     const turn: Turn = {
       targetId: source?.id,
       reference,
-      writing: command.name === 'message' || command.name === 'write',
+      writing: compose || command.name === 'message' || command.name === 'write',
       question,
       answer: '',
       model: option?.label ?? 'Gemini',
       time: Date.now(),
     };
     const next = (answer: string, error?: string) => [
-      { id, turns: [...(chat?.turns ?? []), { ...turn, answer, error }] },
+      { id, turns: [...(chat?.turns ?? []), { ...turn, answer, error }], ...(project && { project }) },
       ...chats.filter((chat) => chat.id !== id),
     ];
     if (!chat) moveComposerDraft(session, selectedRef.current, id);
     select(id);
     setWarning('');
     setProgress('Đang gửi…');
+    files.forEach(() => staging.remove(0));
     setChats(next(''));
     let answer = '';
+    const steps = reference ? [`Đọc dữ liệu: ${reference}`] : [];
+    const record = (name: string) => {
+      if (steps.at(-1) === name) return;
+      steps.push(name);
+      turn.steps = [...steps];
+      setChats(next(answer));
+    };
+    // Chỉ mở web khi câu cần, và đoạn chat chưa chứa tin nhắn hay dữ liệu riêng nào.
+    const clean = !reference && !(chat?.turns ?? []).some((old) => old.reference || old.model === 'Công việc');
+    const web = clean && [plain, ...(chat?.turns ?? []).map((old) => old.question)].some(wantsWeb);
     try {
       if (google) {
         setProgress('Đang suy nghĩ…');
         answer = await googleChat(google, prompt, controller.signal);
       } else if (option) {
-        await startChat(request, option, ai.effort, prompt);
+        await startChat(request, option, ai.effort, prompt, clean && !files.length, images, web);
         const stop = () => {
           void cancelChat(request).catch(() => undefined);
         };
@@ -406,7 +645,9 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
           }
           if (result.status === 'done') break;
           if (result.status !== 'running') throw new Error(result.error || 'Đã dừng phản hồi.');
-          setProgress(result.activity || (answer ? 'Đang trả lời…' : 'Đang suy nghĩ…'));
+          const known = result.activity?.startsWith('Đang ') ? result.activity.replace('…', '') : '';
+          record(known || (answer ? 'Viết câu trả lời' : 'Suy nghĩ'));
+          setProgress(known ? `${known}…` : answer ? 'Đang trả lời…' : 'Đang suy nghĩ…');
           await new Promise((resolve) => setTimeout(resolve, 450));
         }
       }
@@ -428,6 +669,12 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       setProgress('');
     }
   }
+
+  useEffect(() => {
+    if (!spoken || draft !== spoken) return;
+    setSpoken('');
+    void send();
+  }, [spoken, draft]);
 
   function continueWriting(turn: Turn) {
     const row = turn.targetId ? byId.get(turn.targetId) : undefined;
@@ -456,6 +703,56 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     if (!history) setHistory(true);
     open(id);
   }
+  const chatRow = (chat: Chat) => (
+    <div
+      key={chat.id}
+      className={
+        'group/row relative flex min-h-[52px] flex-none items-center rounded-[10px] pr-1 ' +
+        (chat.id === selected
+          ? "bg-(--blue-soft) before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-[3px] before:bg-(--blue) before:content-['']"
+          : 'bg-transparent hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)]')
+      }
+    >
+      <button
+        className={
+          btn +
+          ' min-w-0 flex-1 flex-col items-start justify-center gap-0.5 py-2 pr-2 pl-3.5 text-left focus-visible:outline-2 focus-visible:outline-(--blue) focus-visible:-outline-offset-2'
+        }
+        disabled={busy}
+        title={chat.turns[0]!.question}
+        aria-current={chat.id === selected ? 'true' : undefined}
+        onClick={() => open(chat.id)}
+      >
+        <span
+          className={'block w-full truncate ' + (chat.id === selected ? 'font-semibold text-(--blue)' : 'font-medium')}
+        >
+          {chat.turns[0]!.question}
+        </span>
+        <em className="block w-full truncate text-xs not-italic text-(--muted)">
+          {new Date(chat.turns[chat.turns.length - 1]!.time).toLocaleString('vi-VN', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          })}{' '}
+          · {chat.turns.length} lượt
+        </em>
+      </button>
+      <button
+        className={
+          btn +
+          ' relative z-1 size-8 min-w-8 flex-none px-0 py-0 text-(--muted) hover:enabled:bg-[color-mix(in_srgb,var(--danger,#d93025)_12%,transparent)] hover:enabled:text-[var(--danger,#d93025)] group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:outline-2 focus-visible:outline-(--blue) focus-visible:-outline-offset-2 ' +
+          (chat.id === selected ? 'opacity-75' : 'opacity-50')
+        }
+        disabled={busy}
+        title={busy ? 'Đang trả lời, hãy dừng trước khi xóa' : 'Xóa cuộc trò chuyện'}
+        aria-label={'Xóa cuộc trò chuyện: ' + chat.turns[0]!.question}
+        onClick={() => setConfirming(chat.id)}
+      >
+        <Icon name="trash" size={15} />
+      </button>
+    </div>
+  );
   return (
     <main className="relative flex h-dvh bg-(--surface) text-sm text-(--ink) [--soft:#f2f5fa] [--composer:min(800px,calc(100%_-_48px))] max-[600px]:[--composer:calc(100%_-_28px)] dark:[--soft:#1d1d20]">
       {history && (
@@ -470,18 +767,18 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
             <button
               className={
                 reset +
-                ' inline-flex min-h-[43px] min-w-0 flex-1 items-center justify-center gap-[9px] rounded-[10px] border-0 bg-(--blue-soft) px-3 py-2 font-semibold text-(--blue) hover:enabled:bg-[color-mix(in_srgb,var(--blue)_16%,var(--surface))] disabled:opacity-50'
+                ' inline-flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border-0 bg-(--blue-soft) px-2.5 py-1 text-[13px]! font-semibold text-(--blue) hover:enabled:bg-[color-mix(in_srgb,var(--blue)_16%,var(--surface))] disabled:opacity-50'
               }
               disabled={busy}
-              onClick={() => open('')}
+              onClick={() => newChatIn('')}
             >
-              <Icon name="plus" />
+              <Icon name="plus" size={15} />
               Cuộc trò chuyện mới
             </button>
             <button
               className={
                 reset +
-                ' inline-flex min-h-[43px] w-[43px] flex-none items-center justify-center rounded-[10px] border border-(--line) bg-(--surface) p-0 text-(--muted) hover:enabled:bg-[color-mix(in_srgb,var(--ink)_7%,var(--surface))] hover:enabled:text-(--ink) ' +
+                ' inline-flex min-h-9 w-9 flex-none items-center justify-center rounded-lg border border-(--line) bg-(--surface) p-0 text-(--muted) hover:enabled:bg-[color-mix(in_srgb,var(--ink)_7%,var(--surface))] hover:enabled:text-(--ink) ' +
                 focusRing
               }
               aria-label="Tìm cuộc trò chuyện"
@@ -489,65 +786,76 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
               aria-haspopup="dialog"
               onClick={() => setSearching(true)}
             >
-              <Icon name="search" size={18} />
+              <Icon name="search" size={15} />
             </button>
           </div>
-          {!!chats.length && (
-            <small className="mt-[22px] mr-2.5 mb-2 ml-2.5 text-[13px] font-semibold text-(--muted)">Gần đây</small>
-          )}
+          <button
+            className={
+              btn +
+              ' ' +
+              tint +
+              ' mt-3 min-h-10 justify-start aria-[current=page]:bg-(--blue-soft) aria-[current=page]:font-semibold aria-[current=page]:text-(--blue)'
+            }
+            aria-current={showTasks ? 'page' : undefined}
+            onClick={() => {
+              setShowTasks(true);
+              if (window.innerWidth <= 800) setHistory(false);
+            }}
+          >
+            <Icon name="tasks" />
+            Công việc
+          </button>
           <nav className="flex flex-1 flex-col gap-1 overflow-auto border-b border-(--line)">
-            {chats.map((chat) => (
-              <div
-                key={chat.id}
-                className={
-                  'group/row relative flex min-h-[52px] flex-none items-center rounded-[10px] pr-1 ' +
-                  (chat.id === selected
-                    ? "bg-(--blue-soft) before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-[3px] before:bg-(--blue) before:content-['']"
-                    : 'bg-transparent hover:bg-[color-mix(in_srgb,var(--ink)_5%,transparent)]')
-                }
+            <div className="flex items-center justify-between pr-1">
+              <small className="mt-3 mb-1 ml-2.5 text-[13px] font-semibold text-(--muted)">Projects</small>
+              <button
+                className={headerBtn}
+                aria-label="Project mới"
+                title="Project mới"
+                onClick={() => setNaming(true)}
               >
-                <button
-                  className={
-                    btn +
-                    ' min-w-0 flex-1 flex-col items-start justify-center gap-0.5 py-2 pr-2 pl-3.5 text-left focus-visible:outline-2 focus-visible:outline-(--blue) focus-visible:-outline-offset-2'
-                  }
-                  disabled={busy}
-                  title={chat.turns[0]!.question}
-                  aria-current={chat.id === selected ? 'true' : undefined}
-                  onClick={() => open(chat.id)}
-                >
-                  <span
+                <Icon name="plus" size={15} />
+              </button>
+            </div>
+            {work.projects.map((name) => (
+              <div key={name} className="flex flex-none flex-col gap-1">
+                <div className="group/project flex items-center">
+                  <button
                     className={
-                      'block w-full truncate ' + (chat.id === selected ? 'font-semibold text-(--blue)' : 'font-medium')
+                      btn +
+                      ' ' +
+                      tint +
+                      ' min-h-9 min-w-0 flex-1 justify-start' +
+                      (name === project && !showTasks ? ' font-semibold text-(--blue)' : '')
                     }
+                    disabled={busy}
+                    aria-expanded={name === project}
+                    onClick={() => newChatIn(name)}
                   >
-                    {chat.turns[0]!.question}
-                  </span>
-                  <em className="block w-full truncate text-xs not-italic text-(--muted)">
-                    {new Date(chat.turns[chat.turns.length - 1]!.time).toLocaleString('vi-VN', {
-                      day: '2-digit',
-                      month: '2-digit',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}{' '}
-                    · {chat.turns.length} lượt
-                  </em>
-                </button>
-                <button
-                  className={
-                    btn +
-                    ' relative z-1 size-8 min-w-8 flex-none px-0 py-0 text-(--muted) hover:enabled:bg-[color-mix(in_srgb,var(--danger,#d93025)_12%,transparent)] hover:enabled:text-[var(--danger,#d93025)] group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:outline-2 focus-visible:outline-(--blue) focus-visible:-outline-offset-2 ' +
-                    (chat.id === selected ? 'opacity-75' : 'opacity-50')
-                  }
-                  disabled={busy}
-                  title={busy ? 'Đang trả lời, hãy dừng trước khi xóa' : 'Xóa cuộc trò chuyện'}
-                  aria-label={'Xóa cuộc trò chuyện: ' + chat.turns[0]!.question}
-                  onClick={() => setConfirming(chat.id)}
-                >
-                  <Icon name="trash" size={15} />
-                </button>
+                    <Icon name="content" size={16} />
+                    <span className="truncate">{name}</span>
+                  </button>
+                  <button
+                    className={
+                      btn +
+                      ' flex-none text-(--muted) opacity-50 group-hover/project:opacity-100 focus-visible:opacity-100'
+                    }
+                    disabled={busy}
+                    aria-label={'Xóa project: ' + name}
+                    onClick={() => void removeProject(name)}
+                  >
+                    <Icon name="trash" size={15} />
+                  </button>
+                </div>
+                {name === project && (
+                  <div className="flex flex-col gap-1 pl-4">
+                    {chats.filter((item) => item.project === name).map(chatRow)}
+                  </div>
+                )}
               </div>
             ))}
+            <small className="mt-3 mb-1 ml-2.5 text-[13px] font-semibold text-(--muted)">Gần đây</small>
+            {chats.filter((item) => !item.project || !work.projects.includes(item.project)).map(chatRow)}
           </nav>
           <button
             className={btn + ' ' + tint + ' mt-3 min-h-10 justify-start'}
@@ -559,7 +867,17 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
           </button>
         </aside>
       )}
-      <section className="flex min-w-0 flex-1 flex-col">
+      {naming && <NewProjectDialog onCreate={createProject} onCancel={() => setNaming(false)} />}
+      {showTasks && (
+        <WorkPanel work={work} onSave={saveWork} onShowHistory={history ? undefined : () => setHistory(true)} />
+      )}
+      <section
+        {...drop.handlers}
+        data-dragging={drop.dragging || undefined}
+        className="relative flex min-w-0 flex-1 flex-col"
+        hidden={showTasks}
+        style={showTasks ? { display: 'none' } : undefined}
+      >
         <header className={panelHeader + ' justify-start px-[18px] max-[600px]:px-1.5'}>
           {!history && (
             <button className={headerBtn} aria-label="Hiện lịch sử" onClick={() => setHistory(true)}>
@@ -575,6 +893,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
               <ModelPicker workspace onConnect={() => connect.current?.showModal()} />
             </fieldset>
           )}
+          {project && <strong className="ml-2 min-w-0 truncate">{project}</strong>}
           <div className="ml-auto flex gap-1">
             {!history && (
               <button
@@ -582,7 +901,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
                 aria-label="Mở cuộc trò chuyện mới"
                 title="Cuộc trò chuyện mới"
                 disabled={busy}
-                onClick={() => open('')}
+                onClick={() => newChatIn(project)}
               >
                 <Icon name="plus" />
               </button>
@@ -638,11 +957,14 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
                     </div>
                     <div className="flex max-w-[95%] items-start gap-2.5 self-start">
                       <img className="mt-2 size-6 flex-none object-contain" src="/logo.svg" alt="" />
-                      <div className={bubble + ' min-w-0 bg-(--soft) empty:hidden'}>
+                      <div className="min-w-0 py-2 text-[15px] leading-[1.6] wrap-anywhere whitespace-pre-wrap empty:hidden">
+                        {turn.steps && turn.steps.length > 0 && (
+                          <TurnSteps steps={turn.steps} running={busy && turn === last} />
+                        )}
                         {turn.answer ? (
-                          <RichMessageText text={agentReplyText(turn.answer)} />
+                          <TypedAnswer id={turn.time} text={agentReplyText(turn.answer)} />
                         ) : (
-                          turn === last && progress
+                          turn === last && progress && <span className="animate-pulse text-(--muted)">{progress}</span>
                         )}
                       </div>
                     </div>
@@ -698,9 +1020,14 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
           )}
           <form
             className={
-              'relative mx-auto mb-0 w-(--composer) flex-none rounded-[23px] border border-[color-mix(in_srgb,var(--ink)_8%,var(--line))] bg-(--surface) pt-[18px] pr-4 pb-3.5 pl-[22px] shadow-[0_8px_30px_#1939670a,0_2px_6px_#19396709] focus-within:border-(--blue) focus-within:shadow-[0_0_0_3px_var(--blue-soft),0_8px_30px_#1939670c] max-[600px]:p-3.5 dark:bg-(--raised) ' +
+              'relative mx-auto mb-0 flex flex-wrap items-center gap-x-2.5 w-(--composer) flex-none cursor-text rounded-[23px] border border-[color-mix(in_srgb,var(--ink)_8%,var(--line))] bg-(--surface) p-2.5 shadow-[0_8px_30px_#1939670a,0_2px_6px_#19396709] dark:bg-(--raised) ' +
               (chat ? 'mt-2.5' : 'mt-0')
             }
+            onClick={(event) => {
+              // Bấm vào phần trống của khung cũng đưa con trỏ vào ô nhập.
+              if (!(event.target as HTMLElement).closest('button, input, textarea, a, [role="option"]'))
+                input.current?.focus();
+            }}
             onBlur={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget)) dismiss(true);
             }}
@@ -709,8 +1036,12 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
               void send();
             }}
           >
+            <div className="w-full empty:hidden">
+              <StagedFilesBar files={staging.staged} onRemove={staging.remove} />
+            </div>
+            {drop.dragging && <p className="m-0 mb-2 w-full text-sm text-(--blue)">Thả tệp vào đây để đính kèm</p>}
             {sourceId && command.local && (
-              <div className="-ml-1.5 mb-3 rounded-[13px] bg-(--soft) px-3 pt-2 pb-3 wrap-anywhere">
+              <div className="mb-3 w-full rounded-[13px] bg-(--soft) px-3 pt-2 pb-3 wrap-anywhere">
                 <div className="flex items-center justify-between">
                   <strong>
                     {source
@@ -839,7 +1170,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
                 )}
               </div>
             )}
-            <div className="relative">
+            <div className="relative order-2 min-w-0 flex-1">
               {(start >= 0 || commandText) && (
                 <div
                   ref={mirror}
@@ -862,8 +1193,8 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
               )}
               <textarea
                 className={
-                  'block max-h-40 w-full resize-none border-0 bg-transparent pt-0.5 pr-1.5 pb-1 pl-0 leading-6! text-inherit outline-0 focus-visible:outline-0! placeholder:text-(--muted) placeholder:opacity-85 ' +
-                  (chat ? 'min-h-9 text-base!' : 'min-h-[62px] text-[17px]!') +
+                  'block max-h-40 w-full resize-none border-0 bg-transparent pt-0.5 pr-1.5 pb-1 pl-0 leading-6! text-inherit caret-(--ink) outline-0 focus-visible:outline-0! placeholder:text-(--muted) placeholder:opacity-85 ' +
+                  (chat ? 'text-base!' : 'text-[17px]!') +
                   (start >= 0 || commandText ? ' relative text-transparent! caret-(--ink)' : '')
                 }
                 ref={input}
@@ -875,7 +1206,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
                 rows={1}
                 maxLength={20000}
                 aria-label="Tin nhắn"
-                placeholder="Hỏi Lumina, gõ @ chọn người hoặc nhóm, / xem lệnh…"
+                placeholder="Hỏi Lumina…"
                 value={draft}
                 onChange={(event) => {
                   const text = event.target.value;
@@ -923,8 +1254,28 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
                 }}
               />
             </div>
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <div className="flex gap-[5px]">
+            <div className="contents">
+              <div className="order-1 flex gap-[5px]">
+                <button
+                  type="button"
+                  className={shortcut}
+                  aria-label="Tải tệp lên"
+                  title="Tải tệp lên"
+                  onClick={() => picker.current?.click()}
+                >
+                  <Icon name="plus" size={16} />
+                </button>
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(event) => {
+                    takeFiles(Array.from(event.target.files ?? []));
+                    // Cho phép chọn lại đúng tệp vừa bỏ.
+                    event.target.value = '';
+                  }}
+                />
                 <button
                   type="button"
                   className={shortcut}
@@ -936,42 +1287,36 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
                 >
                   @
                 </button>
-                {!draft && (
-                  <button type="button" className={shortcut} aria-label="Lệnh nhanh" onClick={() => replaceDraft('/')}>
-                    /
+              </div>
+              {ready && (google || option?.hint === 'API key') && (
+                <small className={hintText + ' order-4 w-full'}>API · Có thể phát sinh phí</small>
+              )}
+              <div className="order-3 flex-none">
+                {busy ? (
+                  <button
+                    className={sendBtn}
+                    type="button"
+                    aria-label="Dừng trả lời"
+                    onClick={() => job.current?.abort()}
+                  >
+                    ■
+                  </button>
+                ) : command.local && source ? (
+                  <button type="button" className={link} onClick={() => replaceDraft('/write ' + tag + ' ')}>
+                    Soạn nháp
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={sendBtn}
+                    aria-label="Nói chuyện"
+                    title="Nói chuyện (gõ xong nhấn Enter để gửi)"
+                    onClick={() => setTalking(Date.now())}
+                  >
+                    <Icon name="mic" />
                   </button>
                 )}
               </div>
-              {command.local ? (
-                <small className={hintText}>Chỉ xem trên máy</small>
-              ) : ready ? (
-                <small className={hintText}>
-                  {google || option?.hint === 'API key' ? 'API · Có thể phát sinh phí' : option?.hint}
-                </small>
-              ) : (
-                <button type="button" className={link} onClick={() => connect.current?.showModal()}>
-                  <Icon name="settings" size={15} />
-                  Kết nối AI để bắt đầu
-                </button>
-              )}
-              {busy ? (
-                <button
-                  className={sendBtn}
-                  type="button"
-                  aria-label="Dừng trả lời"
-                  onClick={() => job.current?.abort()}
-                >
-                  ■
-                </button>
-              ) : command.local && source ? (
-                <button type="button" className={link} onClick={() => replaceDraft('/write ' + tag + ' ')}>
-                  Soạn nháp
-                </button>
-              ) : (
-                <button className={sendBtn} disabled={!plain.trim()} aria-label="Gửi tin nhắn">
-                  <Icon name="send" />
-                </button>
-              )}
             </div>
           </form>
           {!chat && (
@@ -1018,8 +1363,23 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
             </div>
           )}
         </div>
+        {talking > 0 && (
+          <VoiceMode
+            busy={busy}
+            progress={progress}
+            answer={chat?.turns.at(-1) && chat.turns.at(-1)!.time >= talking ? chat.turns.at(-1)!.answer : ''}
+            files={<StagedFilesBar files={staging.staged} onRemove={staging.remove} />}
+            onSay={(text) => {
+              setSourceId('');
+              replaceDraft(text);
+              setSpoken(text);
+            }}
+            onAttach={() => picker.current?.click()}
+            onClose={() => setTalking(0)}
+          />
+        )}
       </section>
-      {details && (
+      {details && !showTasks && (
         <aside className="flex w-[clamp(236px,20vw,272px)] flex-none flex-col overflow-auto border-x border-(--line) bg-(--surface) px-5 pb-3.5 wrap-anywhere max-[1050px]:absolute max-[1050px]:inset-y-0 max-[1050px]:right-0 max-[1050px]:left-auto max-[1050px]:z-[35] max-[1050px]:shadow-[-5px_0_22px_#0001]">
           <header className={panelHeader}>
             <strong>Thông tin</strong>

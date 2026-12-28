@@ -7,7 +7,7 @@ import { VoiceRecorder, toolButton } from '@/features/inbox/VoiceRecorder';
 import { useContext, useEffect, useRef, useState } from 'react';
 
 // Browser speech recognition (not available in every webview); turns speech into text typed into the message box.
-type Recognition = {
+export type Recognition = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
@@ -18,13 +18,13 @@ type Recognition = {
       }) => void)
     | null;
   onend: (() => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event?: { error?: string }) => void) | null;
   start: () => void;
   stop: () => void;
 };
 const speechFeedback = 'rounded-lg! bg-(--blue-soft)! px-[9px]! py-[5px]! text-[13px]! text-(--blue)!';
 
-const speechCtor = (): (new () => Recognition) | null => {
+export const speechCtor = (): (new () => Recognition) | null => {
   const win = window as Window & {
     SpeechRecognition?: new () => Recognition;
     webkitSpeechRecognition?: new () => Recognition;

@@ -213,7 +213,17 @@ const modelStore = createStore<Model>('zalo', {
   otherAccounts: {},
   otherThreads: {},
 });
-const pending = new Map<string, { message: Message; preview?: string; textPreview?: { lines: string[]; truncated: boolean }; owner?: string; fileSize?: number; resolve: (sent: boolean) => void }>();
+const pending = new Map<
+  string,
+  {
+    message: Message;
+    preview?: string;
+    textPreview?: { lines: string[]; truncated: boolean };
+    owner?: string;
+    fileSize?: number;
+    resolve: (sent: boolean) => void;
+  }
+>();
 let initialized: Promise<void> | undefined;
 let activeAttempt: string | null = null;
 const connectionQueue = createSessionQueue();
@@ -327,8 +337,12 @@ function initBackground() {
       return;
     const key = `${message.group ? 'group' : 'user'}:${message.threadId}`;
     if (!message.historical) receiveLocalMessage(account + '|' + key, toMs(String(message.timestamp)));
-    if (!message.historical && !!modelStore.get().selectedAccount &&
-          Date.now() - toMs(String(message.timestamp)) < FRESH_MESSAGE_MS && !chatMuted('zalo:' + account, key))
+    if (
+      !message.historical &&
+      !!modelStore.get().selectedAccount &&
+      Date.now() - toMs(String(message.timestamp)) < FRESH_MESSAGE_MS &&
+      !chatMuted('zalo:' + account, key)
+    )
       void invoke('notifications_message', {
         accountId: 'zalo:' + account,
         eventId: message.id,
@@ -468,7 +482,8 @@ function init() {
                     : null,
                 available: event.available,
                 preview: previous?.preview,
-                textPreview: event.kind === 'file' && event.filename === previous?.filename ? previous.textPreview : undefined,
+                textPreview:
+                  event.kind === 'file' && event.filename === previous?.filename ? previous.textPreview : undefined,
                 previewStatus:
                   event.kind === 'image'
                     ? previous?.preview
@@ -784,7 +799,19 @@ function init() {
           const key = `${message.message.group ? 'group' : 'user'}:${message.message.threadId}:${event.messageId || message.message.id}`;
           const existing = modelStore.get().attachments[key];
           if (!existing || (existing.kind === 'file' && existing.filename === message.message.text)) {
-            update({ attachments: { ...modelStore.get().attachments, [key]: { ...existing, kind: 'file', filename: message.message.text, size: existing?.size ?? message.fileSize ?? null, available: existing?.available ?? false, textPreview: message.textPreview } } });
+            update({
+              attachments: {
+                ...modelStore.get().attachments,
+                [key]: {
+                  ...existing,
+                  kind: 'file',
+                  filename: message.message.text,
+                  size: existing?.size ?? message.fileSize ?? null,
+                  available: existing?.available ?? false,
+                  textPreview: message.textPreview,
+                },
+              },
+            });
           }
         }
         message.resolve(true);
@@ -1086,14 +1113,18 @@ export function openOtherThread(account: string, threadKey: string, startedAt = 
 // Native restore acknowledges startup first. The worker can still reject the session later.
 function useRestoreOrScan(state: Model, scan: () => void) {
   const pendingScan = useRef<{ account: string; attempt: string | null } | null>(null);
-  const needsScan = state.error === SESSION_EXPIRED_ERROR ||
-    (state.status === 'Kết nối thất bại' && state.restoreFailed === true);
+  const needsScan =
+    state.error === SESSION_EXPIRED_ERROR || (state.status === 'Kết nối thất bại' && state.restoreFailed === true);
   useEffect(() => {
     const request = pendingScan.current;
     if (!request || state.status === 'Đang khôi phục kết nối…') return;
     pendingScan.current = null;
-    if (needsScan && state.selectedAccount === request.account &&
-        (activeAttempt === request.attempt || (activeAttempt === null && state.error === SESSION_EXPIRED_ERROR))) scan();
+    if (
+      needsScan &&
+      state.selectedAccount === request.account &&
+      (activeAttempt === request.attempt || (activeAttempt === null && state.error === SESSION_EXPIRED_ERROR))
+    )
+      scan();
   }, [state.status, state.selectedAccount, state.error, needsScan, scan]);
 
   return (account: string) => {
@@ -1198,8 +1229,14 @@ function loadSelectedHistory() {
   void invoke<CachedSnapshot | null>('zalo_cached_load', { account, thread, limit: 500 })
     .then((snapshot) => {
       const now = modelStore.get();
-      if (!snapshot?.messages.length || snapshot.accountId !== account || now.selectedAccount !== account ||
-          now.selectedThread !== selectedThread || activeAttempt !== attempt) return;
+      if (
+        !snapshot?.messages.length ||
+        snapshot.accountId !== account ||
+        now.selectedAccount !== account ||
+        now.selectedThread !== selectedThread ||
+        activeAttempt !== attempt
+      )
+        return;
       update({ messages: mergeMessages(snapshot.messages, now.messages, selectedThread) });
       hydratePreviews(snapshot.messages);
     })
@@ -1295,7 +1332,14 @@ export function cancelZaloConnect() {
 async function syncFromPhone(account: string) {
   const current = modelStore.get();
   const attempt = activeAttempt;
-  if (current.selectedAccount !== account || current.status !== 'Đã kết nối · thử nghiệm' || current.phoneSync?.state === 'preparing' || current.phoneSync?.state === 'waiting' || current.phoneSync?.state === 'loading') return;
+  if (
+    current.selectedAccount !== account ||
+    current.status !== 'Đã kết nối · thử nghiệm' ||
+    current.phoneSync?.state === 'preparing' ||
+    current.phoneSync?.state === 'waiting' ||
+    current.phoneSync?.state === 'loading'
+  )
+    return;
   update({ phoneSync: { state: 'preparing', count: 0 } });
   try {
     await invoke('zalo_phone_sync', { account });
@@ -1612,24 +1656,36 @@ export function ZaloConnect({
                   </span>
                 </div>
                 <div className={ui.accountActions}>
-                  <AccountChatSettings account={'zalo:' + account.id} name={name} />
-                  <ZaloSyncStatus
-                    name={name}
-                    selected={current}
-                    connected={current && active}
-                    groupSync={current ? state.groupSync : 'idle'}
-                    groupSyncError={current ? state.groupSyncError : null}
-                    groupSyncNote={current ? state.groupSyncNote : null}
-                    groupSyncAt={current ? state.groupSyncAt : null}
-                    phoneSync={current && active ? state.phoneSync : undefined}
-                    messageSync={current && active ? state.messageSync : undefined}
-                    prefetch={current ? state.prefetch : null}
-                    cacheStatus={current ? state.cacheStatus : 'none'}
-                    sessionWarning={current ? state.sessionWarning : null}
-                    onSyncFromPhone={() => syncFromPhone(account.id)}
-                    onRefreshGroups={() => refreshGroups(account.id)}
-                  />
-                  {!(current && active) && !account.connected && (
+                  <AccountChatSettings account={'zalo:' + account.id} name={name}>
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--line) py-3">
+                      <span>Đồng bộ tin nhắn</span>
+                      <ZaloSyncStatus
+                        name={name}
+                        selected={current}
+                        connected={current && active}
+                        groupSync={current ? state.groupSync : 'idle'}
+                        groupSyncError={current ? state.groupSyncError : null}
+                        groupSyncNote={current ? state.groupSyncNote : null}
+                        groupSyncAt={current ? state.groupSyncAt : null}
+                        phoneSync={current && active ? state.phoneSync : undefined}
+                        messageSync={current && active ? state.messageSync : undefined}
+                        prefetch={current ? state.prefetch : null}
+                        cacheStatus={current ? state.cacheStatus : 'none'}
+                        sessionWarning={current ? state.sessionWarning : null}
+                        onSyncFromPhone={() => syncFromPhone(account.id)}
+                        onRefreshGroups={() => refreshGroups(account.id)}
+                      />
+                    </div>
+                    {/* Chưa kết nối thì hàng ngoài chỉ có "Kết nối"; vẫn cho đăng xuất phiên đã lưu ở đây. */}
+                    {!((current && active) || account.connected) && !signedOut.has(account.id) && (
+                      <div className="flex justify-end border-t border-(--line) py-3">
+                        <LogoutButton disabled={loading || !desktop} logout={() => disconnect(account.id)} />
+                      </div>
+                    )}
+                  </AccountChatSettings>
+                  {(current && active) || account.connected ? (
+                    <LogoutButton disabled={loading || !desktop} logout={() => disconnect(account.id)} />
+                  ) : (
                     <button
                       type="button"
                       className={ui.btnSecondary}
@@ -1638,9 +1694,6 @@ export function ZaloConnect({
                     >
                       {signedOut.has(account.id) ? 'Đăng nhập' : 'Kết nối'}
                     </button>
-                  )}
-                  {((current && active) || !signedOut.has(account.id)) && (
-                    <LogoutButton disabled={loading || !desktop} logout={() => disconnect(account.id)} />
                   )}
                 </div>
               </article>
@@ -1731,7 +1784,8 @@ async function fetchAttachment(
   maximumBytes?: number,
 ): Promise<{ filename: string; bytes: Uint8Array<ArrayBuffer> }> {
   if (modelStore.get().status !== 'Đã kết nối · thử nghiệm') throw new Error('Zalo chưa kết nối.');
-  if (expectedAccount && modelStore.get().selectedAccount !== expectedAccount) throw new Error('Tài khoản Zalo đã thay đổi.');
+  if (expectedAccount && modelStore.get().selectedAccount !== expectedAccount)
+    throw new Error('Tài khoản Zalo đã thay đổi.');
   const result = await invoke<{ filename: string; data: string; size: number }>('zalo_download_attachment', {
     threadId: thread.threadId,
     group: thread.group,
@@ -1739,7 +1793,8 @@ async function fetchAttachment(
     ...(expectedAccount ? { account: expectedAccount } : {}),
     ...(maximumBytes ? { maxBytes: maximumBytes } : {}),
   });
-  if (expectedAccount && modelStore.get().selectedAccount !== expectedAccount) throw new Error('Tài khoản Zalo đã thay đổi.');
+  if (expectedAccount && modelStore.get().selectedAccount !== expectedAccount)
+    throw new Error('Tài khoản Zalo đã thay đổi.');
   if (typeof result.data !== 'string' || typeof result.filename !== 'string')
     throw new Error('Tệp trả về không hợp lệ.');
   const limit = Math.min(VIDEO.test(result.filename) ? 64 * 1024 * 1024 : 8 * 1024 * 1024, maximumBytes ?? Infinity);
@@ -1752,7 +1807,11 @@ async function fetchAttachment(
   };
 }
 /** Explicit preview of a TXT attachment, scoped to the account that owns the conversation. */
-export async function loadZaloText(thread: Pick<Message, 'threadId' | 'group'>, messageId: string, account: string): Promise<string> {
+export async function loadZaloText(
+  thread: Pick<Message, 'threadId' | 'group'>,
+  messageId: string,
+  account: string,
+): Promise<string> {
   if (!/^\d{1,128}$/.test(account)) throw new Error('Chưa xác định tài khoản Zalo.');
   const { filename, bytes } = await fetchAttachment(thread, messageId, account, MAX_TEXT_PREVIEW_BYTES);
   if (!/\.txt$/i.test(filename)) throw new Error('Tệp không phải TXT.');
@@ -1780,7 +1839,11 @@ function audioType(bytes: Uint8Array): string {
   return 'audio/mp4';
 }
 // Videos play inline from a temporary object URL; the caller revokes it.
-export async function loadZaloVideo(thread: Pick<Message, 'threadId' | 'group'>, messageId: string, expectedAccount?: string): Promise<string> {
+export async function loadZaloVideo(
+  thread: Pick<Message, 'threadId' | 'group'>,
+  messageId: string,
+  expectedAccount?: string,
+): Promise<string> {
   const { filename, bytes } = await fetchAttachment(thread, messageId, expectedAccount);
   return URL.createObjectURL(
     new Blob([bytes], {
@@ -1807,7 +1870,8 @@ export async function sendZaloText(
   touchUserActivity();
   const account = modelStore.get().selectedAccount;
   if ((automated && !expectedAccount) || (expectedAccount && account !== expectedAccount)) return false;
-  if (!account || !text.trim() || modelStore.get().sending || modelStore.get().status !== 'Đã kết nối · thử nghiệm') return false;
+  if (!account || !text.trim() || modelStore.get().sending || modelStore.get().status !== 'Đã kết nối · thử nghiệm')
+    return false;
   const requestId = crypto.randomUUID();
   const message: Message = {
     threadId: thread.threadId,
@@ -1873,7 +1937,11 @@ export async function sendZaloFile(
     return false;
   let textPreview: { lines: string[]; truncated: boolean } | undefined;
   if (/\.txt$/i.test(file.name)) {
-    try { textPreview = textPreviewFromBytes(Uint8Array.from(atob(data), (character) => character.charCodeAt(0))); } catch { /* Invalid text remains a normal file. */ }
+    try {
+      textPreview = textPreviewFromBytes(Uint8Array.from(atob(data), (character) => character.charCodeAt(0)));
+    } catch {
+      /* Invalid text remains a normal file. */
+    }
   }
   const requestId = crypto.randomUUID();
   const message: Message = {
@@ -1953,7 +2021,9 @@ export function useZaloThread(thread: Pick<Message, 'threadId' | 'group'> & { ac
     threadProfiles: scoped ? zalo.threadProfiles : {},
     verifiedDirect: scoped ? zalo.verifiedDirect : [],
     selectedAccount: zalo.selectedAccount,
-    messages: scoped ? zalo.messages.filter((message) => message.threadId === thread.threadId && message.group === thread.group) : [],
+    messages: scoped
+      ? zalo.messages.filter((message) => message.threadId === thread.threadId && message.group === thread.group)
+      : [],
     attachments: scoped ? zalo.attachments : {},
     connected: scoped && zalo.status === 'Đã kết nối · thử nghiệm',
     sending: zalo.sending,

@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "backgroundThrottling": "disabled",
         "title": "Lumina Veyra \u00b7 AI Video",
         "width": 1440,
         "height": 960,

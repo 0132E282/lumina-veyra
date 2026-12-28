@@ -67,7 +67,7 @@ const descriptions: Record<Service, string> = {
   outlook: 'Mở hộp thư Outlook trên web',
   zalo: 'Nhắn tin cá nhân và trò chuyện nhóm',
   messenger: 'Facebook cá nhân, Nhóm và Messenger',
-  page: 'Trả lời tin nhắn của khách hàng',
+  page: 'Quản lý Page: tin nhắn, bình luận, bài đăng',
   instagram: 'Mở tin nhắn Instagram trên web',
   whatsapp: 'Trò chuyện qua WhatsApp Web',
   discord: 'Tin nhắn trực tiếp và nhóm chat Discord',
@@ -87,10 +87,9 @@ const sites: Partial<Record<Service, string>> = {
 const categories: [string, Service[]][] = [
   ['AI Agents', aiIds],
   [
-    'Dịch vụ liên lạc',
-    ['gmail', 'outlook', 'zalo', 'messenger', 'page', 'instagram', 'whatsapp', 'discord', 'telegram'],
+    'Mạng xã hội',
+    ['gmail', 'outlook', 'zalo', 'messenger', 'page', 'instagram', 'whatsapp', 'discord', 'telegram', 'linkedin'],
   ],
-  ['Dịch vụ đăng bài', ['linkedin']],
 ];
 
 function LinkedInAccounts() {
@@ -168,11 +167,9 @@ type Section = Exclude<(typeof menu)[number][0], 'files'>;
 
 export function SettingsPage({
   initialZalo = false,
-  onBack,
   onOpenService,
 }: {
   initialZalo?: boolean;
-  onBack: () => void;
   onOpenService: (event: React.MouseEvent<HTMLAnchorElement>, service: string) => void;
 }) {
   const [page, setPage] = useState<Service | Section>(initialZalo ? 'zalo' : null);
@@ -197,9 +194,6 @@ export function SettingsPage({
   return (
     <main data-settings-page className={page_}>
       <nav className={menuNav} aria-label="Cài đặt">
-        <button type="button" className={backBtn} onClick={onBack}>
-          ← Quay lại
-        </button>
         <h2 className="mx-1.5 mt-3 mb-3.5 flex items-center gap-2 text-[18px] text-(--ink)">
           <Icon name="settings" size={18} /> Cài đặt
         </h2>

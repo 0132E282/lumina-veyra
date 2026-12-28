@@ -1270,7 +1270,7 @@ fn start_worker(
                     let profile_epoch = avatar_epoch.fetch_add(1, Ordering::SeqCst) + 1;
                     let current_epoch = Arc::clone(&avatar_epoch);
                     let avatar_account = Arc::clone(&active_account);
-                    tokio::spawn(async move {
+                    crate::ai::cli::runtime().spawn(async move {
                         if let Some(data) = avatar_data(&avatar).await {
                             if let Ok(current) = avatar_generation.lock() {
                                 if *current == generation
@@ -1437,7 +1437,7 @@ fn start_worker(
                             let preview_account = Arc::clone(&active_account);
                             let preview_key = key.clone();
                             let slots = Arc::clone(&avatar_slots);
-                            tokio::spawn(async move {
+                            crate::ai::cli::runtime().spawn(async move {
                                 let Ok(_permit) = slots.acquire_owned().await else {
                                     return;
                                 };
@@ -1732,7 +1732,7 @@ fn start_worker(
                                 Arc::clone(&avatar_slots),
                                 id.to_owned(),
                             );
-                            tokio::spawn(async move {
+                            crate::ai::cli::runtime().spawn(async move {
                                 let mut images = Vec::new();
                                 for url in collage {
                                     let Ok(_permit) = Arc::clone(&slots).acquire_owned().await
@@ -1792,7 +1792,7 @@ fn start_worker(
                     let avatar_key = key.clone();
                     let slots = Arc::clone(&avatar_slots);
                     let seen = Arc::clone(&profile_seen);
-                    tokio::spawn(async move {
+                    crate::ai::cli::runtime().spawn(async move {
                         let Ok(_permit) = slots.acquire_owned().await else {
                             return;
                         };
@@ -2996,6 +2996,24 @@ mod file_tests {
         assert!(public_ipv4("8.8.8.8".parse().unwrap()));
     }
     #[test]
+    fn a_poisoned_session_lock_is_rebuilt() {
+        let root = std::env::temp_dir().join(format!("lumina-recover-{}", std::process::id()));
+        let mut service = LocalZaloService::new(root.clone(), Arc::new(|_, _| {})).unwrap();
+        assert!(!service.recover());
+        let worker = service.workers.primary();
+        let _ = std::thread::spawn(move || {
+            let _held = worker.2.lock().unwrap();
+            panic!("giả lập crash khi đang giữ khóa phiên");
+        })
+        .join();
+        assert!(service.recover());
+        assert!(!service.workers.primary().2.is_poisoned());
+        assert!(service.workers.primary().claim_authority(&root).is_ok());
+        drop(service);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn authority_lock_rejects_another_owner_until_drop() {
         let path = std::env::temp_dir().join(format!(
             "lumina-authority-{}-{}",
@@ -3093,11 +3111,11 @@ fn zalo_stop_impl(state: &ZaloWorker) -> Result<(), String> {
 }
 impl Drop for ZaloWorker {
     fn drop(&mut self) {
-        if let Ok(worker) = self.0.get_mut() {
-            if let Some(child) = worker.as_mut() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
+        // Khóa hỏng vẫn phải dừng tiến trình Node, nếu không nó chạy mồ côi.
+        let worker = self.0.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(child) = worker.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
         }
     }
 }
@@ -3117,6 +3135,24 @@ impl LocalZaloService {
         let workers = ZaloWorkers::default();
         workers.primary().claim_authority(&app.data_root)?;
         Ok(Self { app, workers })
+    }
+    /// Một luồng crash khi đang giữ khóa thì mọi lệnh sau đều lỗi: dựng lại worker, giữ khóa quyền truy cập.
+    pub(crate) fn recover(&mut self) -> bool {
+        let broken = self.workers.all().iter().any(|worker| {
+            worker.0.is_poisoned()
+                || worker.1.is_poisoned()
+                || worker.2.is_poisoned()
+                || worker.4.is_poisoned()
+        });
+        if broken {
+            let mut worker = ZaloWorker::default();
+            worker.7 = Arc::clone(&self.workers.primary().7);
+            self.workers = ZaloWorkers::default();
+            if let Ok(list) = self.workers.list.get_mut() {
+                list.push(Arc::new(worker));
+            }
+        }
+        broken
     }
     pub(crate) fn command(&self, command: &str, args: &Value) -> Result<Value, String> {
         let invalid = || "Yêu cầu Zalo không hợp lệ.".to_owned();

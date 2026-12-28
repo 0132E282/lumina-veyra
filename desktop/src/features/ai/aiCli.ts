@@ -463,8 +463,8 @@ export function sessionKey(id: ProviderId) {
   return id + ':' + (aiStore.get().providers.find((item) => item.id === id)?.account?.email ?? '');
 }
 
-/** CLI nhận được ứng dụng cho Agent (MCP). Đã kiểm chứng cờ `--mcp-config` của Claude Code; Codex/Gemini chưa hỗ trợ. */
-export const MCP_PROVIDERS: ProviderId[] = ['claude'];
+/** CLI nhận được ứng dụng cho Agent (MCP). Claude Code dùng `--mcp-config`, Codex dùng `-c mcp_servers`; Gemini chưa hỗ trợ. */
+export const MCP_PROVIDERS: ProviderId[] = ['claude', 'codex'];
 export function supportsAgentApps(provider: ProviderId): boolean {
   return MCP_PROVIDERS.includes(provider);
 }
@@ -479,6 +479,7 @@ export async function startChat(
   prompt: string,
   useApps = false,
   images: string[] = [],
+  webSearch = false,
 ): Promise<void> {
   const key = sessionKey(option.provider);
   const needsTauriAgentApps = useApps && supportsAgentApps(option.provider);
@@ -491,6 +492,7 @@ export async function startChat(
     useApps: needsTauriAgentApps,
     prompt,
     images: images.length ? images : null,
+    ...(webSearch && { webSearch }),
   });
   setState({ requests: { ...aiStore.get().requests, [key]: (aiStore.get().requests[key] ?? 0) + 1 } });
 }

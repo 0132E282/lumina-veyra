@@ -278,6 +278,7 @@ struct ChatStartInput {
     prompt: String,
     #[serde(default)]
     images: Option<Vec<String>>,
+    web_search: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -473,9 +474,13 @@ fn call_zalo(command: String, args: Value) -> Result<Value, String> {
         return Err("Yêu cầu Zalo không hợp lệ.".to_owned());
     }
     let service_lock = ZALO_SERVICE.get_or_init(|| Mutex::new(None));
+    // Lệnh trước có crash thì khóa này bị đánh dấu hỏng; dữ liệu bên trong vẫn dùng được sau khi kiểm tra.
     let mut service = service_lock
         .lock()
-        .map_err(|_| "Không thể quản lý dịch vụ Zalo.")?;
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(service) = service.as_mut() {
+        service.recover();
+    }
     if service.is_none() {
         let root = dirs::data_dir()
             .ok_or_else(|| "Không tìm được thư mục dữ liệu.".to_owned())?
@@ -920,6 +925,7 @@ async fn dispatch_async(request: Request) -> Response {
                 input.prompt,
                 input.use_apps,
                 input.images,
+                input.web_search,
             ) {
                 Ok(()) => response_ok(request_id, json!({})),
                 Err(message) => response_error(request_id, "INTERNAL", message),
@@ -1367,7 +1373,28 @@ async fn serve_http() -> Result<(), String> {
         .map_err(|_| "Dịch vụ Lumina cục bộ đã dừng.".to_owned())
 }
 
+/// App không đọc stderr của tiến trình nền, nên ghi chỗ crash ra tệp để còn tìm nguyên nhân.
+fn log_panics() {
+    let Some(path) = dirs::data_dir().map(|dir| dir.join("app.luminaveyra.desktop/lumina-panic.log"))
+    else {
+        return;
+    };
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        let seconds = std::time::UNIX_EPOCH.elapsed().map_or(0, |time| time.as_secs());
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let _ = writeln!(file, "{seconds} {info}");
+        }
+        eprintln!("{info}");
+    }));
+}
+
 fn run_http_server() -> io::Result<()> {
+    log_panics();
     tui::load_google_env();
     ai::cli::runtime()
         .block_on(serve_http())
@@ -1440,6 +1467,7 @@ fn chat_turn(prompt: &str) -> Result<String, String> {
         "default".to_owned(),
         None,
         prompt.to_owned(),
+        None,
         None,
         None,
     )

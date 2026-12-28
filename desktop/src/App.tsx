@@ -1,3 +1,4 @@
+import { watchSchedules } from '@/features/chat/scheduleRunner';
 import { Icon } from '@/components/Icon';
 import { Select } from '@/components/Select';
 import { ui } from '@/components/ui';
@@ -39,7 +40,6 @@ import {
 } from '@/project';
 import { buildPrompt } from '@/prompts/build';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { watchReports } from '@/features/automation/dailyReport';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -55,7 +55,6 @@ const PublishingWorkspace = lazy(() =>
 const SystemPage = lazy(() =>
   import('@/features/system/SystemPage').then((message) => ({ default: message.SystemPage })),
 );
-const AutomationPage = lazy(() => import('@/features/automation'));
 const CalendarPage = lazy(() =>
   import('@/features/calendar/CalendarPage').then((message) => ({ default: message.CalendarPage })),
 );
@@ -67,17 +66,7 @@ const ExportDialog = lazy(() =>
 );
 
 type Screen =
-  | 'ai'
-  | 'projects'
-  | 'workspace'
-  | 'settings'
-  | 'inbox'
-  | 'content'
-  | 'schedule'
-  | 'system'
-  | 'contacts'
-  | 'comments'
-  | 'automation';
+  'ai' | 'projects' | 'workspace' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'contacts' | 'comments';
 type SaveState = 'saved' | 'saving' | 'error';
 
 function formatDate(timestamp: number): string {
@@ -142,8 +131,6 @@ function MainApp() {
   const projectSaveQueue = useRef<Promise<void>>(Promise.resolve());
   const [aiStart, setAIStart] = useState<AIStart>();
   const [screen, setScreen] = useState<Screen>('inbox');
-  const [automationListRequest, setAutomationListRequest] = useState(0);
-  useEffect(() => watchReports(), []);
   // Bấm thẻ thông báo tin mới: về màn hộp thư; hộp thư tự chọn đúng hội thoại.
   useEffect(() => {
     const goInbox = () => setScreen('inbox');
@@ -169,6 +156,7 @@ function MainApp() {
     );
   }
   const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => watchSchedules(), []);
   const [deletedProject, setDeletedProject] = useState<VideoProject | null>(null);
 
   function selectProject(project: VideoProject | null) {
@@ -381,10 +369,6 @@ function MainApp() {
           system: () => setScreen('system'),
           contacts: () => setScreen('contacts'),
           comments: () => setScreen('comments'),
-          automation: () => {
-            setAutomationListRequest((request) => request + 1);
-            setScreen('automation');
-          },
         }}
         current={screen === 'workspace' || screen === 'projects' ? 'video' : screen}
         agent={
@@ -399,7 +383,6 @@ function MainApp() {
                       settings: 'Cài đặt',
                       content: 'Nội dung',
                       system: 'Máy của tôi',
-                      automation: 'Tự động hóa',
                       workspace: 'Video',
                       projects: 'Video · Projects',
                     } as Record<string, string>
@@ -414,8 +397,7 @@ function MainApp() {
         screen === 'schedule' ||
         screen === 'system' ||
         screen === 'contacts' ||
-        screen === 'comments' ||
-        screen === 'automation' ? null : screen !== 'workspace' || !activeProject || !storageReady ? (
+        screen === 'comments' ? null : screen !== 'workspace' || !activeProject || !storageReady ? (
           <header
             className={
               topbarBase + ' h-[60px] min-h-[60px] gap-3.5 px-5 max-[900px]:flex-wrap max-[900px]:px-3 max-[900px]:py-2'
@@ -479,14 +461,12 @@ function MainApp() {
             <CommentsPage />
           ) : screen === 'system' ? (
             <SystemPage />
-          ) : screen === 'automation' ? (
-            <AutomationPage listRequest={automationListRequest} />
           ) : screen === 'schedule' ? (
             <CalendarPage onGoContent={() => setScreen('content')} />
           ) : screen === 'content' ? (
             <PublishingWorkspace onOpenService={openService} />
           ) : screen === 'settings' ? (
-            <SettingsPage initialZalo={settingsZalo} onBack={() => setScreen('inbox')} onOpenService={openService} />
+            <SettingsPage initialZalo={settingsZalo} onOpenService={openService} />
           ) : !storageReady ? (
             <section className={loadingState} aria-live="polite">
               <span className="size-[21px] animate-spin rounded-full border-2 border-[#dfe4dc] border-t-[#546c58] [animation-duration:.8s]" />

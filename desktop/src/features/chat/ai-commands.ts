@@ -1,11 +1,5 @@
-export const commands = [
-  ['/read', 'Đọc tin gần đây trên máy'],
-  ['/profile', 'Xem hồ sơ liên hệ'],
-  ['/group', 'Xem thông tin nhóm'],
-  ['/message', 'Nhắn tin · chọn nền tảng và người nhận'],
-  ['/write', 'Soạn văn bản hoặc tin trả lời'],
-  ['/summary', 'Tóm tắt nội dung'],
-] as const;
+/** Lệnh hiện trong menu “/”. Việc khác chỉ cần gõ bằng lời. */
+export const commands = [['/clear', 'Mở đoạn chat mới, bỏ ngữ cảnh cũ']] as const;
 
 export function parseCommand(input: string) {
   const match = /^\/(\w+)\b\s*/.exec(input.trimStart());
@@ -18,6 +12,10 @@ export function parseCommand(input: string) {
     name === 'write' || name === 'message' ? 'write' : name === 'summary' ? 'summary' : undefined;
   return { name, task, local, instruction };
 }
+
+/** Gõ bằng lời “nhắn…”, “soạn…” cho người đã @: tạo bản nháp có nút gửi. */
+export const asksToCompose = (text: string) =>
+  /^\s*(hãy |giúp tôi |giúp mình )?(nhắn|gửi|soạn|viết|trả lời|rep)(?!\p{L})/iu.test(text.normalize('NFC'));
 
 export const foldName = (text: string) =>
   text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');

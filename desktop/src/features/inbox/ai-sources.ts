@@ -1,4 +1,5 @@
 import { foldName, parseMention } from '@/features/chat/ai-commands';
+import { toMs } from '@/features/inbox/chat-time';
 import { hasMultipleSenders, messageKey, type ChannelController } from '@/features/inbox/channel';
 import type { ZaloChatMessage } from '@/features/inbox/ConversationZaloPersonalView';
 import { isPersonalAccountId } from '@/features/messenger/helpers.mjs';
@@ -17,6 +18,12 @@ export type Source = {
   group: boolean;
   info: string;
   lines: string[];
+  /** Mọi tin đã tải (lines chỉ giữ 10 tin cuối) cho Lumina AI đọc. */
+  history?: string[];
+  /** Tin mới nhất đã tải, để tự trả lời; `text` rỗng khi là ảnh, sticker… */
+  last?: { self: boolean; text: string; at: number };
+  /** Gửi tự động: đúng tài khoản đã giao và qua lớp chặn quyền của dịch vụ. */
+  sendAuto?: (text: string) => Promise<boolean>;
 };
 type Sources = () => Source[];
 const sourceStore = createStore<Sources | undefined>('aiSources', undefined);
@@ -31,9 +38,16 @@ export function registerSources(get: Sources) {
 export const sourceSnapshot = () => sourceStore.get();
 export const subscribeSources = (fn: () => void) => sourceStore.subscribe(fn);
 
+function mark(source: Source, message: { self: boolean; timestamp: string }, text: string) {
+  const at = toMs(message.timestamp);
+  if (!source.last || at >= source.last.at) source.last = { self: message.self, text, at };
+}
+
 function append(source: Source, message: { sender: string; self: boolean; text: string }) {
   if (!message.text.trim()) return;
-  source.lines.push((message.self ? 'Tôi' : message.sender || source.name) + ' · ' + message.text.slice(0, 600));
+  const line = (message.self ? 'Tôi' : message.sender || source.name) + ' · ' + message.text.slice(0, 600);
+  (source.history ??= []).push(line);
+  source.lines.push(line);
   if (source.lines.length > 10) source.lines.shift();
 }
 
@@ -42,7 +56,14 @@ type ZaloData = {
   status: string;
   verifiedDirect: string[];
   verifiedGroups: string[];
-  onSend: (thread: { threadId: string; group: boolean }, text: string) => Promise<boolean>;
+  onSend: (
+    thread: { threadId: string; group: boolean },
+    text: string,
+    quoteId?: string,
+    replyTo?: { sender: string; text: string },
+    automated?: boolean,
+    expectedAccount?: string,
+  ) => Promise<boolean>;
   selectedAccount: string | null;
   accounts: { id: string; name: string | null }[];
   messages: ZaloChatMessage[];
@@ -77,8 +98,11 @@ export function inboxSources(zalo: ZaloData, channels: ChannelController[]) {
         info: !group && friends.has(id) ? 'Bạn bè' : '',
         lines: [],
       };
-      if (zalo.status === 'Đã kết nối · thử nghiệm' && verified[group ? 1 : 0].has(id))
+      if (zalo.status === 'Đã kết nối · thử nghiệm' && verified[group ? 1 : 0].has(id)) {
         next.send = (text) => zalo.onSend({ threadId: id, group }, text);
+        const sender = account!;
+        next.sendAuto = (text) => zalo.onSend({ threadId: id, group }, text, undefined, undefined, true, sender);
+      }
       byThread.set(key, next);
       return next;
     }
@@ -95,7 +119,9 @@ export function inboxSources(zalo: ZaloData, channels: ChannelController[]) {
         (row.media ??= []).push(preview);
       if (chatMessage.group && !chatMessage.self && chatMessage.senderId && chatMessage.sender)
         get(chatMessage.senderId, false, chatMessage.sender);
-      if (!chatMessage.kind && !chatMessage.unsupported) append(row, chatMessage);
+      const readable = !chatMessage.kind && !chatMessage.unsupported;
+      mark(row, chatMessage, readable ? chatMessage.text : '');
+      if (readable) append(row, chatMessage);
     }
     for (const [key, profile] of Object.entries(zalo.threadProfiles)) {
       if (key.startsWith('user:') && profile.name) get(key.slice(5), false, profile.name);
@@ -124,10 +150,19 @@ export function inboxSources(zalo: ZaloData, channels: ChannelController[]) {
         account.connected &&
         (controller.canSendThread?.(account.id, thread.id) ?? controller.canSendTo?.(account.id) ?? controller.canSend)
       )
-        row.send = (text) => controller.send(account.id, thread.id, text);
+        row.send = row.sendAuto = (text) => controller.send(account.id, thread.id, text);
       if (controller.channel !== 'mail' && account.connected) {
         for (const message of messages) if (message.image) (row.media ??= []).push(message.image);
       }
+      // Thư và hội thoại chưa mở: dựa vào dòng xem trước của tin chưa đọc.
+      if (thread.unread && (controller.channel === 'mail' || !messages.length))
+        row.last = {
+          self: false,
+          text: [thread.mail?.subject, thread.preview].filter(Boolean).join(' · '),
+          at: thread.timestamp,
+        };
+      for (const message of messages)
+        if (!message.delivery && controller.channel !== 'mail') mark(row, message, message.kind ? '' : message.text);
       for (const message of messages)
         if (!message.kind && !message.delivery) {
           if (controller.channel === 'mail')

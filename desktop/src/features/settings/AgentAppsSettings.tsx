@@ -1025,10 +1025,10 @@ export function AgentAppsSettings() {
           </li>
           <li
             className={claudeReady ? fact : factWarn}
-            title={`Codex và Gemini CLI chưa hỗ trợ.${claudeReady ? '' : ' Chưa thấy Claude Code trên máy này.'}`}
+            title={`Gemini CLI chưa hỗ trợ.${claudeReady ? '' : ' Chưa thấy Claude Code hoặc Codex trên máy này.'}`}
           >
             <AgentGlyph name={claudeReady ? 'check' : 'alert'} size={13} />
-            Chỉ Claude Code{claudeReady ? '' : ' (chưa cài)'}
+            Claude Code và Codex{claudeReady ? '' : ' (chưa cài)'}
           </li>
         </ul>
       </details>

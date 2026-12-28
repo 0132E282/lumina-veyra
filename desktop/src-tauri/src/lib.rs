@@ -299,6 +299,15 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_shell::init())
+        // macOS: nút đóng chỉ ẩn cửa sổ để tin nhắn, thông báo và lịch gửi vẫn chạy; ⌘Q mới thoát.
+        .on_window_event(|_window, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
+                if _window.label() == "main" && _window.hide().is_ok() {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
 open_personal_service, open_zalo_app, open_external_link, open_ai_chat_window, close_ai_chat_window, 
             notify::notifications_configure, notify::notifications_message, notify::notifications_test,
@@ -315,5 +324,15 @@ media::native::open_gemini_window,
         .setup(|app| { #[cfg(all(target_os = "macos", debug_assertions))] { if let Ok(id) = std::env::var("__CFBundleIdentifier") { if !id.is_empty() { let _ = notify_rust::set_application(&id); } } } { use tauri_plugin_notification::NotificationExt; let _ = app.notification().request_permission(); } Ok(()) })
         .build(tauri::generate_context!())
         .expect("failed to build Lumina Veyra desktop app")
-        .run(|_, _| {});
+        .run(|_app, _event| {
+            // Bấm biểu tượng ở Dock: mở lại cửa sổ đã ẩn.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                use tauri::Manager;
+                if let Some(window) = _app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+        });
 }
