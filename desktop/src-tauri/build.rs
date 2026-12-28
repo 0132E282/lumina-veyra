@@ -19,6 +19,7 @@ fn main() {
         "zalo_stop",
         "linkedin_connect_browser",
         "app_ping",
+        "telegram_fetch_api",
 "open_service_profile", "instagram_profile_status",
 "media_gen_configured",
 "media_gen_providers",

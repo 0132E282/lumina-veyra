@@ -279,6 +279,36 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     input.current?.focus();
     requestAnimationFrame(() => input.current?.setSelectionRange(entry.cursor, entry.cursor));
   }
+  /** Câu giao việc (“mỗi ngày 17h gửi báo cáo…”) thì cài vào Automation; trả false để chat như thường. */
+  async function assignTask() {
+    const { looksLikeTask, planTask, runCall } = await import('@/features/automation/chatTask');
+    const last = chat?.turns.at(-1);
+    const followUp = last?.model === 'Automation';
+    if (!ready || (!followUp && !looksLikeTask(plain))) return false;
+    const controller = new AbortController();
+    job.current = controller;
+    setProgress('Đang hiểu yêu cầu…');
+    try {
+      const call = await planTask(plain, followUp ? `${last.question}\n${last.answer}` : '', controller.signal);
+      if (!call) return false;
+      const answer = await runCall(call);
+      const id = chat?.id ?? crypto.randomUUID();
+      const turn: Turn = { question: plain.trim(), answer, model: 'Automation', time: Date.now() };
+      if (!chat) moveComposerDraft(session, selectedRef.current, id);
+      select(id);
+      setWarning('');
+      save([{ id, turns: [...(chat?.turns ?? []), turn] }, ...chats.filter((item) => item.id !== id)]);
+      replaceDraft('');
+      return true;
+    } catch {
+      // Không đọc được ý định thì để luồng chat thường xử lý và báo lỗi.
+      return controller.signal.aborted;
+    } finally {
+      job.current = null;
+      setProgress('');
+    }
+  }
+
   async function send() {
     if (job.current) return;
     if (parseMention(plain) || (sourceId && (!source || start < 0))) {
@@ -297,6 +327,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       if (!source) replaceDraft('/' + command.name + ' @');
       return;
     }
+    if (!command.name && !source && (await assignTask())) return;
     if (command.name && !command.instruction) {
       setWarning('Gõ / để xem các lệnh hỗ trợ.');
       return;

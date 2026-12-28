@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-telegram-fetch-api"
+description = "Enables the telegram_fetch_api command without any pre-configured scope."
+commands.allow = ["telegram_fetch_api"]
+
+[[permission]]
+identifier = "deny-telegram-fetch-api"
+description = "Denies the telegram_fetch_api command without any pre-configured scope."
+commands.deny = ["telegram_fetch_api"]

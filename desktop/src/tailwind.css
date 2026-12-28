@@ -48,6 +48,10 @@
 }
 
 @layer base {
+  /* Preflight xóa margin mặc định nên hộp thoại mở bằng showModal() dính góc trái trên. Lớp base: utility vẫn ghi đè được. */
+  dialog:modal {
+    margin: auto;
+  }
   body {
     min-width: 360px;
     min-height: 100vh;
@@ -98,6 +102,12 @@
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
+  }
+}
+
+@keyframes flow-dash {
+  to {
+    stroke-dashoffset: -14;
   }
 }
 

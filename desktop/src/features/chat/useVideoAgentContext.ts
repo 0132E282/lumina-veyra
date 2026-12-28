@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/shared/confirm';
 import { RETRY_STEP, useAgentContext } from '@/features/agent/agent-context';
 import { VIDEO_TYPE_LABELS, formatScenes, parseScenes } from '@/features/chat/flow';
 import { VIDEO_STYLES, parseStyle, styleByLabel } from '@/features/chat/video-styles';
@@ -209,9 +210,9 @@ export function useVideoAgentContext(
           if (!generator?.current.ready)
             return `Đã đưa ${scenes.length} video vào khung Media. Chưa tạo được bằng Remotion: máy cần có Node.js và Claude Code hoặc Codex. Cài xong, bấm "Tạo video" ở từng video trong Media.`;
           if (
-            !window.confirm(
+            !(await confirmDialog(
               `Tạo ${scenes.length} video bằng Remotion? Agent sẽ viết từng cảnh rồi render; việc này dùng hạn mức của Claude/Codex và có thể mất vài phút mỗi video.`,
-            )
+            ))
           )
             return `Đã đưa ${scenes.length} video vào khung Media; chưa tạo. Bấm "Tạo video" ở từng video khi cần.`;
           // The Media panel reads the saved list on its next render; start right after it.

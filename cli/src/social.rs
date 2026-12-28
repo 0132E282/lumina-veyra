@@ -54,7 +54,7 @@ fn field<T: serde::de::DeserializeOwned>(input: &Value, name: &str) -> Result<T,
 
 /// Brings the signed-in accounts back once per service process. Every command that reads or writes the slot lists does this first,
 /// so a new account is never saved over the stored list. Events and web-only commands do not start any browser.
-fn restore() {
+pub(crate) fn restore() {
     static RESTORED: std::sync::Once = std::sync::Once::new();
     RESTORED.call_once(|| {
         messenger::restore_personal();

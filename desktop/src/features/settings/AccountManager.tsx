@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/shared/confirm';
 import { ui } from '@/components/ui';
 import { LogoutButton } from '@/features/settings/LogoutButton';
 import { invoke as cliInvoke } from '@/features/ai/cliBridge';
@@ -322,9 +323,9 @@ export function AccountManager({
           <button
             type="button"
             className={ui.btnSecondary}
-            onClick={() => {
+            onClick={async () => {
               if (
-                window.confirm(
+                await confirmDialog(
                   'Gỡ hồ sơ khỏi danh sách? Hãy đăng xuất trong cửa sổ dịch vụ trước. Dữ liệu phiên web vẫn còn trên máy.',
                 )
               ) {

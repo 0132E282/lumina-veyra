@@ -2,15 +2,25 @@ import { Icon, type IconName } from '@/components/Icon';
 import { useAgentContext } from '@/features/agent/agent-context';
 import { ContextAgentPanel } from '@/features/agent/ContextAgentPanel';
 import { refreshProviders } from '@/features/ai/aiCli';
+import { IdentityAccount, IdentityAvatar } from '@/features/identity/IdentityAccount';
+import { useIdentity } from '@/features/identity/IdentityGate';
 import { useEffect, type ReactNode } from 'react';
 
 const navItem =
   'flex size-11 cursor-pointer items-center justify-center rounded-[11px] border border-transparent bg-transparent p-0 text-sm font-medium hover:enabled:bg-[#e9ecf2] hover:enabled:text-(--ink) dark:hover:bg-(--raised) dark:hover:text-(--blue)';
 
-const navItems: { id: string; label: string; icon: IconName }[] = [
+type NavSection =
+  'ai' | 'video' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'contacts' | 'comments' | 'automation';
+
+/** Hành động điều hướng của sidebar, một cho mỗi mục đang bật. */
+type NavHandlers = Record<NavSection, () => void>;
+
+// 'media' và 'tasks' chưa mở nên không có hành động.
+const navItems: { id: NavSection | 'media' | 'tasks'; label: string; icon: IconName }[] = [
   { id: 'ai', label: 'AI', icon: 'ai' },
   { id: 'inbox', label: 'Hộp thư', icon: 'mail' },
   { id: 'contacts', label: 'Nhóm Facebook', icon: 'contacts' },
+  { id: 'comments', label: 'Bình luận', icon: 'chat' },
   { id: 'video', label: 'Video', icon: 'video' },
   { id: 'media', label: 'Media', icon: 'media' },
   { id: 'content', label: 'Nội dung', icon: 'content' },
@@ -28,29 +38,9 @@ function NavIcon({ item }: { item: (typeof navItems)[number] }) {
 }
 
 /** Thanh bên dạng rail: chỉ hiện icon, tên mục nằm trong tooltip và nhãn trợ năng. */
-export function Sidebar({
-  onGoAI,
-  onGoVideo,
-  onGoSettings,
-  onGoInbox,
-  onGoContent,
-  onGoSchedule,
-  onGoSystem,
-  onGoContacts,
-  onGoAutomation,
-  current,
-}: {
-  onGoAI: () => void;
-  onGoVideo: () => void;
-  onGoSettings: () => void;
-  onGoInbox: () => void;
-  onGoContent: () => void;
-  onGoSchedule: () => void;
-  onGoSystem: () => void;
-  onGoContacts: () => void;
-  onGoAutomation: () => void;
-  current: 'ai' | 'video' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'contacts' | 'automation';
-}) {
+export function Sidebar({ onNavigate, current }: { onNavigate: NavHandlers; current: NavSection }) {
+  const user = useIdentity()?.user;
+
   useEffect(() => {
     void refreshProviders();
   }, []);
@@ -62,9 +52,7 @@ export function Sidebar({
     >
       <nav className="grid w-full justify-items-center gap-1.5 pt-3">
         {navItems.map((item) =>
-          ['ai', 'video', 'settings', 'inbox', 'content', 'schedule', 'system', 'contacts', 'automation'].includes(
-            item.id,
-          ) ? (
+          item.id !== 'media' && item.id !== 'tasks' ? (
             <button
               key={item.id}
               className={
@@ -74,25 +62,7 @@ export function Sidebar({
                   : ' text-[#2a3140] dark:text-(--muted)')
               }
               type="button"
-              onClick={
-                item.id === 'ai'
-                  ? onGoAI
-                  : item.id === 'video'
-                    ? onGoVideo
-                    : item.id === 'settings'
-                      ? onGoSettings
-                      : item.id === 'inbox'
-                        ? onGoInbox
-                        : item.id === 'schedule'
-                          ? onGoSchedule
-                          : item.id === 'system'
-                            ? onGoSystem
-                            : item.id === 'contacts'
-                              ? onGoContacts
-                              : item.id === 'automation'
-                                ? onGoAutomation
-                                : onGoContent
-              }
+              onClick={onNavigate[item.id]}
               aria-current={current === item.id ? 'page' : undefined}
               aria-label={item.label}
               title={item.label}
@@ -114,12 +84,32 @@ export function Sidebar({
         )}
       </nav>
       <div className="mt-auto grid w-full justify-items-center gap-2.5 border-t border-(--line) pt-3">
-        <div
-          className="flex items-center justify-center gap-2 pt-1 text-[11px] leading-[1.35] text-[#4a5160]"
-          title="Ngoại tuyến · Dữ liệu lưu trên thiết bị"
-        >
-          <span className="size-[9px] flex-none rounded-full bg-[#9aa0ab]" aria-hidden="true" />
-        </div>
+        {user ? (
+          <>
+            <button
+              type="button"
+              className={navItem}
+              popoverTarget="account-popup"
+              aria-label={`Tài khoản: ${user.name || user.email}`}
+              title={`${user.name || user.email} · ${user.email}`}
+            >
+              <IdentityAvatar className="size-8" />
+            </button>
+            {/* popover gốc: bấm ra ngoài hoặc Escape là đóng; mở hộp xác nhận đăng xuất cũng tự đóng. */}
+            <div
+              id="account-popup"
+              popover="auto"
+              className="fixed inset-auto bottom-3 left-[72px] m-0 w-[300px] rounded-[13px] border border-(--line) bg-white p-0 text-left text-(--ink) shadow-[0_18px_54px_rgba(20,30,60,.24)] dark:bg-(--surface)"
+              aria-label="Tài khoản"
+            >
+              <IdentityAccount />
+            </div>
+          </>
+        ) : (
+          <div className="flex items-center justify-center pt-1" title="Ngoại tuyến · Dữ liệu lưu trên thiết bị">
+            <span className="size-[9px] flex-none rounded-full bg-[#9aa0ab]" aria-hidden="true" />
+          </div>
+        )}
       </div>
     </aside>
   );
@@ -133,29 +123,13 @@ function PageAgentContext({ screen, title }: { screen: string; title: string }) 
 
 /** Khung chung của mọi màn hình: sidebar bên trái, nội dung bên phải, khung Agent ở tầng layout. */
 export function AppLayout({
-  onGoAI,
-  onGoVideo,
-  onGoSettings,
-  onGoInbox,
-  onGoContent,
-  onGoSchedule,
-  onGoSystem,
-  onGoContacts,
-  onGoAutomation,
+  onNavigate,
   current,
   agent,
   children,
 }: {
-  onGoAI: () => void;
-  onGoVideo: () => void;
-  onGoSettings: () => void;
-  onGoInbox: () => void;
-  onGoContent: () => void;
-  onGoSchedule: () => void;
-  onGoSystem: () => void;
-  onGoContacts: () => void;
-  onGoAutomation: () => void;
-  current: 'ai' | 'video' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'contacts' | 'automation';
+  onNavigate: NavHandlers;
+  current: NavSection;
   /** Bật khung Agent theo ngữ cảnh (null ở trang chat Agent). */ agent?: { screen: string; title: string } | null;
   children: ReactNode;
 }) {
@@ -166,23 +140,12 @@ export function AppLayout({
         (agent ? 'grid-cols-[64px_minmax(0,1fr)_auto]' : 'grid-cols-[64px_minmax(0,1fr)]')
       }
     >
-      <Sidebar
-        onGoAI={onGoAI}
-        onGoVideo={onGoVideo}
-        onGoSettings={onGoSettings}
-        onGoInbox={onGoInbox}
-        onGoContent={onGoContent}
-        onGoSchedule={onGoSchedule}
-        onGoSystem={onGoSystem}
-        onGoContacts={onGoContacts}
-        onGoAutomation={onGoAutomation}
-        current={current}
-      />
+      <Sidebar onNavigate={onNavigate} current={current} />
       <div className="min-w-0">{children}</div>
       {agent ? (
         <>
           <PageAgentContext screen={agent.screen} title={agent.title} />
-          <ContextAgentPanel screen={agent.screen} onOpenConnect={onGoSettings} />
+          <ContextAgentPanel screen={agent.screen} onOpenConnect={onNavigate.settings} />
         </>
       ) : null}
     </div>

@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/shared/confirm';
 import {
   acquireDiscordPolling,
   deleteDiscordMessage,
@@ -181,9 +182,9 @@ export function useDiscordController(): ChannelController {
   );
   const removeAccount = useCallback(async (accountId: string) => {
     if (
-      !window.confirm(
+      !(await confirmDialog(
         'Đăng xuất tài khoản Discord cá nhân này khỏi Lumina? Hồ sơ Trình duyệt Lumina và phiên đăng nhập riêng của nó sẽ bị xóa; tài khoản Discord và tin nhắn gốc không bị ảnh hưởng.',
-      )
+      ))
     )
       return;
     await forgetDiscord(accountId);

@@ -111,6 +111,12 @@ pub fn project_store_blob_get(id: &str, name: &str) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|_| "Không tìm thấy tệp đã lưu.".to_owned())
 }
 
+pub fn project_store_blob_remove(id: &str, name: &str) {
+    if let (true, Ok(dir)) = (valid_name(name), project_dir(id)) {
+        let _ = fs::remove_file(dir.join("blobs").join(name));
+    }
+}
+
 pub fn project_store_remove(id: String) -> Result<(), String> {
     let dir = project_dir(&id)?;
     if dir.exists() {

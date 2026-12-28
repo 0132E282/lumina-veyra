@@ -38,7 +38,7 @@ pub(crate) fn publish(topic: &str, event: Value) {
     if !matches!(topic, "zalo-event" | "zalo-background" | "telegram-worker" | "mail-google-redirect"
             | "chat-notify" | "messenger-personal" | "messenger-personal-error" | "messenger-reaction" | "messenger-unsend" | "messenger-pin"
             | "messenger-file" | "messenger-logout" | "messenger-groups-sync" | "facebook-personal-post" | "facebook-composer-diagnostic"
-            | "discord-personal" | "discord-personal-error" | "discord-personal-logout")
+            | "discord-personal" | "discord-personal-error" | "discord-personal-logout" | "publishing-update")
         || serde_json::to_vec(&event)
             .map(|bytes| bytes.len() > MAX_EVENT_BYTES)
             .unwrap_or(true)

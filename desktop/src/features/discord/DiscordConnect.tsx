@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/shared/confirm';
 import { ui } from '@/components/ui';
 import {
   forgetDiscord,
@@ -78,8 +79,8 @@ export function DiscordConnect() {
             <button
               type="button"
               className={ui.btnSecondary}
-              onClick={() => {
-                if (window.confirm('Gỡ tài khoản này khỏi danh sách và xóa phiên đã lưu của nó?'))
+              onClick={async () => {
+                if (await confirmDialog('Gỡ tài khoản này khỏi danh sách và xóa phiên đã lưu của nó?'))
                   void forgetDiscord(slot.slot);
               }}
             >

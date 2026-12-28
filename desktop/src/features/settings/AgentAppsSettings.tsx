@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/shared/confirm';
 import { Icon } from '@/components/Icon';
 import { Select } from '@/components/Select';
 import { ui } from '@/components/ui';
@@ -65,7 +66,7 @@ const note = 'm-0 text-[14px] leading-normal text-[#53647c] dark:text-(--muted)'
 // Dòng chú thích nằm trực tiếp trong mục "Ứng dụng cho Agent": `.settings-content > section > p` (màu #687386) còn hiệu lực nên cần "!".
 const pageLine = 'text-[#687386]! dark:text-(--muted)!';
 const dialogBase =
-  'box-border rounded-[14px] border border-(--line) bg-white p-0 text-[13px] shadow-[0_18px_54px_rgba(20,30,60,.24)] backdrop:bg-[rgba(17,22,18,.42)] dark:bg-(--surface) dark:text-(--ink) [&_h2]:text-[18px] [&_h2]:text-(--ink)';
+  'm-auto box-border rounded-[14px] border border-(--line) bg-white p-0 text-[13px] shadow-[0_18px_54px_rgba(20,30,60,.24)] backdrop:bg-[rgba(17,22,18,.42)] dark:bg-(--surface) dark:text-(--ink) [&_h2]:text-[18px] [&_h2]:text-(--ink)';
 const EDIT_DIALOG = dialogBase + ' max-h-[calc(100vh-48px)] w-[min(560px,calc(100%_-_32px))] overflow-auto';
 const ADD_DIALOG =
   dialogBase + ' max-h-[85dvh] w-[min(740px,calc(100%_-_32px))] overflow-hidden open:flex open:flex-col';
@@ -995,8 +996,8 @@ export function AgentAppsSettings() {
           AGENT_APP_TEMPLATES.find((appTemplate) => appTemplate.name.toLowerCase() === app.name.toLowerCase()) ?? null,
       }),
     onTest: () => void act(app.id, () => agentApps.test(app.id)),
-    onRemove: () => {
-      if (window.confirm(`Xóa “${app.name}” và token đã lưu của ứng dụng này?`))
+    onRemove: async () => {
+      if (await confirmDialog(`Xóa “${app.name}” và token đã lưu của ứng dụng này?`))
         void act(app.id, () => agentApps.remove(app.id));
     },
   });

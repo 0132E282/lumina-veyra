@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/shared/confirm';
 import type { ChannelController } from '@/features/inbox/channel';
 import { MailComposeForm } from '@/features/mail/MailComposeForm';
 import { MailConnectForm } from '@/features/mail/MailConnectForm';
@@ -44,7 +45,7 @@ export function useMailController(): ChannelController {
       openThread,
       send: sendReply,
       removeAccount: async (accountId) => {
-        if (window.confirm(`Xóa tài khoản mail "${accountId}" khỏi Lumina? Mật khẩu đã lưu sẽ bị xóa.`))
+        if (await confirmDialog(`Xóa tài khoản mail "${accountId}" khỏi Lumina? Mật khẩu đã lưu sẽ bị xóa.`))
           await removeMailAccount(accountId);
       },
       setActive: setMailActive,

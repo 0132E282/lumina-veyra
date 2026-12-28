@@ -264,10 +264,10 @@ fn parse_post_report(body: &str, source: &str, nonce: &str) -> Option<(String, O
     let [Value::String(kind), Value::String(given), Value::String(data)] = parts.as_slice() else { return None };
     if kind != "personal-post-result" || given != nonce { return None; }
     let value = serde_json::from_str::<Value>(data).ok()?;
-    let state = value["state"].as_str().filter(|state| matches!(*state, "failed" | "unknown"))?;
-    let reason = if state == "failed" {
-        value["reason"].as_str().filter(|reason| matches!(*reason, "page" | "identity" | "editor" | "author" | "author_mismatch" | "editor_not_empty" | "insert" | "content" | "button" | "other")).map(str::to_owned)
-    } else { None };
+    let state = value["state"].as_str().filter(|state| matches!(*state, "failed" | "unknown" | "published"))?;
+    let reason = value["reason"].as_str()
+        .filter(|reason| matches!(*reason, "page" | "identity" | "editor" | "author" | "author_mismatch" | "editor_not_empty" | "insert" | "content" | "button" | "other" | "clicked" | "reloaded" | "press_error" | "confirmed"))
+        .map(str::to_owned);
     Some((state.to_owned(), reason))
 }
 
@@ -705,6 +705,8 @@ mod facebook_window_tests {
         assert_eq!(parse_post_report(&success, "https://www.facebook.com/post/create", "nonce-a"), None);
         let failed = json!(["personal-post-result", "nonce-a", json!({"state":"failed", "reason":"author_mismatch"}).to_string()]).to_string();
         assert_eq!(parse_post_report(&failed, "https://www.facebook.com/post/create", "nonce-a"), Some(("failed".into(), Some("author_mismatch".into()))));
+        let published = json!(["personal-post-result", "nonce-a", json!({"state":"published", "reason":"confirmed"}).to_string()]).to_string();
+        assert_eq!(parse_post_report(&published, "https://www.facebook.com/", "nonce-a"), Some(("published".into(), Some("confirmed".into()))));
         let private = json!(["personal-post-result", "nonce-a", json!({"state":"failed", "reason":"private input"}).to_string()]).to_string();
         assert_eq!(parse_post_report(&private, "https://www.facebook.com/post/create", "nonce-a"), Some(("failed".into(), None)));
     }

@@ -39,16 +39,18 @@ import {
 } from '@/project';
 import { buildPrompt } from '@/prompts/build';
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { watchReports } from '@/features/automation/dailyReport';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 const FacebookGroupsPage = lazy(() => import('@/features/groups/FacebookGroupsPage'));
+const CommentsPage = lazy(() => import('@/features/comments/CommentsPage'));
 const AIWorkspace = lazy(() => import('@/features/chat/AIWorkspace'));
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((message) => ({ default: message.SettingsPage })),
 );
 const PublishingWorkspace = lazy(() =>
-  import('@/features/publishing/index').then((message) => ({ default: message.PublishingWorkspace })),
+  import('@/features/publishing/PublishingWorkspace').then((message) => ({ default: message.PublishingWorkspace })),
 );
 const SystemPage = lazy(() =>
   import('@/features/system/SystemPage').then((message) => ({ default: message.SystemPage })),
@@ -74,6 +76,7 @@ type Screen =
   | 'schedule'
   | 'system'
   | 'contacts'
+  | 'comments'
   | 'automation';
 type SaveState = 'saved' | 'saving' | 'error';
 
@@ -140,6 +143,7 @@ function MainApp() {
   const [aiStart, setAIStart] = useState<AIStart>();
   const [screen, setScreen] = useState<Screen>('inbox');
   const [automationListRequest, setAutomationListRequest] = useState(0);
+  useEffect(() => watchReports(), []);
   // Bấm thẻ thông báo tin mới: về màn hộp thư; hộp thư tự chọn đúng hội thoại.
   useEffect(() => {
     const goInbox = () => setScreen('inbox');
@@ -364,35 +368,27 @@ function MainApp() {
       <ChatNotice />
       <ReminderScheduler />
       <AppLayout
-        onGoAI={openAIChat}
-        onGoVideo={goToVideoWorkspace}
-        onGoSettings={() => {
-          setSettingsZalo(false);
-          setScreen('settings');
+        onNavigate={{
+          ai: openAIChat,
+          video: goToVideoWorkspace,
+          settings: () => {
+            setSettingsZalo(false);
+            setScreen('settings');
+          },
+          inbox: () => setScreen('inbox'),
+          content: () => setScreen('content'),
+          schedule: () => setScreen('schedule'),
+          system: () => setScreen('system'),
+          contacts: () => setScreen('contacts'),
+          comments: () => setScreen('comments'),
+          automation: () => {
+            setAutomationListRequest((request) => request + 1);
+            setScreen('automation');
+          },
         }}
-        onGoInbox={() => setScreen('inbox')}
-        onGoContent={() => setScreen('content')}
-        onGoSchedule={() => setScreen('schedule')}
-        onGoSystem={() => setScreen('system')}
-        onGoContacts={() => setScreen('contacts')}
-        onGoAutomation={() => {
-          setAutomationListRequest((request) => request + 1);
-          setScreen('automation');
-        }}
-        current={
-          screen === 'ai' ||
-          screen === 'settings' ||
-          screen === 'inbox' ||
-          screen === 'content' ||
-          screen === 'schedule' ||
-          screen === 'system' ||
-          screen === 'contacts' ||
-          screen === 'automation'
-            ? screen
-            : 'video'
-        }
+        current={screen === 'workspace' || screen === 'projects' ? 'video' : screen}
         agent={
-          screen === 'ai' || screen === 'contacts'
+          screen === 'ai' || screen === 'contacts' || screen === 'comments'
             ? null
             : {
                 screen,
@@ -418,6 +414,7 @@ function MainApp() {
         screen === 'schedule' ||
         screen === 'system' ||
         screen === 'contacts' ||
+        screen === 'comments' ||
         screen === 'automation' ? null : screen !== 'workspace' || !activeProject || !storageReady ? (
           <header
             className={
@@ -478,6 +475,8 @@ function MainApp() {
             <AIWorkspace initial={aiStart} consume={setAIStart} />
           ) : screen === 'contacts' ? (
             <FacebookGroupsPage />
+          ) : screen === 'comments' ? (
+            <CommentsPage />
           ) : screen === 'system' ? (
             <SystemPage />
           ) : screen === 'automation' ? (

@@ -5,7 +5,7 @@ pub(crate) mod chat;
 mod facebook_groups;
 mod personal_post;
 mod page_publish;
-pub(crate) use page_publish::facebook_publish_page;
+pub(crate) use page_publish::{check_media, facebook_publish_page, form_body, publish_page, valid_page_schedule, Graph, Media, PostError, VERSION as PAGE_GRAPH_VERSION};
 pub(crate) mod vault;
 pub(crate) mod web_accounts;
 use serde_json::{json, Value};
@@ -375,6 +375,9 @@ fn track_self_updates(previous: &Option<Value>, next: &mut Value, now: u64) {
     }
 }
 
+/// Tin gửi quá khoảng này không còn được coi là tin mới để báo.
+const FRESH_SECONDS: u64 = 15 * 60;
+
 /// A conversation that is unread and whose preview changed since the last scan carries a new incoming message.
 /// The first scan after start-up only sets the baseline.
 fn notify_new_messages(previous: &Option<Value>, next: &Value) {
@@ -391,6 +394,8 @@ fn notify_new_messages(previous: &Option<Value>, next: &Value) {
         let Some(id) = t["id"].as_str() else { continue };
         if t["unread"] != true || t["preview"].as_str().is_some_and(is_own_preview) { continue; }
         if skipped(t["group"] == true, t["preview"].as_str().unwrap_or_default()) { continue; }
+        // Danh sách nạp muộn hay cuộn thêm có thể đưa vào hàng cũ chưa đọc: không báo lại tin đã lâu.
+        if t["hasTime"] == true && t["ageSeconds"].as_u64().is_some_and(|age| age > FRESH_SECONDS) { continue; }
         let changed = by_id.get(id).is_none_or(|o| o["preview"] != t["preview"] || o["unread"] != true);
         let owner = next["accountId"].as_str().unwrap_or_default();
         if changed && !crate::notices::personal_muted(owner, id) {
@@ -401,6 +406,10 @@ fn notify_new_messages(previous: &Option<Value>, next: &Value) {
     if let Some((id, _sender, text)) = new_incoming_in_open_chat(prev, next) {
         let owner = next["accountId"].as_str().unwrap_or_default();
         let row = new.iter().find(|t| t["id"].as_str() == Some(id.as_str()));
+        // Khung chat nạp thêm lịch sử hoặc vẽ lại làm tin cũ trông như mới: chỉ báo tin có giờ gửi gần đây.
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64;
+        let sent = next["chat"]["messages"].as_array().and_then(|l| l.last()).and_then(|m| m["at"].as_u64());
+        if sent.is_some_and(|at| now.saturating_sub(at) > FRESH_SECONDS * 1000) { return; }
         // A row already unread was handled by the loop above.
         if row.is_some_and(|t| t["unread"] != true) && !crate::notices::personal_muted(owner, &id) && !skipped(row.is_some_and(|t| t["group"] == true), &text) {
             let row = row.unwrap_or(&Value::Null);

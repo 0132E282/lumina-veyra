@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
 import { store } from '../../../src/store';
-import { PublishingForm } from '../../../src/features/publishing/posts';
-import { newDraft, type Draft } from '../../../src/features/publishing/form/model';
+import { PostComposer } from '../../../src/features/publishing/PostComposer';
+import { newDraft, type Draft } from '../../../src/features/publishing/draft';
 import '../../../src/tailwind.css';
 
 Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (command: string, args: { slot?: string; destination?: string }) => {
@@ -48,7 +48,7 @@ function Fixture() {
     <>
       <button onClick={() => setActive(0)}>Bài đầu</button>
       <button onClick={() => setActive(1)}>Bài thứ hai</button>
-      <PublishingForm
+      <PostComposer
         key={draft.id}
         draft={draft}
         index={active}

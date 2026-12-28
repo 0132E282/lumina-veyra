@@ -11,6 +11,7 @@
     "notification:allow-is-permission-granted",
     "allow-linkedin-connect-browser",
     "allow-app-ping",
+    "allow-telegram-fetch-api",
     "shell:allow-kill",
     {
       "identifier": "shell:allow-spawn",

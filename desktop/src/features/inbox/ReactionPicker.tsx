@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/shared/confirm';
 import { Select } from '@/components/Select';
 import { buildPrompt } from '@/prompts/build';
 import {
@@ -139,7 +140,7 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
   }
   async function save(remove = false) {
     if (!preview || busy) return;
-    if (remove && !window.confirm('Gỡ mục này khỏi bộ sưu tập Lumina?')) return;
+    if (remove && !(await confirmDialog('Gỡ mục này khỏi bộ sưu tập Lumina?'))) return;
     setBusy(true);
     try {
       await storeMedia(
@@ -585,8 +586,8 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
                             type="button"
                             className={pickerStyle.owned}
                             aria-label={'Xóa ' + (item.words || kind)}
-                            onClick={() => {
-                              if (!window.confirm('Xóa mục này khỏi bộ sưu tập Lumina?')) return;
+                            onClick={async () => {
+                              if (!(await confirmDialog('Xóa mục này khỏi bộ sưu tập Lumina?'))) return;
                               storeMedia(item, true).catch(() => fail('Không xóa được khỏi bộ sưu tập.'));
                             }}
                           >

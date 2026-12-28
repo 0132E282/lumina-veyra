@@ -5,7 +5,6 @@ import { refreshProviders, useAi } from '@/features/ai/aiCli';
 import { AI, aiIds, ProviderKeys } from '@/features/ai/ProviderKeys';
 import { TelegramConnect } from '@/features/telegram/TelegramConnect';
 import { DiscordConnect } from '@/features/discord/DiscordConnect';
-import { IdentityAccount } from '@/features/identity/IdentityAccount';
 import { AccountChatSettings } from '@/features/inbox/AccountChatSettings';
 import { NotificationSettings } from '@/features/inbox/NotificationSettings';
 import { LinkedInConnectForm } from '@/features/linkedin/LinkedInConnectForm';
@@ -87,7 +86,10 @@ const sites: Partial<Record<Service, string>> = {
 };
 const categories: [string, Service[]][] = [
   ['AI Agents', aiIds],
-  ['Dịch vụ liên lạc', ['gmail', 'outlook', 'zalo', 'messenger', 'page', 'instagram', 'whatsapp', 'discord', 'telegram']],
+  [
+    'Dịch vụ liên lạc',
+    ['gmail', 'outlook', 'zalo', 'messenger', 'page', 'instagram', 'whatsapp', 'discord', 'telegram'],
+  ],
   ['Dịch vụ đăng bài', ['linkedin']],
 ];
 
@@ -161,6 +163,8 @@ const menu = [
   ['resources', 'Tài nguyên'],
   ['files', 'Tệp và thư mục'],
 ] as const;
+/** Mục trên thanh bên mở được ('files' đang tắt). */
+type Section = Exclude<(typeof menu)[number][0], 'files'>;
 
 export function SettingsPage({
   initialZalo = false,
@@ -171,22 +175,13 @@ export function SettingsPage({
   onBack: () => void;
   onOpenService: (event: React.MouseEvent<HTMLAnchorElement>, service: string) => void;
 }) {
-  const [page, setPage] = useState<Service | 'notifications' | 'appearance' | 'resources' | null>(
-    initialZalo ? 'zalo' : null,
-  );
+  const [page, setPage] = useState<Service | Section>(initialZalo ? 'zalo' : null);
   const notifications = page === 'notifications';
-  const active = notifications || page === 'appearance' || page === 'resources' ? page : null;
+  // Không có trong thanh bên nghĩa là đang mở một dịch vụ, thuộc mục Kết nối (id null).
+  const entry = menu.find(([id]) => id === page);
+  const active = entry ? entry[0] : null;
   // Agent chỉ nhận tên mục đang mở; không gửi giá trị cấu hình, tài khoản hay key.
-  const sectionName =
-    page === null
-      ? 'Kết nối'
-      : page === 'notifications'
-        ? 'Thông báo'
-        : page === 'appearance'
-          ? 'Giao diện'
-          : page === 'resources'
-            ? 'Tài nguyên'
-            : services[page].name;
+  const sectionName = entry ? entry[1] : services[page as Service].name;
   useAgentContext({
     id: `settings:${page ?? 'index'}`,
     title: `Cài đặt · ${sectionName}`,
@@ -263,7 +258,6 @@ export function SettingsPage({
         ) : (
           <>
             <h1 id="account-title">Kết nối</h1>
-            <IdentityAccount />
             <p className="m-0 mb-4 flex items-center gap-2 text-[13px] text-[#4a5160]" role="status">
               <span
                 className={'size-[9px] flex-none rounded-full ' + (anyReady ? 'bg-[#25a45b]' : 'bg-[#b9bfcc]')}

@@ -567,6 +567,12 @@
           "markdownDescription": "Enables the storage_location_pick command without any pre-configured scope."
         },
         {
+          "description": "Enables the telegram_fetch_api command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-telegram-fetch-api",
+          "markdownDescription": "Enables the telegram_fetch_api command without any pre-configured scope."
+        },
+        {
           "description": "Enables the video_export_available command without any pre-configured scope.",
           "type": "string",
           "const": "allow-video-export-available",
@@ -883,6 +889,12 @@
           "type": "string",
           "const": "deny-storage-location-pick",
           "markdownDescription": "Denies the storage_location_pick command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the telegram_fetch_api command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-telegram-fetch-api",
+          "markdownDescription": "Denies the telegram_fetch_api command without any pre-configured scope."
         },
         {
           "description": "Denies the video_export_available command without any pre-configured scope.",

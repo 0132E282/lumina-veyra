@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
-import { FacebookGroupsHandoff } from '../../../src/features/publishing/form/groups';
+import { FacebookGroupsShare } from '../../../src/features/publishing/FacebookGroupsShare';
 import '../../../src/tailwind.css';
 
 Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (command: string, args: { slot?: string; destination?: string }) => {
@@ -12,6 +12,6 @@ Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (com
 } } });
 function Fixture() {
   const [slot, setSlot] = useState('');
-  return <FacebookGroupsHandoff slot={slot} onSlotChange={setSlot} />;
+  return <FacebookGroupsShare slot={slot} onSlotChange={setSlot} />;
 }
 createRoot(document.getElementById('root')!).render(<Fixture />);

@@ -3,7 +3,7 @@ import { Provider } from 'react-redux';
 import { store } from '@/store';
 import { saveKey, selectModel } from '@/features/ai/aiCli';
 import { ContextAgentPanel } from '@/features/agent/ContextAgentPanel';
-import { PublishingWorkspace } from '@/features/publishing/index';
+import { PublishingWorkspace } from '@/features/publishing/PublishingWorkspace';
 import '@/tailwind.css';
 selectModel('codex');
 await saveKey('google', 'fixture-key');

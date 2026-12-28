@@ -24,6 +24,7 @@ mod ai;
 mod app_icons;
 mod boundaries;
 mod cleanup;
+mod comments;
 mod discord;
 mod events;
 mod feed;
@@ -39,6 +40,7 @@ mod net;
 mod notices;
 mod project;
 mod prompts;
+mod publishing;
 mod remotion;
 mod resources;
 mod secrets;
@@ -170,6 +172,14 @@ fn command_names() -> &'static [&'static str] {
         "linkedin_conversations",
         "linkedin_messages",
         "linkedin_send",
+        "facebook_comments_posts",
+        "facebook_comments_list",
+        "facebook_comments_replies",
+        "facebook_comment_reply",
+        "facebook_comment_hide",
+        "facebook_comment_delete",
+        "facebook_comment_like",
+        "facebook_comment_mark",
         "mail_connect",
         "mail_connect_google",
         "mail_google_env_configured",
@@ -803,8 +813,20 @@ async fn dispatch_async(request: Request) -> Response {
                 Err(message) => response_error(request_id, "INVALID_INPUT", message),
             }
         }
+        command if publishing::COMMANDS.contains(&command) => {
+            match publishing::command(command, request.input).await {
+                Ok(data) => response_ok(request_id, data),
+                Err(message) => response_error(request_id, "INVALID_INPUT", message),
+            }
+        }
         command if social::COMMANDS.contains(&command) => {
             match social::command(command, request.input).await {
+                Ok(data) => response_ok(request_id, data),
+                Err(message) => response_error(request_id, "INVALID_INPUT", message),
+            }
+        }
+        command if comments::COMMANDS.contains(&command) => {
+            match comments::command(command, request.input).await {
                 Ok(data) => response_ok(request_id, data),
                 Err(message) => response_error(request_id, "INVALID_INPUT", message),
             }
@@ -1314,6 +1336,7 @@ async fn serve_http() -> Result<(), String> {
         .with_state(HttpState {
             token: token.clone(),
         });
+    publishing::start_scheduler();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|_| "Không mở được dịch vụ Lumina cục bộ.")?;

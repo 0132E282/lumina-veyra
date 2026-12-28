@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/shared/confirm';
 import {
   clearKey,
   loginProvider,
@@ -77,8 +78,8 @@ function ProviderAccounts({ id }: { id: AIProvider }) {
       setBusy(false);
     }
   }
-  function manage(key: string, remove: boolean) {
-    if (remove && !window.confirm('Xóa token đã chọn khỏi máy này?')) return;
+  async function manage(key: string, remove: boolean) {
+    if (remove && !(await confirmDialog('Xóa token đã chọn khỏi máy này?'))) return;
     void update(async () => {
       await manageKey(id, key, remove);
     });

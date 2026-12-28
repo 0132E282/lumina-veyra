@@ -156,7 +156,8 @@ fn failure_message(reason: Option<&str>) -> &'static str {
         Some("author") => "Không xác minh được tác giả hiển thị trong cửa sổ soạn bài.",
         Some("author_mismatch") => "Tác giả trong cửa sổ soạn bài không khớp tài khoản đã chọn. Hãy chọn đúng danh tính trên Facebook.",
         Some("editor_not_empty") => "Ô soạn bài không trống; ứng dụng đã dừng để tránh thay nội dung hiện có.",
-        Some("insert") | Some("content") => "Không thể điền hoặc xác minh nội dung trong ô soạn bài.",
+        Some("insert") => "Không điền được chữ vào ô soạn bài.",
+        Some("content") => "Chữ trong ô soạn bài không khớp nội dung cần đăng nên đã dừng.",
         Some("button") => "Không xác định được nút đăng khả dụng trong cửa sổ soạn bài.",
         _ => "Không thể xác minh tài khoản hoặc nội dung trên Facebook. Hãy kiểm tra phiên Lumina và thử lại.",
     }
@@ -165,11 +166,22 @@ fn failure_message(reason: Option<&str>) -> &'static str {
 pub fn report(slot: &str, data: &str) {
     let Ok(value) = serde_json::from_str::<Value>(data) else { return };
     let state = value["state"].as_str().unwrap_or("unknown");
-    let state = if state == "failed" { "failed" } else { "unknown" };
+    let state = match state { "failed" => "failed", "published" => "published", _ => "unknown" };
     let nonce = value["nonce"].as_str().unwrap_or_default();
     let Some(attempt) = pending().lock().ok().and_then(|mut all| take_matching(&mut all, slot, nonce)) else { return };
-    if state == "failed" { let _ = fs::remove_file(attempt.path); }
-    let message = match state { "failed" => failure_message(value["reason"].as_str()), _ => "Chưa xác định được bài đã đăng hay chưa. Hãy kiểm tra Facebook trước khi thử lại." };
+    // Kết quả đã rõ thì bỏ dấu chặn; chỉ lượt chưa rõ mới phải giữ để không đăng trùng.
+    if state != "unknown" { let _ = fs::remove_file(attempt.path); }
+    let reason = value["reason"].as_str();
+    crate::notices::diag(&format!("facebook.post state={state} reason={}", reason.unwrap_or("window_closed_or_timeout")));
+    let message = match (state, reason) {
+        ("failed", _) => failure_message(reason),
+        ("published", _) => "Facebook đã nhận bài đăng.",
+        (_, Some("clicked")) => "Đã bấm Đăng nhưng chưa đọc được kết quả. Hãy kiểm tra Facebook trước khi thử lại.",
+        (_, Some("reloaded")) => "Đã bấm Đăng và Facebook tải lại trang. Hãy kiểm tra Facebook trước khi thử lại.",
+        (_, Some("press_error")) => "Gặp lỗi khi đang bấm Đăng. Hãy kiểm tra Facebook trước khi thử lại.",
+        _ => "Cửa sổ Facebook đóng hoặc hết giờ chờ. Hãy kiểm tra Facebook trước khi thử lại.",
+    };
+    crate::publishing::personal_report(slot, state, message);
     crate::host::emit("facebook-personal-post", json!({ "slot": slot, "state": state, "message": message }));
 }
 

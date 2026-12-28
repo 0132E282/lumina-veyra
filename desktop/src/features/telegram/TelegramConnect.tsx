@@ -1,7 +1,8 @@
+import { confirmDialog } from '@/shared/confirm';
 import { Icon } from '@/components/Icon';
 import { Select } from '@/components/Select';
 import { ui } from '@/components/ui';
-import { isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState } from 'react';
 import { authTelegram, connectTelegram, forgetTelegram, initTelegram, useTelegram } from './Telegram';
 
@@ -20,6 +21,8 @@ export function TelegramConnect({ mode = 'manage', onCancel }: { mode?: 'manage'
   const [token, setToken] = useState('');
   const [answer, setAnswer] = useState('');
   const [addOpen, setAddOpen] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const [fetchError, setFetchError] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     void initTelegram();
@@ -38,6 +41,21 @@ export function TelegramConnect({ mode = 'manage', onCancel }: { mode?: 'manage'
       setToken('');
     } catch {
       /* The shared store displays the error. */
+    }
+  }
+  async function fetchApi() {
+    setFetching(true);
+    setFetchError('');
+    try {
+      const api = await invoke<{ apiId: string; apiHash: string } | null>('telegram_fetch_api');
+      if (api) {
+        setApiId(api.apiId);
+        setApiHash(api.apiHash);
+      }
+    } catch (reason: unknown) {
+      setFetchError(typeof reason === 'string' ? reason : 'Không lấy được API Telegram.');
+    } finally {
+      setFetching(false);
     }
   }
   function submitAnswer() {
@@ -86,8 +104,8 @@ export function TelegramConnect({ mode = 'manage', onCancel }: { mode?: 'manage'
                 type="button"
                 className={ui.btnSecondary}
                 disabled={!!busy}
-                onClick={() => {
-                  if (window.confirm('Gỡ tài khoản Telegram và xóa phiên đã lưu?'))
+                onClick={async () => {
+                  if (await confirmDialog('Gỡ tài khoản Telegram và xóa phiên đã lưu?'))
                     void forgetTelegram(slot.slot).catch(() => {});
                 }}
               >
@@ -161,6 +179,21 @@ export function TelegramConnect({ mode = 'manage', onCancel }: { mode?: 'manage'
         </label>
         {kind === 'personal' ? (
           <>
+            <div className="grid gap-1.5">
+              <button
+                type="button"
+                className={ui.btnSecondary + actionFocus}
+                disabled={!isTauri() || !!busy || fetching}
+                onClick={() => void fetchApi()}
+              >
+                {fetching ? 'Đang chờ bạn đăng nhập…' : 'Đăng nhập my.telegram.org để lấy API'}
+              </button>
+              {fetchError && (
+                <p role="alert" className={ui.settingsError}>
+                  {fetchError}
+                </p>
+              )}
+            </div>
             <div className="grid min-w-0 gap-4 sm:grid-cols-2">
               <label className={field}>
                 API ID
@@ -196,8 +229,9 @@ export function TelegramConnect({ mode = 'manage', onCancel }: { mode?: 'manage'
               />
             </label>
             <p className={note}>
-              Lấy API ID và API hash tại my.telegram.org. Telegram có thể yêu cầu mã đăng nhập và mật khẩu hai bước. Mỗi
-              hội thoại tải 100 tin gần nhất.
+              API ID và API hash được tự điền sau khi đăng nhập. Nếu tài khoản chưa có ứng dụng, hãy tạo một ứng dụng
+              trên trang đó. Telegram có thể yêu cầu mã đăng nhập và mật khẩu hai bước. Mỗi hội thoại tải 100 tin gần
+              nhất.
             </p>
           </>
         ) : (

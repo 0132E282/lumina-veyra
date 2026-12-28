@@ -390,6 +390,11 @@ fn claude_notice_is_never_a_reply() {
     assert!(claude_result(r#"{"type":"result","is_error":true,"result":"expired"}"#).is_none());
 }
 
+/// Dòng log nội bộ của CLI (ví dụ máy chủ MCP chưa đăng nhập) không phải tiến độ để hiện cho người dùng.
+fn is_log_line(line: &str) -> bool {
+    line.contains(" ERROR ") || line.contains(" WARN ") || line.contains("rmcp::") || line.contains("AuthRequired")
+}
+
 fn run_job(
     job: Arc<Job>,
     provider: Provider,
@@ -505,7 +510,7 @@ fn run_job(
                         .lines()
                         .rev()
                         .map(str::trim)
-                        .find(|line| !line.is_empty())
+                        .find(|line| !line.is_empty() && !is_log_line(line))
                     {
                         let short: String = redact(line).chars().take(140).collect();
                         err_job.state.lock().unwrap().activity = Some(short);
@@ -1314,6 +1319,8 @@ mod tests {
         let sandbox = Path::new("/tmp/x");
         let claude = build_args(Provider::Claude, "sonnet", "high", sandbox).unwrap();
         assert!(claude.windows(2).any(|w| w == ["--effort", "high"]));
+        assert!(is_log_line("2026-12-28T16:28:36Z ERROR rmcp::transport::worker: worker quit"));
+        assert!(!is_log_line("Đang đọc tệp"));
         let codex = build_args(Provider::Codex, "", "low", sandbox).unwrap();
         assert!(codex.iter().any(|a| a == "model_reasoning_effort=\"low\""));
         assert!(build_args(Provider::Claude, "sonnet", "high; rm -rf", sandbox).is_err());

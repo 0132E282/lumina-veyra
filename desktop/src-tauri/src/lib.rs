@@ -8,6 +8,7 @@ pub mod notifications;
 mod linkedin;
 mod service_profiles;
 mod notify;
+mod telegram_api;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -303,6 +304,7 @@ open_personal_service, open_zalo_app, open_external_link, open_ai_chat_window, c
             notify::notifications_configure, notify::notifications_message, notify::notifications_test,
             linkedin::linkedin_connect_browser,
             commands::app_ping,
+            telegram_api::telegram_fetch_api,
             service_profiles::open_service_profile, service_profiles::instagram_profile_status, service_profiles::logout_messenger,
 storage::project::storage_location_pick,
 media::native::open_gemini_window,

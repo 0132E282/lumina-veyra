@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/shared/confirm';
 import type { ChannelController, ChannelMessage, ChannelThread } from '@/features/inbox/channel';
 import { messageKey } from '@/features/inbox/channel';
 import {
@@ -412,7 +413,7 @@ export function useMessengerController(): ChannelController {
     removeAccount: async (accountId) => {
       if (isPersonalAccountId(accountId)) return;
       const name = accounts.find((account) => account.id === accountId)?.name || accountId;
-      if (window.confirm(`Xóa trang Messenger "${name}" khỏi Lumina? Token đã lưu sẽ bị xóa.`))
+      if (await confirmDialog(`Xóa trang Messenger "${name}" khỏi Lumina? Token đã lưu sẽ bị xóa.`))
         await forgetMessengerPage(accountId);
     },
     setActive: setMessengerActive,

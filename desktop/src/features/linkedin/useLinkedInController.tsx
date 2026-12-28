@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/shared/confirm';
 import type { ChannelController, ChannelMessage, ChannelThread } from '@/features/inbox/channel';
 import { messageKind, messageText } from '@/features/linkedin/helpers.mjs';
 import {
@@ -67,7 +68,7 @@ export function useLinkedInController(): ChannelController {
     [],
   );
   const removeAccount = useCallback(async (accountId: string) => {
-    if (!window.confirm('Xóa tài khoản LinkedIn này khỏi Lumina? Bạn sẽ cần đăng nhập lại LinkedIn để kết nối.'))
+    if (!(await confirmDialog('Xóa tài khoản LinkedIn này khỏi Lumina? Bạn sẽ cần đăng nhập lại LinkedIn để kết nối.')))
       return;
     await forgetLinkedIn(accountId);
   }, []);

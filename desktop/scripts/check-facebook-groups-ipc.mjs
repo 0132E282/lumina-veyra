@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const [cli, caller, build, capability] = await Promise.all([
-  readFile('../cli/src/social.rs', 'utf8'), readFile('src/features/publishing/form/groups.tsx', 'utf8'),
+  readFile('../cli/src/social.rs', 'utf8'), readFile('src/features/publishing/FacebookGroupsShare.tsx', 'utf8'),
   readFile('src-tauri/build.rs', 'utf8'), readFile('src-tauri/capabilities/main.json', 'utf8').then(JSON.parse),
 ]);
 for (const command of ['messenger_sync_facebook_groups', 'messenger_facebook_groups_status', 'messenger_open_facebook']) {
