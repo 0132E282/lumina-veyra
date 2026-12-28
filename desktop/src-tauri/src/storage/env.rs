@@ -16,8 +16,11 @@ pub fn parse(text: &str) -> Vec<(String, String)> {
 }
 
 pub fn load() {
-    let Ok(cwd) = std::env::current_dir() else { return };
-    for dir in cwd.ancestors().take(3) {
+    let cwd = std::env::current_dir().ok();
+    // App mở từ Finder có thư mục làm việc là "/", nên thêm thư mục dữ liệu của app.
+    let data = std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join("Library/Application Support/app.luminaveyra.desktop"));
+    let near = cwd.iter().flat_map(|dir| dir.ancestors().take(3)).map(std::path::Path::to_path_buf);
+    for dir in near.chain(data) {
         let Ok(text) = std::fs::read_to_string(dir.join(".env")) else { continue };
         for (key, value) in parse(&text) { if std::env::var_os(&key).is_none() { std::env::set_var(key, value); } }
         return;

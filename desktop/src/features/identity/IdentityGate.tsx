@@ -17,6 +17,32 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 const readStatus = async () => (await requestLuminaCli('identity_status', {})) as Status;
 const screen =
   'flex h-screen flex-col items-center justify-center gap-4 bg-white p-6 text-center text-base leading-normal text-[#475467] dark:bg-(--base) dark:text-(--ink)';
+// Nút theo kiểu "Đăng nhập bằng Google": nền trắng, viền mảnh, logo G bốn màu.
+const googleButton =
+  'inline-flex min-h-12 cursor-pointer items-center justify-center gap-3 rounded-full border border-[#dadce0] bg-white px-7 text-[15px]! font-semibold text-[#1f1f1f] shadow-[0_2px_10px_rgb(16_24_40/.08)] transition-[box-shadow,transform] hover:enabled:-translate-y-px hover:enabled:shadow-[0_6px_18px_rgb(16_24_40/.14)] active:enabled:translate-y-0 disabled:cursor-default disabled:opacity-60 motion-reduce:transition-none motion-reduce:hover:enabled:translate-y-0';
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 48 48" className="size-5" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M45.1 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h11.8c-.5 2.8-2.1 5.1-4.4 6.700v5.500h7.100c4.200-3.800 6.600-9.500 6.600-16.200z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 46c6 0 10.900-2 14.500-5.300l-7.100-5.500c-2 1.300-4.500 2.100-7.400 2.100-5.700 0-10.500-3.900-12.200-9.100H4.500v5.700C8.100 41.100 15.500 46 24 46z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M11.800 28.2c-.4-1.3-.7-2.700-.7-4.200s.3-2.9.7-4.2v-5.700H4.500C3 17.1 2 20.4 2 24s1 6.900 2.5 9.900z"
+      />
+      <path
+        fill="#EA4335"
+        d="M24 10.700c3.2 0 6.100 1.1 8.400 3.3l6.300-6.3C34.900 4.1 30 2 24 2 15.500 2 8.100 6.900 4.500 14.100l7.3 5.700c1.7-5.2 6.5-9.1 12.2-9.1z"
+      />
+    </svg>
+  );
+}
 
 export function IdentityGate({ children }: PropsWithChildren) {
   return isTauri() ? <Gate>{children}</Gate> : children;
@@ -77,7 +103,7 @@ function Gate({ children }: PropsWithChildren) {
   return (
     <main className={screen}>
       <img className="size-16" src="/logo.svg" alt="" />
-      <h1 className="m-0 text-2xl leading-[1.3] font-bold text-[#101828] dark:text-(--ink)">Lumina Veyra</h1>
+      <h1 className="m-0 text-2xl leading-[1.3] font-bold text-[#101828] dark:text-(--ink)">Veyra AI</h1>
       {!status && !error && <p role="status">Đang kiểm tra đăng nhập…</p>}
       {!status && error && (
         <button type="button" className={ui.btnPrimary} onClick={() => void load()}>
@@ -94,7 +120,8 @@ function Gate({ children }: PropsWithChildren) {
       {status?.configured && (
         <>
           <p className="m-0">Đăng nhập để sử dụng ứng dụng.</p>
-          <button type="button" className={ui.btnPrimary} disabled={busy} onClick={() => void signIn()}>
+          <button type="button" className={googleButton} disabled={busy} onClick={() => void signIn()}>
+            <GoogleMark />
             {busy ? 'Đang chờ trình duyệt…' : 'Đăng nhập bằng Google'}
           </button>
           {busy && (

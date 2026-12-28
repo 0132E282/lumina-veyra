@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Lumina Veyra AI Video",
+  "productName": "Veyra AI",
   "version": "0.1.0",
   "identifier": "app.luminaveyra.desktop",
   "build": {
@@ -14,7 +14,7 @@
       {
         "label": "main",
         "backgroundThrottling": "disabled",
-        "title": "Lumina Veyra \u00b7 AI Video",
+        "title": "Veyra AI",
         "width": 1440,
         "height": 960,
         "minWidth": 1024,

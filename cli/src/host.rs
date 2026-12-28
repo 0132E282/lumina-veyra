@@ -31,7 +31,7 @@ pub fn resource_dirs(exe: &Path) -> Vec<PathBuf> {
     // macOS: Contents/MacOS/lumina -> Contents/Resources. Linux: <prefix>/bin -> <prefix>/lib/<product>.
     if let Some(parent) = dir.parent() {
         paths.push(parent.join("Resources"));
-        paths.push(parent.join("lib").join("Lumina Veyra AI Video"));
+        paths.push(parent.join("lib").join("Veyra AI"));
     }
     // Windows: resources sit beside the executable.
     paths.push(dir.to_path_buf());

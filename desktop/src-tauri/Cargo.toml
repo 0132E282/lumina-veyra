@@ -1,7 +1,7 @@
 [package]
 name = "lumina-veyra-desktop"
 version = "0.1.0"
-description = "Lumina Veyra AI Video desktop app"
+description = "Veyra AI desktop app"
 authors = ["Lumina Veyra"]
 edition = "2021"
 rust-version = "1.77.2"

@@ -153,7 +153,7 @@ fn packaged_worker_candidates(exe: &std::path::Path) -> Vec<std::path::PathBuf> 
     // macOS: Contents/MacOS/lumina -> Contents/Resources. Linux: <prefix>/bin -> <prefix>/lib/<product>.
     if let Some(parent) = dir.parent() {
         paths.push(parent.join("Resources").join(WORKER_FILE));
-        paths.push(parent.join("lib").join("Lumina Veyra AI Video").join(WORKER_FILE));
+        paths.push(parent.join("lib").join("Veyra AI").join(WORKER_FILE));
     }
     // Windows: resources sit beside the executable.
     paths.push(dir.join(WORKER_FILE));
