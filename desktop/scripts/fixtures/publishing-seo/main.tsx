@@ -1,0 +1,10 @@
+import { createRoot } from 'react-dom/client';
+import { Provider } from 'react-redux';
+import { store } from '@/store';
+import { saveKey, selectModel } from '@/features/ai/aiCli';
+import { ContextAgentPanel } from '@/features/agent/ContextAgentPanel';
+import { PublishingWorkspace } from '@/features/publishing/index';
+import '@/tailwind.css';
+selectModel('codex');
+await saveKey('google', 'fixture-key');
+createRoot(document.getElementById('root')!).render(<Provider store={store}><PublishingWorkspace onOpenService={(event) => event.preventDefault()} /><ContextAgentPanel screen="content" onOpenConnect={() => {}} /></Provider>);

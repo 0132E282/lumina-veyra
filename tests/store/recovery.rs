@@ -55,7 +55,7 @@ fn page(account: &str, expected: Option<&str>, next: &str, c: Vec<ConversationUp
 fn empty_to_current_migration_creates_schema_and_records_checksum() {
     let f = fx();
     let s = Store::open(&f.db, &f.backups).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 6);
+    assert_eq!(s.schema_version().unwrap(), 13);
     drop(s);
     for table in ["accounts", "conversations", "messages", "outbox_operations", "project_revisions", "jobs", "schedules", "backup_records"] {
         assert_eq!(count(&f.db, &format!("SELECT COUNT(*) FROM sqlite_master WHERE name='{table}'")), 1, "{table}");
@@ -64,12 +64,113 @@ fn empty_to_current_migration_creates_schema_and_records_checksum() {
     assert!(!f.backups.exists(), "fresh database needs no backup");
     // Reopening is a no-op.
     Store::open(&f.db, &f.backups).unwrap();
-    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM schema_migrations"), 3);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM schema_migrations"), MIGRATIONS.len() as i64);
 }
 
-const V7_OK: Migration = Migration { version: 7, name: "test_v7", sql: "CREATE TABLE v2_marker (id INTEGER PRIMARY KEY);" };
-const V7_BAD: Migration = Migration {
-    version: 7, name: "test_v7_bad",
+#[test]
+fn groups_table_rename_preserves_existing_snapshots() {
+    let f = fx();
+    drop(Store::open_with(&f.db, &f.backups, &MIGRATIONS[..8]).unwrap());
+    let conn = Connection::open(&f.db).unwrap();
+    conn.execute_batch("INSERT INTO facebook_group_snapshots(slot,owner_id) VALUES ('s1','a1'),('s1','a2'),('s2','a1');
+        INSERT INTO facebook_groups(slot,owner_id,group_id,name,avatar) VALUES
+        ('s1','a1','g1','One','avatar'),('s1','a2','g1','Two',NULL),('s2','a1','g1','Three',NULL);").unwrap();
+    drop(conn);
+
+    let store = Store::open(&f.db, &f.backups).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 13);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='facebook_groups'"), 0);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='groups'"), 1);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM \"groups\""), 3);
+    assert_eq!(store.facebook_groups("s1", "a1").unwrap().unwrap()[0].image.as_deref(), Some("avatar"));
+    assert_eq!(store.facebook_groups("s1", "a2").unwrap().unwrap()[0].name, "Two");
+    assert_eq!(store.facebook_groups("s2", "a1").unwrap().unwrap()[0].name, "Three");
+    assert!(std::fs::read_dir(&f.backups).unwrap().next().is_some());
+}
+
+#[test]
+fn groups_source_migration_preserves_legacy_data_without_guessing() {
+    let f = fx();
+    drop(Store::open_with(&f.db, &f.backups, &MIGRATIONS[..9]).unwrap());
+    let conn = Connection::open(&f.db).unwrap();
+    conn.execute_batch("INSERT INTO facebook_group_snapshots(slot,owner_id) VALUES ('slot','owner');
+        INSERT INTO \"groups\"(slot,owner_id,group_id,name) VALUES ('slot','owner','slug','Group');").unwrap();
+    drop(conn);
+    let store = Store::open(&f.db, &f.backups).unwrap();
+    let group = &store.facebook_groups("slot", "owner").unwrap().unwrap()[0];
+    assert_eq!(group.id, "slug");
+    assert_eq!(group.source_id, None);
+    assert_eq!(group.source_link, None);
+}
+
+#[test]
+fn group_image_rename_preserves_v10_data_and_account_scope() {
+    let f = fx();
+    drop(Store::open_with(&f.db, &f.backups, &MIGRATIONS[..10]).unwrap());
+    let conn = Connection::open(&f.db).unwrap();
+    conn.execute_batch("INSERT INTO facebook_group_snapshots(slot,owner_id) VALUES ('s','a'),('s','b');
+        INSERT INTO \"groups\"(slot,owner_id,group_id,name,avatar) VALUES
+        ('s','a','1','Group','old-image'),('s','b','1','Other','other-image');").unwrap();
+    drop(conn);
+    let store = Store::open(&f.db, &f.backups).unwrap();
+    assert_eq!(store.facebook_groups("s", "a").unwrap().unwrap()[0].image.as_deref(), Some("old-image"));
+    assert_eq!(store.facebook_groups("s", "b").unwrap().unwrap()[0].image.as_deref(), Some("other-image"));
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM pragma_table_info('groups') WHERE name='image'"), 1);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM pragma_table_info('groups') WHERE name='avatar'"), 0);
+}
+
+#[test]
+fn group_source_identity_migration_preserves_unknown_and_conflicting_rows() {
+    let f = fx();
+    drop(Store::open_with(&f.db, &f.backups, &MIGRATIONS[..11]).unwrap());
+    let conn = Connection::open(&f.db).unwrap();
+    conn.execute_batch("INSERT INTO facebook_group_snapshots(slot,owner_id) VALUES ('s','a'),('s','b');
+        INSERT INTO \"groups\"(slot,owner_id,group_id,name,image,source_id,source_link) VALUES
+        ('s','a','slug','First','image','123','https://www.facebook.com/groups/slug/'),
+        ('s','a','unknown','Unknown',NULL,NULL,NULL),
+        ('s','a','ambiguous','Existing',NULL,'456',NULL),
+        ('s','a','456','Conflict',NULL,NULL,NULL),
+        ('s','b','slug','Other',NULL,'123',NULL);").unwrap();
+    drop(conn);
+    let store = Store::open(&f.db, &f.backups).unwrap();
+    let a = store.facebook_groups("s", "a").unwrap().unwrap();
+    let first = a.iter().find(|g| g.name == "First").unwrap();
+    assert_eq!(first.id, "123");
+    assert_eq!(first.source_id.as_deref(), Some("123"));
+    assert_eq!(first.image.as_deref(), Some("image"));
+    assert_eq!(first.source_link.as_deref(), Some("https://www.facebook.com/groups/slug/"));
+    assert!(a.iter().any(|g| g.id == "unknown" && g.source_id.is_none()));
+    assert!(a.iter().any(|g| g.id == "ambiguous" && g.source_id.as_deref() == Some("456")));
+    assert!(a.iter().any(|g| g.id == "456" && g.name == "Conflict"));
+    assert_eq!(store.facebook_groups("s", "b").unwrap().unwrap()[0].id, "123");
+}
+
+#[test]
+fn group_local_key_migration_preserves_missing_and_conflicting_sources() {
+    let f = fx();
+    drop(Store::open_with(&f.db, &f.backups, &MIGRATIONS[..12]).unwrap());
+    let conn = Connection::open(&f.db).unwrap();
+    conn.execute_batch("INSERT INTO facebook_group_snapshots(slot,owner_id) VALUES ('s','a'),('s','b');
+        INSERT INTO \"groups\"(slot,owner_id,group_id,name,image,source_id,source_link) VALUES
+        ('s','a','first','First','image','123','https://www.facebook.com/groups/first/'),
+        ('s','a','second','Second',NULL,'123',NULL),
+        ('s','a','unknown','Unknown',NULL,NULL,NULL),
+        ('s','b','first','Other',NULL,'123',NULL);").unwrap();
+    drop(conn);
+    let store = Store::open(&f.db, &f.backups).unwrap();
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM pragma_table_info('groups') WHERE name='group_id'"), 0);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM pragma_table_info('groups') WHERE name='local_key'"), 1);
+    let groups = store.facebook_groups("s", "a").unwrap().unwrap();
+    assert_eq!(groups.len(), 3);
+    assert!(groups.iter().any(|g| g.id == "first" && g.image.as_deref() == Some("image") && g.source_id.as_deref() == Some("123")));
+    assert!(groups.iter().any(|g| g.id == "second" && g.source_id.as_deref() == Some("123")));
+    assert!(groups.iter().any(|g| g.id == "unknown" && g.source_id.is_none()));
+    assert_eq!(store.facebook_groups("s", "b").unwrap().unwrap()[0].name, "Other");
+}
+
+const V14_OK: Migration = Migration { version: 14, name: "test_v14", sql: "CREATE TABLE v2_marker (id INTEGER PRIMARY KEY);" };
+const V14_BAD: Migration = Migration {
+    version: 14, name: "test_v14_bad",
     sql: "CREATE TABLE half_done (id INTEGER); INSERT INTO accounts (id) VALUES ('boom');",
 };
 
@@ -85,27 +186,27 @@ fn upgrade_backs_up_first_and_preserves_data() {
     let s = Store::open(&f.db, &f.backups).unwrap();
     seed_accounts(&s);
     drop(s);
-    let s = Store::open_with(&f.db, &f.backups, &all_with(V7_OK)).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 7);
+    let s = Store::open_with(&f.db, &f.backups, &all_with(V14_OK)).unwrap();
+    assert_eq!(s.schema_version().unwrap(), 14);
     drop(s);
     let backups: Vec<_> = std::fs::read_dir(&f.backups).unwrap().collect();
     assert_eq!(backups.len(), 1);
     let backup = backups[0].as_ref().unwrap().path();
     assert_eq!(count(&backup, "SELECT COUNT(*) FROM accounts"), 2);
-    assert_eq!(count(&backup, "SELECT MAX(version) FROM schema_migrations"), 6, "backup is the pre-upgrade state");
+    assert_eq!(count(&backup, "SELECT MAX(version) FROM schema_migrations"), 13, "backup is the pre-upgrade state");
     assert_eq!(count(&f.db, "SELECT COUNT(*) FROM accounts"), 2);
-    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM backup_records WHERE schema_version=6 AND state='verified'"), 1);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM backup_records WHERE schema_version=13 AND state='verified'"), 1);
 }
 
 #[test]
-fn failed_migration_rolls_back_and_leaves_v6_intact() {
+fn failed_migration_rolls_back_and_leaves_v11_intact() {
     let f = fx();
     let s = Store::open(&f.db, &f.backups).unwrap();
     seed_accounts(&s);
     drop(s);
-    let err = Store::open_with(&f.db, &f.backups, &all_with(V7_BAD)).err().unwrap();
+    let err = Store::open_with(&f.db, &f.backups, &all_with(V14_BAD)).err().unwrap();
     assert!(matches!(err, StoreError::Sqlite(_)), "{err}");
-    assert_eq!(count(&f.db, "SELECT MAX(version) FROM schema_migrations"), 6);
+    assert_eq!(count(&f.db, "SELECT MAX(version) FROM schema_migrations"), 13);
     assert_eq!(count(&f.db, "SELECT COUNT(*) FROM sqlite_master WHERE name='half_done'"), 0);
     assert_eq!(count(&f.db, "SELECT COUNT(*) FROM accounts"), 2);
 }
@@ -113,12 +214,12 @@ fn failed_migration_rolls_back_and_leaves_v6_intact() {
 #[test]
 fn newer_schema_is_rejected_without_modifying_the_file() {
     let f = fx();
-    let s = Store::open_with(&f.db, &f.backups, &all_with(V7_OK)).unwrap();
+    let s = Store::open_with(&f.db, &f.backups, &all_with(V14_OK)).unwrap();
     seed_accounts(&s);
     drop(s);
     let before = std::fs::read(&f.db).unwrap();
-    let err = Store::open(&f.db, &f.backups).err().unwrap(); // "old binary" knows only v6
-    assert!(matches!(err, StoreError::SchemaIncompatible { db_version: 7, supported: 6 }), "{err}");
+    let err = Store::open(&f.db, &f.backups).err().unwrap(); // "old binary" knows only v11
+    assert!(matches!(err, StoreError::SchemaIncompatible { db_version: 14, supported: 13 }), "{err}");
     assert_eq!(std::fs::read(&f.db).unwrap(), before, "incompatible open must not touch the db file");
     assert!(!f.db.with_extension("db-wal").exists() || std::fs::metadata(f.db.with_extension("db-wal")).unwrap().len() == 0);
 }
@@ -300,4 +401,32 @@ fn schema_stores_no_credentials_or_media_bytes() {
     let cols: Vec<_> = cols.into_iter().filter(|(t, _, _)| !t.starts_with("search_index")).collect();
     assert!(!cols.iter().any(|(_, n, t)| t.eq_ignore_ascii_case("BLOB") || n.contains("token") || n.contains("password") || n == "secret"));
     assert!(cols.iter().any(|(t, n, _)| t == "accounts" && n == "secret_ref"));
+}
+
+#[test]
+fn social_account_name_upgrade_preserves_distinct_legacy_values() {
+    let f = fx();
+    let old = Store::open_with(&f.db, &f.backups, &MIGRATIONS[..6]).unwrap();
+    drop(old);
+    let conn = Connection::open(&f.db).unwrap();
+    conn.execute_batch("INSERT INTO accounts(id,provider,account_kind,remote_user_id,display_name) VALUES
+        ('a1','zalo','personal','1','Current'),('a2','zalo','personal','2','Same'),('a3','zalo','personal','3','');
+        INSERT INTO integrations(id,account_id,provider,integration_kind,created_at,updated_at) VALUES
+        ('i1','a1','zalo','personal',0,0),('i2','a2','zalo','personal',0,0),('i3','a3','zalo','personal',0,0);
+        INSERT INTO social_accounts(id,integration_id,account_id,provider_user_id,display_name) VALUES
+        ('s1','i1','a1','1','Earlier'),('s2','i2','a2','2','Same'),('s3','i3','a3','3',NULL);").unwrap();
+    drop(conn);
+    let store = Store::open(&f.db, &f.backups).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 13);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM pragma_table_info('social_accounts') WHERE name='display_name'"), 0);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM legacy_social_account_names WHERE account_id='a1' AND display_name='Earlier'"), 1);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM legacy_social_account_names WHERE account_id='a3' AND display_name IS NULL"), 1);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM legacy_social_account_names WHERE account_id='a2'"), 0);
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM accounts WHERE id='a1' AND display_name='Current'"), 1);
+    store.upsert_zalo_cache("1", Some("Updated"), &[], &[], false).unwrap();
+    store.upsert_zalo_profile("1", Some("Profile"), None, Some(Some("Status"))).unwrap();
+    assert_eq!(store.zalo_account_names().unwrap().iter().find(|(id, _)| id == "1").unwrap().1.as_deref(), Some("Profile"));
+    assert_eq!(store.zalo_cache(Some("1")).unwrap().unwrap().status_text.as_deref(), Some("Status"));
+    store.delete_zalo_account("1").unwrap();
+    assert_eq!(count(&f.db, "SELECT COUNT(*) FROM legacy_social_account_names WHERE account_id='a1'"), 0);
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-zalo-phone-sync"
+description = "Enables the zalo_phone_sync command without any pre-configured scope."
+commands.allow = ["zalo_phone_sync"]
+
+[[permission]]
+identifier = "deny-zalo-phone-sync"
+description = "Denies the zalo_phone_sync command without any pre-configured scope."
+commands.deny = ["zalo_phone_sync"]

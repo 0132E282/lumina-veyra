@@ -4,9 +4,23 @@ Thiết kế ứng dụng quản lý giao tiếp cá nhân và sản xuất nộ
 
 Trạng thái ngày **2026-12-12**: đã có UI desktop AI Video chạy bằng Tauri + React/Vite; đây là lát cắt đầu tiên, chưa tích hợp AI provider, OpenCut renderer, SQLite hay xuất/đăng video. Workspace ban đầu chỉ có tài liệu và không có Git repository.
 
+## Cấu trúc desktop và CLI
+
+`desktop/` chứa React/Vite, Tauri host, workers, và domain crates tại
+`desktop/crates/`. `cli/` là package Rust độc lập cho terminal REPL và local
+service, tự sở hữu backend AI/provider/keyring/MCP. Hai package nằm trong cùng
+Git repository cha nhưng không dùng Cargo source của nhau. Các lệnh pnpm ở
+repository root chỉ điều phối build/package.
+
 ## Chạy UI desktop AI Video
 
-Tại `apps/desktop/`, chạy `npm install`, sau đó `npm run tauri dev`. Để xem phần React trong trình duyệt khi phát triển, dùng `npm run dev`. Project demo được lưu cục bộ bằng IndexedDB; dữ liệu chưa được chuyển sang SQLite/Rust core.
+Tại thư mục gốc, chạy `pnpm install`, sau đó `pnpm run dev` để mở app desktop (app tự chạy API của CLI ngầm); `pnpm veyra` để mở khung chat terminal. Để xem riêng phần React trong trình duyệt, dùng `pnpm run dev:web`. Project demo được lưu cục bộ bằng IndexedDB; dữ liệu chưa được chuyển sang SQLite/Rust core.
+
+Chạy `pnpm run app:update` để dựng Lumina CLI sidecar và đóng gói desktop cùng nhau. `pnpm update` vẫn là lệnh cập nhật dependency JavaScript.
+
+Trong desktop, mục AI mở hoặc đưa cửa sổ Chat AI riêng lên trước. Cửa sổ dùng
+AIWorkspace hiện có và kết nối tới CLI service bằng HTTP loopback có token theo
+lần chạy. Trên browser, AIWorkspace tiếp tục mở trong giao diện inline.
 
 ## Đọc theo thứ tự
 

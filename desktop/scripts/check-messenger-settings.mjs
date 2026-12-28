@@ -1,0 +1,66 @@
+import { chromium } from 'playwright-core';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+import { stubCli } from './fixtures/telegram/cli-stub.mjs';
+const server = spawn('./node_modules/.bin/vite', ['--host','127.0.0.1','--port','15353','--strictPort'], {stdio:'ignore'});
+let browser;
+try {
+  for(let i=0;i<100;i++){try {if((await fetch('http://127.0.0.1:15353/scripts/fixtures/messenger-settings/')).ok)break;}catch{}await delay(100);}
+  browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+  const page=await browser.newPage(); await stubCli(page); page.setDefaultTimeout(5000); page.on('pageerror', error=>console.error(error));
+  await page.addInitScript(() => { localStorage.setItem('veyra.web.accounts.facebook', JSON.stringify([{id:'0123456789abcdef0123456789abcdef',name:'Facebook cũ'}])); localStorage.setItem('veyra.web.accounts.facebook_groups', JSON.stringify([{id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',name:'Nhóm cũ'}])); });
+  let syncSlot = '';
+  await page.route('http://127.0.0.1:47891/**', async route => {
+    const url = new URL(route.request().url());
+    syncSlot = url.searchParams.get('account') || '';
+    await route.fulfill({status:200, contentType:'application/json', body:JSON.stringify(route.request().method() === 'POST' ? {accepted:true,total:2} : {running:false,done:2,total:2})});
+  });
+  await page.goto('http://127.0.0.1:15353/scripts/fixtures/messenger-settings/');
+  assert.equal(await page.getByRole('button',{name:/^Facebook Page/}).count(),1);
+  assert.equal(await page.getByRole('button',{name:/^Facebook Đăng bài/}).count(),0);
+  assert.equal(await page.getByRole('button',{name:/^Facebook Nhóm/}).count(),0);
+  await page.getByRole('button',{name:/^Facebook Page/}).click();
+  await page.getByRole('heading',{name:'Facebook Page',exact:true}).waitFor();
+  await page.getByRole('article',{name:'Fanpage Page A'}).waitFor();
+  await page.getByRole('button',{name:'Thêm tài khoản'}).click();
+  await page.getByLabel('Page ID').waitFor();
+  await page.getByRole('button',{name:'Đóng'}).click();
+  await page.getByRole('button',{name:'← Kết nối'}).click();
+  await page.getByRole('button',{name:/^Facebook cá nhân/}).click();
+  await page.getByRole('heading',{name:'Facebook cá nhân',exact:true}).waitFor();
+  await page.getByRole('article',{name:'Messenger cá nhân Người A'}).waitFor();
+  assert.equal(await page.getByText('Facebook cũ').count(),0);
+  assert.equal(await page.getByText('Nhóm cũ').count(),0);
+  assert.ok(await page.evaluate(() => localStorage.getItem('veyra.web.accounts.facebook')?.includes('Facebook cũ')));
+  assert.ok(await page.evaluate(() => localStorage.getItem('veyra.web.accounts.facebook_groups')?.includes('Nhóm cũ')));
+  const personal = page.getByRole('article',{name:'Messenger cá nhân Người A'});
+  assert.equal(await personal.getByRole('button',{name:'Mở Facebook'}).count(),0);
+  assert.equal(await personal.getByRole('button',{name:'Mở Nhóm'}).count(),0);
+  await personal.getByRole('button',{name:'Cài đặt cho Người A'}).click();
+  const settings = page.getByRole('dialog',{name:'Cài đặt tài khoản'});
+  await settings.getByText(/có thể đánh dấu tin đã đọc/).waitFor();
+  await settings.getByText(/có thể chưa đầy đủ/).waitFor();
+  await settings.getByRole('button',{name:'Đồng bộ nhóm'}).click();
+  await settings.getByText('Lần trước ghi nhận 1 nhóm · có thể thiếu').waitFor();
+  assert.equal(await settings.getByText('Chi tiết đồng bộ (chỉ số ẩn danh)').count(),0);
+  assert.deepEqual(await page.evaluate(() => window.calls.filter(call => call.command === 'messenger_sync_facebook_groups').at(-1).args), {slot:'one'});
+  const sending = settings.getByRole('switch',{name:'Cho phép gửi tin trong Lumina'});
+  assert.equal(await sending.isChecked(),true);
+  await sending.uncheck();
+  assert.equal(await page.evaluate(() => localStorage.getItem('lumina.messenger.messaging.v1.one')),'0');
+  assert.equal(await page.evaluate(() => localStorage.getItem('lumina.messenger.messaging.v1.two')),null);
+  await settings.getByRole('button',{name:'Đồng bộ ngay'}).click();
+  await settings.getByText(/Đã thử mở 2\/2/).waitFor();
+  assert.equal(syncSlot,'one');
+  await page.getByRole('button',{name:'Đóng'}).click();
+  await page.getByRole('article',{name:'Messenger cá nhân Người B'}).getByRole('button',{name:'Cài đặt cho Người B'}).click();
+  assert.equal(await page.getByRole('switch',{name:'Cho phép gửi tin trong Lumina'}).isChecked(),true);
+  assert.equal(await page.getByText('Lần trước ghi nhận 1 nhóm · có thể thiếu').count(),0);
+  await page.getByRole('button',{name:'Đóng'}).click();
+  assert.equal(await page.getByRole('button',{name:'Thêm hồ sơ Facebook'}).count(),0);
+  assert.equal(await page.getByRole('article',{name:'Fanpage Page A'}).count(),0);
+  await page.getByRole('button',{name:'Thêm Messenger'}).click();
+
+  console.log('PASS: shared personal Settings entry, hidden legacy profiles preserved in storage, scoped mocked group/message sync, separate Page');
+} finally {await browser?.close();server.kill();}

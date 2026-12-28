@@ -24,6 +24,10 @@ unchanged. AI-generated content appears only after a configured provider returns
 real data; OpenCut handoff capabilities remain pending adapter verification.
 See [docs/design/ux-ui.md §4](docs/design/ux-ui.md#4-ai-video-workspace-chat-trái-và-editor).
 
+The AI navigation item opens a separate Lumina Veyra AI desktop window that
+reuses the existing `AIWorkspace` without the main navigation. In browser mode,
+the same workspace remains inline.
+
 ## Interface mockups
 
 ### Unified inbox with app sidebar concept

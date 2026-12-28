@@ -1,0 +1,30 @@
+[package]
+name = "lumina-veyra-cli"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77.2"
+
+[[bin]]
+name = "lumina"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "=0.8.9", features = ["ws"] }
+base64 = "0.22"
+dirs = "6"
+fs2 = "0.4"
+getrandom = "0.3"
+imap = { version = "=3.0.0-alpha.15", default-features = false, features = ["rustls-tls"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+lettre = { version = "0.11.19", default-features = false, features = ["smtp-transport", "rustls-tls", "builder", "hostname"] }
+lumina-sticker = { path = "crates/sticker" }
+lumina-veyra-store = { path = "crates/store" }
+mailparse = "0.16"
+png = "0.18"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rustls-connector = "0.19"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk", "user"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "time", "sync", "io-util", "signal"] }

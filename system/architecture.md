@@ -16,6 +16,10 @@ Nguồn chuẩn của email/chat và bài đã đăng là nền tảng từ xa; 
 flowchart TB
     UI[React TS desktop UI] --> IPC[Tauri IPC commands]
     IPC --> CORE[Rust application core]
+UI --> AIWINDOW[Dedicated ai-chat Tauri webview<br/>existing AIWorkspace]
+    AIWINDOW --> SHELL[Scoped Tauri shell capability<br/>start service + private bootstrap]
+    SHELL --> CLI[Lumina CLI service<br/>authenticated loopback HTTP]
+    CLI --> AICORE[CLI-owned AI, provider, keyring and MCP backend]
     CORE --> REG[Connector registry]
     CORE --> STORE[(SQLite local)]
     CORE --> VAULT[OS secret vault]
@@ -74,6 +78,14 @@ Một DB local + một writer để giảm tranh chấp. Reader ngắn, không g
 
 Driver đề xuất `rusqlite` vì gần source tham chiếu; worker DB chuyên dụng để lệnh blocking không giữ runtime async. Chỉ chốt version khi bootstrap; không sao chép các version upstream chưa kiểm chứng môi trường.
 
+### ADR-006: CLI sidecar cho chat AI desktop
+
+Mục AI mở hoặc focus cửa sổ Tauri `ai-chat`, chỉ render AIWorkspace, không render navigation chính. Browser vẫn dùng route AI inline. Cửa sổ desktop tự khởi chạy `lumina serve-http` qua Tauri sidecar, nhận port/token một lần qua stdout của process cha-con, rồi gọi `/v1/dispatch` trên HTTP loopback. CLI sở hữu backend provider/keyring/MCP của lát cắt này; secret được lưu trong OS keyring, không ghi vào log. CLI chỉ bind `127.0.0.1` trên cổng động. Mọi request API kiểm bearer token và Origin chính xác; không ghi token vào đĩa hoặc log.
+
+Phạm vi bridge hiện chuyển provider detection, model lookup, chat jobs, provider login, secret management, MCP, process/resource monitor, system overview, project/store/blob/state và storage location sang CLI HTTP API. Native folder picker vẫn ở Tauri. Inbox, mail, publishing, media, cleanup và các Tauri command khác vẫn còn đường cũ và phải chuyển theo từng vertical slice; chưa được coi là đã migrate. Tauri bundle `binaries/lumina-<target-triple>`; capability chỉ cho phép spawn đúng sidecar với subcommand `serve` (JSONL compatibility) hoặc `serve-http`. HTTP envelope có schema version, command allowlist và DTO từ chối field không xác định.
+
+`desktop/` và `cli/` là hai package source độc lập trong cùng parent Git repository. Domain crates của desktop nằm dưới `desktop/crates/`; CLI tự sở hữu backend AI/provider/keyring/MCP và không có Cargo path dependency tới desktop. Root pnpm scripts chỉ điều phối build/package. Lệnh terminal `lumina chat` là entrypoint tương tác riêng. `lumina serve` là backend JSONL được desktop dùng; giao thức `app_ping` được giữ để tương thích.
+
 ## 4. Luồng chính
 
 ### Kết nối và đồng bộ email
@@ -96,7 +108,23 @@ Project revision → render request bất biến → media worker → kiểm fil
 
 Giữ single-instance hoặc khóa scheduler trên DB. Kiểm schema và vault; phục hồi lease hết hạn. Job read/probe có thể retry; job có side effect đã dispatch phải reconcile. Mở DB cũ bằng binary cũ bị chặn nếu schema không tương thích. Tray close và Quit phải được phân biệt rõ trong UI.
 
-## 5. Đề xuất cấu trúc triển khai
+## 5. Cấu trúc source hiện tại
+
+```text
+desktop/src/             React UI, shell, routes và features
+desktop/src-tauri/       Tauri host, capabilities, Rust services và packaging
+desktop/workers/         worker process và connector boundary
+cli/src/main.rs          Lumina terminal REPL + JSONL sidecar
+cli/Cargo.toml           CLI package độc lập, không phụ thuộc source desktop
+desktop/crates/          store và domain crates của desktop
+tests/                   integration, fixtures và native checks
+```
+
+Mục AI mở hoặc focus cửa sổ native `ai-chat` chạy AIWorkspace riêng. Web mode
+giữ trang AI inline. Cửa sổ desktop chat khởi chạy Lumina CLI sidecar qua
+capability shell có scope; JSONL đi qua stdin/stdout.
+
+## 6. Đề xuất cấu trúc triển khai
 
 Các đường dẫn dưới đây **chưa tồn tại**, sẽ tạo khi triển khai; không mô tả chúng là source hiện hữu.
 
@@ -108,10 +136,10 @@ apps/desktop/
                        automations, settings
   src/shared/          UI, typed IPC, query helpers
   src-tauri/           host, capabilities, packaging
-crates/core/           domain và application services
-crates/store/          SQLite, migrations, repository
-crates/connectors/     official connectors, registry
-crates/media/          media orchestration, render plan
+desktop/crates/core/        domain và application services
+desktop/crates/store/       SQLite, migrations, repository
+desktop/crates/connectors/  official connectors, registry
+desktop/crates/media/       media orchestration, render plan
 workers/media/         process entry và protocol
 workers/personal/      experimental connector boundary
 packages/contracts/   generated TS DTO và schemas

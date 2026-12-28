@@ -4,5 +4,11 @@ dist
 
 # build output
 target
+/desktop/src-tauri/binaries/
 .DS_Store
 .agents/storage
+
+# tests
+*.test.*
+*.spec.*
+tests/
