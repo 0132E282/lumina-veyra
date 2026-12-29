@@ -738,7 +738,7 @@ pub fn zalo_restore_background(
     app: AppHandle,
     state: State<'_, ZaloWorkers>,
 ) -> Result<u32, String> {
-    if !cfg!(debug_assertions) {
+    if worker_script().is_none() {
         return Ok(0);
     }
     let host = ZaloHost::desktop(app.clone())?;
@@ -828,7 +828,7 @@ fn zalo_restore_impl(
         return Err("Tài khoản Zalo không hợp lệ.".into());
     }
     state.claim_authority(&host.data_root)?;
-    if !cfg!(debug_assertions) {
+    if worker_script().is_none() {
         return Ok(false);
     }
     let generation = *state.2.lock().map_err(|_| "Không thể quản lý phiên.")?;
@@ -1033,6 +1033,13 @@ fn ensure_worker_stopped(worker: Option<&mut std::process::Child>) -> Result<(),
     Ok(())
 }
 
+/// Worker Zalo chưa được đóng gói vào app: chỉ chạy trên máy còn thư mục mã nguồn.
+fn worker_script() -> Option<std::path::PathBuf> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../workers/personal/zalo/worker.mjs");
+    path.is_file().then_some(path)
+}
+
 fn start_worker(
     host: ZaloHost,
     state: &ZaloWorker,
@@ -1048,14 +1055,10 @@ fn start_worker(
     {
         return Err("Phiên kết nối không hợp lệ.".into());
     }
-    if !cfg!(debug_assertions) {
-        return Err("Zalo thử nghiệm chưa được đóng gói trong bản phát hành.".into());
-    }
+    let path = worker_script().ok_or("Zalo thử nghiệm chưa được đóng gói trong bản phát hành.")?;
     crate::zalo::quotes::init(&host.data_root);
     let mut worker = state.0.lock().map_err(|_| "Không thể quản lý worker.")?;
     ensure_worker_stopped(worker.as_mut())?;
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../workers/personal/zalo/worker.mjs");
     let mut child = Command::new(find_node())
         .arg(path)
         .stdin(Stdio::piped())

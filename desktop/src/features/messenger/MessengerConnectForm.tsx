@@ -27,7 +27,6 @@ export function MessengerConnectForm({
   onCancel: () => void;
 }) {
   const [showPage, setShowPage] = useState(pageOnly);
-  const [reconnectSlot, setReconnectSlot] = useState<string | null>(null);
   const [checkingPersonal, setCheckingPersonal] = useState(false);
   const [pageId, setPageId] = useState('');
   const [token, setToken] = useState('');
@@ -89,12 +88,8 @@ export function MessengerConnectForm({
       const recoverable = accounts.filter(
         (account) => !account.connected && (account.previouslySignedIn || (account.id && account.id !== '0')),
       );
-      const firstRecoverable = recoverable[0];
-      if (firstRecoverable) {
-        setReconnectSlot(firstRecoverable.slot);
-        return;
-      }
-      await openPersonal();
+      // Có tài khoản đã lưu chưa nối thì mở lại đúng phiên đó, không hỏi thêm bước nào.
+      await openPersonal(recoverable[0]?.slot);
     } catch (failure) {
       setError(
         typeof failure === 'string'
@@ -116,48 +111,25 @@ export function MessengerConnectForm({
   if (!showPage) {
     return (
       <div className="grid gap-3">
-        {reconnectSlot ? (
-          <div className="grid gap-2" role="group" aria-label="Tài khoản Facebook cá nhân đã lưu">
-            <button
-              type="button"
-              className={ui.btnPrimary + ' min-h-11! w-full justify-start! text-left!'}
-              disabled={busy}
-              onClick={() => void openPersonal(reconnectSlot)}
-            >
-              Kết nối lại
-            </button>
-            <button
-              type="button"
-              className={ui.btnSecondary + ' min-h-10! justify-self-start! text-sm!'}
-              onClick={() => setReconnectSlot(null)}
-            >
-              Quay lại
-            </button>
-          </div>
-        ) : (
-          <>
-            <button
-              type="button"
-              className={ui.btnSecondary + ' min-h-11! w-full justify-start! text-left!'}
-              disabled={checkingPersonal || busy}
-              onClick={() => void selectPersonal()}
-            >
-              {checkingPersonal ? 'Đang kiểm tra tài khoản đã lưu…' : 'Facebook cá nhân'}
-            </button>
-            <button
-              type="button"
-              className={ui.btnSecondary + ' min-h-11! w-full justify-start! text-left!'}
-              disabled={busy || checkingPersonal}
-              onClick={() => {
-                setError('');
-                setReconnectSlot(null);
-                setShowPage(true);
-              }}
-            >
-              Facebook Page
-            </button>
-          </>
-        )}
+        <button
+          type="button"
+          className={ui.btnSecondary + ' min-h-11! w-full justify-start! text-left!'}
+          disabled={checkingPersonal || busy}
+          onClick={() => void selectPersonal()}
+        >
+          {checkingPersonal ? 'Đang kiểm tra tài khoản đã lưu…' : 'Facebook cá nhân'}
+        </button>
+        <button
+          type="button"
+          className={ui.btnSecondary + ' min-h-11! w-full justify-start! text-left!'}
+          disabled={busy || checkingPersonal}
+          onClick={() => {
+            setError('');
+            setShowPage(true);
+          }}
+        >
+          Facebook Page
+        </button>
         {error && (
           <p role="alert" className="m-0 text-[13px] text-[#b42318]">
             {error}
