@@ -1,0 +1,9 @@
+facebookPostUtf16 = 63206
+maxScheduleDays = 75
+localLeadMinutes = 1
+pageLeadMinutes = 10
+pageMaxPhotos = 10
+pagePhotoMiB = 4
+pageVideoMiB = 200
+pagePhotoTypes = ["image/jpeg", "image/png", "image/gif", "image/bmp", "image/tiff"]
+linkedInPostChars = 3000

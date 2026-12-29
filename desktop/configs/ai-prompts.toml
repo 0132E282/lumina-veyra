@@ -1,0 +1,5 @@
+workspaceRequestUtf16 = 20000
+agentHistoryMessages = 8
+agentHistoryMessageUtf16 = 2000
+replyExampleUtf16 = 6000
+quotedMessageUtf16 = 800

@@ -7,8 +7,8 @@ import { createStore } from '@/store/createStore';
 import { createAction } from '@reduxjs/toolkit';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
-import { subscribeLuminaEvents } from '@/features/ai/luminaEvents';
+import { requestLuminaCli } from '@/shared/luminaCli';
+import { subscribeLuminaEvents } from '@/shared/luminaEvents';
 import { useEffect } from 'react';
 import { eventChannel } from 'redux-saga';
 import { delay, race, call as sagaCall, take, takeLatest } from 'redux-saga/effects';
@@ -157,13 +157,13 @@ async function start() {
 }
 
 const avatarOf = new Map<string, string | null>(); // address -> data URL, null = none found
-function addressOf(accountId: string, threadId: string): string | undefined {
+function addressOf(accountId: string, threadId: string): string | null {
   const refs = meta.get(messageKey(accountId, threadId))?.messages ?? [];
   for (let index = refs.length - 1; index >= 0; index--) {
     const message = refs[index]!;
     if (!message.self) return message.fromAddress.trim().toLowerCase();
   }
-  return refs[refs.length - 1]?.fromAddress.trim().toLowerCase();
+  return refs.at(-1)?.fromAddress.trim().toLowerCase() ?? null;
 }
 function profilePhotos() {
   return new Map(current().accounts.map((settings) => [settings.email.toLowerCase(), settings.picture]));
@@ -175,8 +175,9 @@ function applyAvatars() {
     threads: current().threads.map((thread) => {
       const address = addressOf(thread.accountId, thread.id);
       const avatar = address && (profiles.get(address) || avatarOf.get(address));
-      if ((avatar || undefined) === thread.avatar) return thread;
-      return { ...thread, avatar: avatar || undefined };
+      if ((avatar || null) === (thread.avatar ?? null)) return thread;
+      const { avatar: _avatar, ...rest } = thread;
+      return avatar ? { ...rest, avatar } : rest;
     }),
   });
 }
@@ -292,100 +293,120 @@ export function refresh(): Promise<void> {
   return run;
 }
 
+function showThreadPreview(key: string, accountId: string, info: ThreadMeta, refs: MessageRef[]) {
+  // Show what the list already knows (sender, subject, snippet) while the full message downloads, instead of a blank pane.
+  const last = refs[refs.length - 1];
+  const known = current().messages[key];
+  if (
+    last &&
+    (!known || known.length === 0) &&
+    !refs.some((ref) => bodies.has(`${accountId}:${current().folder}:${ref.uid}`))
+  ) {
+    // A snippet saved earlier can still hold a mail's style rules as text; they are not readable content.
+    const snippet = info.snippet
+      .replace(/[#.\w:,>*\s-]+\{[^{}]*\}/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const text = [info.subject, snippet].filter(Boolean).join('\n\n');
+    set({
+      messages: {
+        ...current().messages,
+        [key]: [
+          {
+            id: `preview-${last.uid}`,
+            sender: last.self ? 'Bạn' : last.fromName || last.fromAddress || 'Không rõ',
+            text,
+            timestamp: String(last.timestamp),
+            self: last.self,
+          },
+        ],
+      },
+    });
+  }
+}
+
+function cacheOversizedMail(accountId: string, folder: MailFolder, info: ThreadMeta, wanted: MessageRef[]) {
+  // Too large to download: a placeholder, so it is not asked for again and again.
+  for (const ref of wanted)
+    if (!bodies.has(`${accountId}:${folder}:${ref.uid}`))
+      bodies.set(`${accountId}:${folder}:${ref.uid}`, {
+        uid: ref.uid,
+        messageId: ref.messageId,
+        fromName: ref.fromName,
+        fromAddress: ref.fromAddress,
+        to: '',
+        subject: info.subject,
+        timestamp: ref.timestamp,
+        text: '[Thư quá lớn (trên 5 MB), không tải được nội dung.]',
+        html: null,
+        attachments: [],
+        self: ref.self,
+      });
+}
+
+async function fetchMissingMail(accountId: string, info: ThreadMeta, refs: MessageRef[]) {
+  const folder = current().folder;
+  const wanted = refs.filter((ref) => !bodies.has(`${accountId}:${folder}:${ref.uid}`));
+  if (wanted.length) {
+    const fetched = await call<Fetched[]>('mail_fetch_many', {
+      account: accountId,
+      uids: wanted.map((ref) => ref.uid),
+      folder,
+    });
+    for (const mail of fetched) bodies.set(`${accountId}:${folder}:${mail.uid}`, mail);
+    cacheOversizedMail(accountId, folder, info, wanted);
+  }
+}
+
+function threadMessages(accountId: string, refs: MessageRef[]): ChannelMessage[] {
+  return refs.flatMap((ref) => {
+    const fetched = bodies.get(`${accountId}:${current().folder}:${ref.uid}`);
+    if (!fetched) return [];
+    return [
+      {
+        id: String(fetched.uid),
+        sender: fetched.self ? 'Bạn' : fetched.fromName || fetched.fromAddress || 'Không rõ',
+        text:
+          fetched.text ||
+          (fetched.attachments.length
+            ? `[Đính kèm: ${fetched.attachments.map((attachment) => attachment.name).join(', ')}]`
+            : ''),
+        timestamp: String(fetched.timestamp || ref.timestamp),
+        self: fetched.self,
+        mailInfo: { from: fetched.fromAddress, to: fetched.to, attachments: fetched.attachments },
+        ...(fetched.html ? { html: fetched.html } : {}),
+      },
+    ];
+  });
+}
+
+function markThreadRead(key: string) {
+  if (current().threads.some((thread) => messageKey(thread.accountId, thread.id) === key && thread.unread))
+    set({
+      threads: current().threads.map((thread) =>
+        messageKey(thread.accountId, thread.id) === key ? { ...thread, unread: false } : thread,
+      ),
+    });
+}
+
 async function loadThread(key: string, silent: boolean) {
   const info = meta.get(key);
   if (!info) return;
   const accountId = key.slice(0, key.indexOf(':'));
   const refs = info.messages.slice(-THREAD_MESSAGES);
   if (!silent) {
-    // Show what the list already knows (sender, subject, snippet) while the full message downloads, instead of a blank pane.
-    const last = refs[refs.length - 1];
-    const known = current().messages[key];
-    if (
-      last &&
-      (!known || known.length === 0) &&
-      !refs.some((ref) => bodies.has(`${accountId}:${current().folder}:${ref.uid}`))
-    ) {
-      // A snippet saved earlier can still hold a mail's style rules as text; they are not readable content.
-      const snippet = info.snippet
-        .replace(/[#.\w:,>*\s-]+\{[^{}]*\}/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-      const text = [info.subject, snippet].filter(Boolean).join('\n\n');
-      set({
-        messages: {
-          ...current().messages,
-          [key]: [
-            {
-              id: `preview-${last.uid}`,
-              sender: last.self ? 'Bạn' : last.fromName || last.fromAddress || 'Không rõ',
-              text,
-              timestamp: String(last.timestamp),
-              self: last.self,
-            },
-          ],
-        },
-      });
-    }
+    showThreadPreview(key, accountId, info, refs);
     set({ loadingThread: key });
   }
   try {
     // One connection for every message that is not cached yet (a connection per message made long threads very slow).
-    const folder = current().folder;
-    const wanted = refs.filter((ref) => !bodies.has(`${accountId}:${folder}:${ref.uid}`));
-    if (wanted.length) {
-      const fetched = await call<Fetched[]>('mail_fetch_many', {
-        account: accountId,
-        uids: wanted.map((ref) => ref.uid),
-        folder,
-      });
-      for (const mail of fetched) bodies.set(`${accountId}:${folder}:${mail.uid}`, mail);
-      // Too large to download: a placeholder, so it is not asked for again and again.
-      for (const ref of wanted)
-        if (!bodies.has(`${accountId}:${folder}:${ref.uid}`))
-          bodies.set(`${accountId}:${folder}:${ref.uid}`, {
-            uid: ref.uid,
-            messageId: ref.messageId,
-            fromName: ref.fromName,
-            fromAddress: ref.fromAddress,
-            to: '',
-            subject: info.subject,
-            timestamp: ref.timestamp,
-            text: '[Thư quá lớn (trên 5 MB), không tải được nội dung.]',
-            html: null,
-            attachments: [],
-            self: ref.self,
-          });
-    }
-    const list: ChannelMessage[] = refs.flatMap((ref) => {
-      const fetched = bodies.get(`${accountId}:${current().folder}:${ref.uid}`);
-      if (!fetched) return [];
-      return [
-        {
-          id: String(fetched.uid),
-          sender: fetched.self ? 'Bạn' : fetched.fromName || fetched.fromAddress || 'Không rõ',
-          text:
-            fetched.text ||
-            (fetched.attachments.length
-              ? `[Đính kèm: ${fetched.attachments.map((attachment) => attachment.name).join(', ')}]`
-              : ''),
-          timestamp: String(fetched.timestamp || ref.timestamp),
-          self: fetched.self,
-          mailInfo: { from: fetched.fromAddress, to: fetched.to, attachments: fetched.attachments },
-          ...(fetched.html ? { html: fetched.html } : {}),
-        },
-      ];
-    });
+    await fetchMissingMail(accountId, info, refs);
+    const list = threadMessages(accountId, refs);
     const sent = (current().messages[key] ?? []).filter(
       (message) => message.id.startsWith('local-') && !list.some((line) => line.self && line.text === message.text),
     );
     set({ messages: { ...current().messages, [key]: [...list, ...sent] }, error: silent ? current().error : null });
-    if (current().threads.some((thread) => messageKey(thread.accountId, thread.id) === key && thread.unread))
-      set({
-        threads: current().threads.map((thread) =>
-          messageKey(thread.accountId, thread.id) === key ? { ...thread, unread: false } : thread,
-        ),
-      });
+    markThreadRead(key);
   } catch (error) {
     if (!silent) set({ error: message(error, 'Không tải được thư.') });
   } finally {
@@ -465,7 +486,7 @@ export async function composeMail(args: {
   attachments?: MailAttachment[];
 }): Promise<void> {
   if (!isTauri()) throw new Error('Mail chỉ khả dụng trong ứng dụng desktop.');
-  const signed = withSignature(args.account, 'newMail', args.text, args.html || undefined, args.signatureId);
+  const signed = withSignature(args.account, 'newMail', args.text, args.html || null, args.signatureId);
   await call('mail_compose', {
     account: args.account,
     to: args.to,
@@ -523,6 +544,10 @@ export async function setMailFolder(next: MailFolder): Promise<void> {
   await refresh();
 }
 
+function clearAccountCache<Value>(cache: Map<string, Value>, accountId: string) {
+  for (const key of cache.keys()) if (key.startsWith(accountId + ':')) cache.delete(key);
+}
+
 export async function removeMailAccount(accountId: string): Promise<void> {
   try {
     await call('mail_remove', { account: accountId });
@@ -530,8 +555,8 @@ export async function removeMailAccount(accountId: string): Promise<void> {
     set({ error: message(error, 'Không xóa được tài khoản mail.') });
     return;
   }
-  for (const key of [...meta.keys()]) if (key.startsWith(`${accountId}:`)) meta.delete(key);
-  for (const key of [...bodies.keys()]) if (key.startsWith(`${accountId}:`)) bodies.delete(key);
+  clearAccountCache(meta, accountId);
+  clearAccountCache(bodies, accountId);
   const messages = Object.fromEntries(
     Object.entries(current().messages).filter(([key]) => !key.startsWith(`${accountId}:`)),
   );

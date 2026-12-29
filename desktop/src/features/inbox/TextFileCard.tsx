@@ -70,8 +70,8 @@ export function TextFileCard({
       if (alive.current) setDownloading(false);
     }
   }
-  return (
-    <div className="grid w-[min(360px,100%)] min-w-0 overflow-hidden rounded-xl border border-[#d0d5dd] bg-white text-[#1d2939] dark:border-(--line) dark:bg-(--raised) dark:text-(--ink)">
+  function renderPreview() {
+    return (
       <div
         id={id}
         className="max-h-[220px] min-w-0 overflow-auto border-b border-[#e4e7ec] bg-[#f9fafb] dark:border-(--line) dark:bg-(--surface)"
@@ -107,6 +107,11 @@ export function TextFileCard({
           </p>
         )}
       </div>
+    );
+  }
+  return (
+    <div className="grid w-[min(360px,100%)] min-w-0 overflow-hidden rounded-xl border border-[#d0d5dd] bg-white text-[#1d2939] dark:border-(--line) dark:bg-(--raised) dark:text-(--ink)">
+      {renderPreview()}
       <div className="flex min-w-0 items-center gap-2.5 px-3 py-2">
         <FileTypeBadge name={name} compact />
         <span className="grid min-w-0 flex-1">
@@ -124,7 +129,7 @@ export function TextFileCard({
             disabled={state === 'loading'}
             onClick={() => (state === 'ready' ? setState('idle') : preview ? setState('ready') : void load())}
           >
-            {state === 'ready' ? 'Ẩn' : state === 'loading' ? 'Đang tải…' : 'Xem'}
+            {{ ready: 'Ẩn', loading: 'Đang tải…', idle: 'Xem', error: 'Xem' }[state]}
           </button>
         )}
         {onDownload && (

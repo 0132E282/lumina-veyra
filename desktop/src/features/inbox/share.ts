@@ -5,15 +5,7 @@ type Content = { text: string } | { src: string; name?: string; download?: () =>
 // Keep local URLs private. Only the file contents go to the native share sheet.
 export async function shareContent(content: Content): Promise<string> {
   try {
-    if ('text' in content) {
-      const data = { text: content.text };
-      if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
-        await navigator.share(data);
-        return '';
-      }
-      await copyText(data.text);
-      return 'Đã sao chép nội dung để bạn dán vào cuộc trò chuyện khác.';
-    }
+    if ('text' in content) return await shareText(content.text);
     if (navigator.share) {
       const blob = await (await fetch(content.src)).blob();
       const name = content.name || 'anh.' + (blob.type.split('/')[1] || 'png');
@@ -34,4 +26,14 @@ export async function shareContent(content: Content): Promise<string> {
       ? ''
       : 'Không chia sẻ được. Hãy kiểm tra quyền chia sẻ và sao chép.';
   }
+}
+
+async function shareText(text: string) {
+  const data = { text: text };
+  if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
+    await navigator.share(data);
+    return '';
+  }
+  await copyText(data.text);
+  return 'Đã sao chép nội dung để bạn dán vào cuộc trò chuyện khác.';
 }

@@ -31,7 +31,7 @@ function ProviderCard({ source, text, renderText }: { source: Source; text: stri
       .slice(0, 200) === text
       ? caption
       : text;
-  return <MessageLinks text={restored} preview={preview} renderText={restored === text ? renderText : undefined} />;
+  return <MessageLinks text={restored} preview={preview} {...(restored === text && { renderText })} />;
 }
 
 export function ZaloLinkText({
@@ -48,8 +48,8 @@ export function ZaloLinkText({
   profiles?: ReadonlyMap<string, Profile>;
 }) {
   const body = legacyLinkText(text);
-  const renderText = account && mentions?.length && body === text ? (part: string, offset: number) => renderMentions(part, offset, mentions, profiles, JSON.stringify([account, message.threadId, message.group])) : undefined;
-  if (!account || !/https?:\/\//i.test(body)) return <MessageLinks text={body} renderText={renderText} />;
+  const mentionProps = account && mentions?.length && body === text ? { renderText: (part: string, offset: number) => renderMentions(part, offset, mentions, profiles, JSON.stringify([account, message.threadId, message.group])) } : {};
+  if (!account || !/https?:\/\//i.test(body)) return <MessageLinks text={body} {...mentionProps} />;
   const source = { account, thread: message.threadId, group: message.group, id: message.id };
-  return <ProviderCard key={JSON.stringify(source)} source={source} text={body} renderText={renderText} />;
+  return <ProviderCard key={JSON.stringify(source)} source={source} text={body} {...mentionProps} />;
 }

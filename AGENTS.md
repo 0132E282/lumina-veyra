@@ -1,4 +1,13 @@
-# Quy tắc phát triển tính năng chat
+# Quy tắc phát triển
+
+## Giới hạn độ phức tạp của hàm
+
+- Mỗi hàm có tối đa 5 lần rẽ nhánh và 3 vòng lặp. Tính cả điều kiện ba ngôi, điều kiện hiển thị trong JSX và các lượt duyệt tập hợp như `map`, `filter`, `reduce`.
+- Áp dụng giới hạn cho cả Rust. Đếm từng điều kiện `if` / `else if` và từng nhánh chọn của `switch` / `match`. Tính thân callback hoặc closure như một hàm riêng. Trong Rust, chỉ tính `map` là vòng lặp khi nó duyệt tập hợp.
+- Dùng object làm bảng tra khi nhiều trạng thái hoặc mã lỗi chỉ khác nhau ở nội dung hiển thị. Tránh chuỗi toán tử ba ngôi lồng nhau.
+- Khi cần biểu diễn dữ liệu thiếu, dùng `null` hoặc giá trị mặc định phù hợp. Không khai báo, truyền hay trả về `undefined` tường minh.
+
+## Quy tắc phát triển tính năng chat
 
 - Dùng chung giao diện, vị trí thao tác và hành vi cho Zalo, Messenger, LinkedIn và các kênh chat mới. Mail dùng giao diện thư riêng.
 - Triển khai tính năng mới trong thành phần chung của `src/features/inbox`. Mỗi kênh cung cấp dữ liệu và khả năng hỗ trợ qua bộ điều khiển của kênh.

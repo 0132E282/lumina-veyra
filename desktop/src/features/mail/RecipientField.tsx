@@ -21,13 +21,15 @@ export function RecipientField({
   const [text, setText] = useState('');
   const [bad, setBad] = useState<string[]>([]);
   function take(raw: string) {
-    const parts = raw
-      .split(/[\s,;]+/)
-      .map((part) => part.trim().replace(/^<|>$/g, ''))
-      .filter(Boolean);
-    if (!parts.length) return;
-    const good = parts.filter((part) => looksLikeEmail(part)).map((part) => part.toLowerCase());
-    const wrong = parts.filter((part) => !looksLikeEmail(part));
+    const good: string[] = [];
+    const wrong: string[] = [];
+    for (const token of raw.split(/[\s,;]+/)) {
+      const part = token.trim().replace(/^<|>$/g, '');
+      if (!part) continue;
+      if (looksLikeEmail(part)) good.push(part.toLowerCase());
+      else wrong.push(part);
+    }
+    if (!good.length && !wrong.length) return;
     onChange(Array.from(new Set([...value, ...good])));
     setBad(wrong);
     setText('');

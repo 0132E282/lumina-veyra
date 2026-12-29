@@ -11,7 +11,7 @@ import {
   type AgentAction,
   type AgentStep,
 } from '@/features/agent/agent-context';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
+import { requestLuminaCli } from '@/shared/luminaCli';
 import {
   cancelChat,
   getBrowserGoogleKey,
@@ -60,23 +60,19 @@ const sendBtn =
   'grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 text-white disabled:text-white';
 const alertBox = 'grid gap-1 mb-2 rounded-[10px] border border-[#f1d9a8] bg-[#fff8e8] px-2.5 py-2 text-[12.5px]';
 /** Biểu tượng cho gợi ý nhanh, đoán theo nội dung câu gợi ý. */
+const promptIcons = [
+  { match: /tóm tắt|tổng kết/, icon: '🧾' },
+  { match: /bước tiếp|tiếp theo/, icon: '➡️' },
+  { match: /trả lời|soạn|viết/, icon: '✍️' },
+  { match: /dịch/, icon: '🌐' },
+  { match: /việc|làm/, icon: '✅' },
+  { match: /ý tưởng|gợi ý/, icon: '💡' },
+  { match: /sửa|kiểm tra|lỗi/, icon: '🔧' },
+];
+
 function promptIcon(text: string): string {
-  const t = text.toLowerCase();
-  return /tóm tắt|tổng kết/.test(t)
-    ? '🧾'
-    : /bước tiếp|tiếp theo/.test(t)
-      ? '➡️'
-      : /trả lời|soạn|viết/.test(t)
-        ? '✍️'
-        : /dịch/.test(t)
-          ? '🌐'
-          : /việc|làm/.test(t)
-            ? '✅'
-            : /ý tưởng|gợi ý/.test(t)
-              ? '💡'
-              : /sửa|kiểm tra|lỗi/.test(t)
-                ? '🔧'
-                : '✨';
+  const prompt = text.toLowerCase();
+  return promptIcons.find(({ match }) => match.test(prompt))?.icon ?? '✨';
 }
 
 type Status = 'done' | 'thinking' | 'error' | 'cancelled';
@@ -119,7 +115,7 @@ async function readState<T>(file: string, legacyKey: string, fallback: T): Promi
 function writeState(file: string, legacyKey: string, value: unknown) {
   const text = JSON.stringify(value);
   if (isTauri()) {
-    void requestLuminaCli('app_state_put', { name: file, json: text }).catch(() => undefined);
+    void requestLuminaCli('app_state_put', { name: file, json: text }).catch(() => {});
     return;
   }
   try {
@@ -192,6 +188,36 @@ const readDataUrl = (file: File) =>
     reader.readAsDataURL(file);
   });
 
+function cancelledReplyText(text: string) {
+  return text ? '\nĐã dừng.' : 'Đã dừng.';
+}
+
+function splitFiles(files: File[]) {
+  const imageFiles: File[] = [],
+    textFiles: File[] = [];
+  for (const file of files) {
+    if (isImage(file)) imageFiles.push(file);
+    else textFiles.push(file);
+  }
+  return { imageFiles, textFiles };
+}
+
+function panelLayout(narrow: boolean, shown: boolean, entered: boolean, width: number) {
+  const className =
+    'flex h-screen min-w-0 flex-col border-l border-(--line) bg-white motion-reduce:animate-none dark:bg-(--surface) dark:text-(--ink) ' +
+    (narrow
+      ? (shown
+          ? 'animate-[agent-in_.22s_ease-out] '
+          : 'pointer-events-none animate-[agent-out_.2s_ease-in_forwards] ') +
+        'fixed top-0 right-0 z-60 shadow-[-8px_0_24px_rgba(28,32,29,.16)]'
+      : 'sticky top-0 overflow-hidden contain-layout transition-[width,opacity] duration-200 ease-out will-change-[width] motion-reduce:transition-none [&>*:not([role=separator])]:min-w-(--agent-w) ' +
+        (shown && entered ? 'opacity-100' : 'pointer-events-none opacity-0'));
+  const style = narrow
+    ? { width: Math.min(width, window.innerWidth - 64) }
+    : ({ width: shown && entered ? width : 0, '--agent-w': width + 'px' } as React.CSSProperties);
+  return { className, style };
+}
+
 export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; onOpenConnect: () => void }) {
   const ai = useAi();
   const ctx = useActiveAgentContext(screen);
@@ -205,13 +231,12 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
   const drop = useDropPaste({
     onFiles: (files) => {
       const canImage = !!option && supportsImages(option.provider);
-      const taken = files.filter(
-        (file) => isReadable(file) || (canImage && isImage(file) && file.size <= MAX_IMAGE_BYTES),
-      );
-      const room = MAX_IMAGES - staging.staged.filter(isImage).length;
-      const accepted = taken.filter(
-        (file, index) => !isImage(file) || taken.slice(0, index).filter(isImage).length < room,
-      );
+      let imageRoom = MAX_IMAGES - staging.staged.filter(isImage).length;
+      const accepted = files.filter((file) => {
+        if (!isReadable(file) && !(canImage && isImage(file) && file.size <= MAX_IMAGE_BYTES)) return false;
+        if (!isImage(file)) return true;
+        return imageRoom-- > 0;
+      });
       if (accepted.length) staging.add(accepted);
       if (accepted.length < files.length) {
         const hasImage = files.some(isImage);
@@ -387,11 +412,8 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
       sending.current = false;
     }
   }
-  async function sendRequest(text: string, includeStaged: boolean) {
-    const request = text.trim();
-    if (!request) return;
-    // Say why nothing was sent instead of ignoring the click.
-    const blocked = active
+  function requestBlocked() {
+    return active
       ? 'Agent đang trả lời câu trước. Chờ xong hoặc bấm Dừng rồi gửi lại.'
       : !ctx
         ? 'Trang này chưa có ngữ cảnh cho Agent. Chuyển sang một màn khác rồi quay lại.'
@@ -402,21 +424,10 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
             : !ready && !option
               ? 'Chưa chọn model AI.'
               : null;
-    if (blocked) {
-      setActionNote({ id: 'flow', text: blocked });
-      return;
-    }
-    if (!ctx) return;
-    const owner = ctx.id;
-    const summary = sanitizeContext(ctx.summary());
-    const writingPost =
-      owner.startsWith('content:draft:') &&
-      (request.startsWith(FINAL_POST_REQUEST) || /^viết bài(?:\s|[,:.!?]|$)/iu.test(request));
-    const applyWrittenReply = writingPost ? ctx.prepareWrittenReply() : undefined;
-    // Tệp văn bản đính kèm: đọc nội dung (cắt bớt) và chèn vào câu hỏi gửi cho AI; tin hiển thị chỉ ghi tên tệp.
-    const files = includeStaged ? staging.staged : [];
-    const imageFiles = files.filter(isImage);
-    const textFiles = files.filter((file) => !isImage(file));
+  }
+
+  async function readRequestFiles(files: File[]) {
+    const { imageFiles, textFiles } = splitFiles(files);
     let images: string[] = [];
     if (imageFiles.length) {
       if (!option || !supportsImages(option.provider)) {
@@ -424,7 +435,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
           id: 'flow',
           text: 'Ảnh chỉ gửi được khi chọn ChatGPT (Codex) làm model. Bỏ ảnh hoặc đổi model.',
         });
-        return;
+        return null;
       }
       images = await Promise.all(imageFiles.map(readDataUrl)).catch(() => []);
     }
@@ -435,11 +446,21 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
       left -= body.length;
       attachments.push({ name: file.name, body: sanitizeContext(body) });
     }
-    const guide = ctx.guide();
-    const full = await buildPrompt({
+    return { images, attachments };
+  }
+
+  async function requestPrompt(
+    context: NonNullable<typeof ctx>,
+    owner: string,
+    summary: string,
+    request: string,
+    attachments: { name: string; body: string }[],
+  ) {
+    const guide = context.guide();
+    return buildPrompt({
       kind: 'agent',
-      title: ctx.title,
-      summary: guide ? sanitizeContext([ctx.summary(), await buildPrompt(guide)].join('\n\n')) : summary,
+      title: context.title,
+      summary: guide ? sanitizeContext([context.summary(), await buildPrompt(guide)].join('\n\n')) : summary,
       history: (threads[owner] ?? [])
         .filter((message) => message.status === 'done' && message.text.trim())
         .slice(-8)
@@ -448,6 +469,52 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
       attachments,
       replyOptions: wantsOptions(request),
     });
+  }
+
+  async function requestBrowserReply(
+    browserKey: string,
+    full: string,
+    owner: string,
+    userMsg: Msg,
+    applyWrittenReply: ReturnType<NonNullable<typeof ctx>['prepareWrittenReply']> | null,
+  ) {
+    const bubble: Msg = {
+      id: newId(),
+      role: 'assistant',
+      text: '',
+      status: 'thinking',
+      requestId: `google-web-${newId()}`,
+      phase: 'starting',
+      elapsedMs: 0,
+      modelLabel: 'Gemini',
+      at: Date.now(),
+    };
+    if (applyWrittenReply) pendingWrittenReplies.current.set(bubble.id, { owner, apply: applyWrittenReply });
+    const controller = new AbortController();
+    googleRequest.current = controller;
+    setThreads((current) => ({ ...current, [owner]: [...(current[owner] ?? []), userMsg, bubble] }));
+    try {
+      const answer = await googleChat(browserKey, full, controller.signal);
+      patch(owner, bubble.id, (message) => ({ ...message, status: 'done', text: answer }));
+    } catch (error) {
+      patch(owner, bubble.id, (message) => ({
+        ...message,
+        status: controller.signal.aborted ? 'cancelled' : 'error',
+        activity: error instanceof Error ? error.message : 'Không kết nối được Google.',
+      }));
+    } finally {
+      if (googleRequest.current === controller) googleRequest.current = null;
+    }
+  }
+
+  function writtenReply(context: NonNullable<typeof ctx>, owner: string, request: string) {
+    const writingPost =
+      owner.startsWith('content:draft:') &&
+      (request.startsWith(FINAL_POST_REQUEST) || /^viết bài(?:\s|[,:.!?]|$)/iu.test(request));
+    return writingPost ? context.prepareWrittenReply() : null;
+  }
+
+  function beginAgentRequest(request: string, files: File[], includeStaged: boolean) {
     // Từ đây trạng thái `active` chặn lần gửi mới, nhả khóa dựng prompt.
     sending.current = false;
     if (files.length) staging.flush();
@@ -459,34 +526,18 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
       at: Date.now(),
     };
     if (includeStaged) setPrompt('');
+    return userMsg;
+  }
+
+  async function sendAgentReply(
+    owner: string,
+    full: string,
+    images: string[],
+    userMsg: Msg,
+    applyWrittenReply: ReturnType<typeof writtenReply>,
+  ) {
     if (!ready && browserKey) {
-      const bubble: Msg = {
-        id: newId(),
-        role: 'assistant',
-        text: '',
-        status: 'thinking',
-        requestId: `google-web-${newId()}`,
-        phase: 'starting',
-        elapsedMs: 0,
-        modelLabel: 'Gemini',
-        at: Date.now(),
-      };
-      if (applyWrittenReply) pendingWrittenReplies.current.set(bubble.id, { owner, apply: applyWrittenReply });
-      const controller = new AbortController();
-      googleRequest.current = controller;
-      setThreads((current) => ({ ...current, [owner]: [...(current[owner] ?? []), userMsg, bubble] }));
-      try {
-        const answer = await googleChat(browserKey, full, controller.signal);
-        patch(owner, bubble.id, (message) => ({ ...message, status: 'done', text: answer }));
-      } catch (error) {
-        patch(owner, bubble.id, (message) => ({
-          ...message,
-          status: controller.signal.aborted ? 'cancelled' : 'error',
-          activity: error instanceof Error ? error.message : 'Không kết nối được Google.',
-        }));
-      } finally {
-        if (googleRequest.current === controller) googleRequest.current = null;
-      }
+      await requestBrowserReply(browserKey, full, owner, userMsg, applyWrittenReply);
       return;
     }
     if (!option) return;
@@ -513,6 +564,29 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
         activity: typeof error === 'string' ? error : 'Không gửi được yêu cầu tới AI.',
       }));
     }
+  }
+
+  async function sendRequest(text: string, includeStaged: boolean) {
+    const request = text.trim();
+    if (!request) return;
+    // Say why nothing was sent instead of ignoring the click.
+    const blocked = requestBlocked();
+    if (blocked) {
+      setActionNote({ id: 'flow', text: blocked });
+      return;
+    }
+    if (!ctx) return;
+    const owner = ctx.id;
+    const summary = sanitizeContext(ctx.summary());
+    const applyWrittenReply = writtenReply(ctx, owner, request);
+    // Tệp văn bản đính kèm: đọc nội dung (cắt bớt) và chèn vào câu hỏi gửi cho AI; tin hiển thị chỉ ghi tên tệp.
+    const files = includeStaged ? staging.staged : [];
+    const media = await readRequestFiles(files);
+    if (!media) return;
+    const { images, attachments } = media;
+    const full = await requestPrompt(ctx, owner, summary, request, attachments);
+    const userMsg = beginAgentRequest(request, files, includeStaged);
+    await sendAgentReply(owner, full, images, userMsg, applyWrittenReply);
   }
 
   async function runAction(action: AgentAction, messageId: string, text: string) {
@@ -636,7 +710,8 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flow]);
-  const stageLabel = flow ? (flow.steps[flow.ask ? flow.index + 1 : flow.index]?.label ?? null) : null;
+  const nextStep = flow && flow.steps[flow.index + Number(!!flow.ask)];
+  const stageLabel = nextStep?.label ?? null;
   useEffect(() => {
     setAgentStage(stageLabel);
     return () => setAgentStage(null);
@@ -893,38 +968,8 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     );
   }
 
-  return (
-    <aside
-      data-veyra-agent-panel
-      className={
-        'flex h-screen min-w-0 flex-col border-l border-(--line) bg-white motion-reduce:animate-none dark:bg-(--surface) dark:text-(--ink) ' +
-        (narrow
-          ? (shown
-              ? 'animate-[agent-in_.22s_ease-out] '
-              : 'pointer-events-none animate-[agent-out_.2s_ease-in_forwards] ') +
-            'fixed top-0 right-0 z-60 shadow-[-8px_0_24px_rgba(28,32,29,.16)]'
-          : 'sticky top-0 overflow-hidden contain-layout transition-[width,opacity] duration-200 ease-out will-change-[width] motion-reduce:transition-none [&>*:not([role=separator])]:min-w-(--agent-w) ' +
-            (shown && entered ? 'opacity-100' : 'pointer-events-none opacity-0'))
-      }
-      style={
-        narrow
-          ? { width: Math.min(width, window.innerWidth - 64) }
-          : ({ width: shown && entered ? width : 0, '--agent-w': width + 'px' } as React.CSSProperties)
-      }
-      aria-label="Agent theo ngữ cảnh"
-    >
-      <div
-        className="absolute inset-y-0 -left-1 z-2 w-2 cursor-col-resize touch-none hover:bg-(--blue-line) focus-visible:bg-(--blue-line)"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Đổi độ rộng khung Agent"
-        tabIndex={0}
-        onPointerDown={onGrip}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowLeft') saveWidth(clampWidth(width + 24));
-          if (event.key === 'ArrowRight') saveWidth(clampWidth(width - 24));
-        }}
-      />
+  function renderAgentHeader() {
+    return (
       <header className="relative box-border flex h-[72px] flex-none items-center gap-2.5 border-b border-(--line) py-2 pr-3 pl-3.5">
         <span
           className="grid size-8 flex-none place-items-center rounded-[9px] bg-(--blue-soft) text-(--blue) dark:bg-[#194473] dark:text-[#9dbcf5]"
@@ -978,201 +1023,85 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
           <Icon name="close" size={16} />
         </button>
       </header>
-      <div ref={listRef} className={'flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3.5 py-4 ' + scrollThin}>
-        {messages.length === 0 ? (
-          <div className="my-auto flex flex-col items-center gap-1.5 px-1 py-2 text-center">
-            <span
-              className="grid size-14 place-items-center rounded-[18px] bg-gradient-to-br from-[#e8f0ff] to-[#f3e8ff] text-(--blue) shadow-[0_6px_18px_rgba(56,131,245,.18)] dark:from-[#194473] dark:to-[#2d1f4d] dark:text-[#9dbcf5]"
-              aria-hidden="true"
-            >
-              <Icon name="ai" size={28} />
-            </span>
-            <h3 className="m-0 mt-2 text-[17px] font-semibold text-(--ink)">Hỏi Agent về trang này</h3>
-            <p className="m-0 mb-3 max-w-[260px] text-[13px] leading-[1.5] text-[#6b7384] dark:text-(--muted)">
-              Hỏi về nội dung đang xem hoặc chọn một gợi ý nhanh bên dưới.
-            </p>
-            {chips(true)}
-          </div>
-        ) : null}
-        {messages.map((message, messageIndex) => {
-          const options = optionsAt(messages, messageIndex);
-          const previousRequest = messages[messageIndex - 1]?.text ?? '';
-          const ideasRequest = previousRequest.startsWith(SEO_IDEAS_REQUEST);
-          const outlineRequest =
-            ctx?.id.startsWith('content:draft:') && previousRequest.startsWith(SEO_OUTLINE_REQUEST);
-          return (
-            <div key={message.id} className={'flex items-start' + (message.role === 'user' ? ' justify-end' : '')}>
-              <div
-                className={'flex max-w-[92%] min-w-0 flex-col gap-1' + (message.role === 'user' ? ' items-end' : '')}
-              >
-                {message.status === 'thinking' ? (
-                  <div
-                    className="flex items-center gap-2 px-1 py-1 text-[13px] text-(--muted)"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    <span className="font-medium text-(--ink)">Đang trả lời</span>
-                    <span className="flex gap-0.5" aria-hidden="true">
-                      {[0, 150, 300].map((delay) => (
-                        <i
-                          key={delay}
-                          className="size-1.5 animate-bounce rounded-full bg-current motion-reduce:animate-none"
-                          style={{ animationDelay: `${delay}ms` }}
-                        />
-                      ))}
-                    </span>
-                    <span className="text-xs tabular-nums">{Math.round((message.elapsedMs ?? 0) / 1000)}s</span>
-                    <button
-                      type="button"
-                      className="ml-1 cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-(--muted) hover:text-[#b42318]"
-                      onClick={() => {
-                        void stop();
-                      }}
-                    >
-                      Dừng
-                    </button>
-                  </div>
-                ) : null}
-                {options.length ? (
-                  <div className="flex w-full min-w-0 flex-col gap-1.5">
-                    <span className="text-[13px] font-semibold text-(--muted)">
-                      {ideasRequest ? 'Chọn một ý tưởng để tạo dàn ý SEO' : 'Chọn một phương án để đưa vào ô soạn tin'}
-                    </span>
-                    {options.map((option, optionIndex) => {
-                      const chosen = picked[message.id] === optionIndex;
-                      return (
-                        <button
-                          key={optionIndex}
-                          type="button"
-                          aria-pressed={chosen}
-                          className={
-                            'cursor-pointer rounded-xl border px-3 py-2 text-left text-[14.5px] leading-normal text-(--ink) ' +
-                            (chosen
-                              ? 'border-(--blue) bg-(--blue-soft) font-medium'
-                              : 'border-(--blue-line) bg-white hover:bg-(--blue-soft) dark:bg-transparent dark:hover:bg-(--raised)')
-                          }
-                          onClick={() => {
-                            if (ideasRequest) {
-                              if (active) return;
-                              setPicked((current) => ({ ...current, [message.id]: optionIndex }));
-                              const source = messages[messageIndex - 1]?.text.split('\n\nNội dung gốc:\n')[1] ?? '';
-                              sendBuilt({ kind: 'seo_outline', idea: option, source });
-                              return;
-                            }
-                            const action = actions.find((item) => item.optionsFor);
-                            if (!action) return;
-                            setPicked((current) => ({ ...current, [message.id]: optionIndex }));
-                            void runAction(action, message.id, option);
-                          }}
-                        >
-                          {option}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : null}
-                {ideasRequest && message.status === 'done' && !options.length ? (
-                  <p className="m-0 text-xs text-(--muted)" role="status">
-                    Chưa nhận được danh sách ý tưởng để chọn. Hãy yêu cầu Agent gợi ý lại bằng danh sách đánh số.
-                  </p>
-                ) : null}
-                {!options.length && (message.text || message.status === 'error' || message.status === 'cancelled') ? (
-                  <div
-                    className={
-                      bubbleBase +
-                      ' ' +
-                      (message.role === 'user'
-                        ? 'rounded-[14px] rounded-tr-[4px] border border-(--blue-line) bg-(--blue-soft) px-3 py-2 text-(--ink) dark:border-[#2a5f9e] dark:bg-[#194473]'
-                        : message.status === 'error'
-                          ? 'rounded-xl border border-[#f1c9c9] bg-[#fff3f3] px-3 py-2 text-(--ink) dark:border-[#6b2f35] dark:bg-[#3a1f22] dark:text-[#ffb4b4]'
-                          : 'rounded-none border-0 bg-transparent px-0 py-2 text-(--ink) shadow-none')
-                    }
-                  >
-                    {message.status === 'error' ? (
-                      <strong className="mb-[3px] block text-sm">AI chưa trả lời được</strong>
-                    ) : null}
-                    {message.text ? (
-                      <span className="block whitespace-pre-wrap">
-                        {message.role === 'user' ? (
-                          message.text
-                        ) : (
-                          <RichMessageText
-                            text={ctx?.dataReply(message.text)?.display ?? agentReplyText(message.text)}
-                          />
-                        )}
-                      </span>
-                    ) : null}
-                    {message.status === 'error' && message.activity ? (
-                      <span className="block whitespace-pre-wrap">{message.activity}</span>
-                    ) : null}
-                    {message.status === 'cancelled' ? (
-                      <span className="block whitespace-pre-wrap text-[#7b8494]">
-                        {message.text ? '\n' : ''}Đã dừng.
-                      </span>
-                    ) : null}
-                  </div>
-                ) : null}
-                {message.status !== 'thinking' ? (
-                  <time
-                    className="text-xs leading-none text-[#8a91a0] tabular-nums dark:text-(--muted)"
-                    dateTime={new Date(message.at).toISOString()}
-                  >
-                    {new Date(message.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                  </time>
-                ) : null}
-                {outlineRequest && message.role === 'assistant' && message.status === 'done' && message.text.trim() ? (
-                  <button
-                    type="button"
-                    className="cursor-pointer rounded-lg border border-(--blue-line) bg-white px-2.5 py-1 text-xs font-semibold text-(--blue) hover:bg-(--blue-soft) disabled:opacity-50 dark:bg-transparent dark:hover:bg-(--raised)"
-                    disabled={!!active}
-                    onClick={() => {
-                      sendBuilt({ kind: 'seo_post', outline: message.text });
-                    }}
-                  >
-                    Duyệt dàn ý và viết bài
-                  </button>
-                ) : null}
-                {!ideasRequest &&
-                message.role === 'assistant' &&
-                message.status === 'done' &&
-                message.text.trim() &&
-                actions.some((action) => !action.optionsFor) ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {actions
-                      .filter((action) => !action.optionsFor)
-                      .map((action) => (
-                        <button
-                          key={action.label}
-                          type="button"
-                          className="cursor-pointer rounded-lg border border-(--blue-line) bg-white px-2.5 py-1 text-xs font-semibold text-(--blue) hover:bg-(--blue-soft) dark:bg-transparent dark:hover:bg-(--raised)"
-                          onClick={() => {
-                            void runAction(action, message.id, message.text.trim());
-                          }}
-                        >
-                          {action.label}
-                        </button>
-                      ))}
-                  </div>
-                ) : null}
-                {actionNote?.id === message.id ? (
-                  <p className="mx-0 mt-2 mb-0 text-[12.5px] text-[#a52a32]" role="alert">
-                    {actionNote.text}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <div ref={setAgentSlot} className="max-h-[45vh] flex-none overflow-y-auto empty:hidden" />
-      <form
-        className="flex-none bg-white px-3.5 pt-2.5 pb-3 dark:bg-(--surface) dark:text-(--ink)"
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault();
-          void send(prompt);
-        }}
-        noValidate
+    );
+  }
+
+  function renderAgentInput() {
+    return (
+      <div
+        className={
+          'rounded-[14px] border bg-white px-2 pt-2 pb-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-(--blue-line) focus-within:shadow-[0_0_0_3px_rgba(26,98,232,.1)] dark:bg-[#171717] dark:focus-within:border-[#b5b5b5] dark:focus-within:shadow-[0_0_0_2px_#555] ' +
+          (drop.dragging
+            ? 'border-(--blue) bg-(--blue-soft) shadow-[0_0_0_3px_rgba(26,98,232,.14)] dark:border-[#eee] dark:bg-[#222] dark:shadow-[0_0_0_2px_#555]'
+            : 'border-[#d5dae3] dark:border-[#444]')
+        }
+        {...drop.handlers}
       >
+        <StagedFilesBar files={staging.staged} onRemove={staging.remove} />
+        {drop.dragging ? (
+          <p className="m-0 px-1.5 pb-1 text-xs font-medium text-(--blue) dark:text-[#f0f0f0]" role="status">
+            Thả tệp văn bản hoặc tin nhắn vào đây để hỏi Agent
+          </p>
+        ) : null}
+        <label className="sr-only" htmlFor="ctx-agent-prompt">
+          Nhắn tin cho Agent
+        </label>
+        <textarea
+          id="ctx-agent-prompt"
+          ref={promptRef}
+          className="field-sizing-content max-h-[140px] min-h-10 w-full resize-none border-0 bg-transparent px-1.5 py-1 text-[15px] leading-normal text-[#39413a] outline-0! placeholder:text-[#a2a9a1] dark:bg-transparent dark:text-[#f2f2f2] dark:placeholder:text-[#aaa]"
+          value={prompt}
+          rows={2}
+          maxLength={4000}
+          placeholder="Nhắn cho Agent…"
+          onChange={(event) => setPrompt(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void send(prompt);
+            }
+          }}
+        />
+        <div className="mt-1 flex min-w-0 items-center justify-between gap-1.5">
+          <ModelPicker onConnect={onOpenConnect} className="min-w-0" />
+          <span className="flex-1" />
+          {active ? (
+            <button
+              className={
+                sendBtn +
+                ' bg-[#4a5160] text-xs dark:bg-[#3a3a3a] dark:text-white dark:focus-visible:outline-2 dark:focus-visible:outline-white'
+              }
+              type="button"
+              onClick={() => {
+                void stop();
+              }}
+              aria-label="Dừng"
+              title="Dừng"
+            >
+              <span aria-hidden="true">■</span>
+            </button>
+          ) : (
+            <button
+              className={
+                sendBtn +
+                ' bg-(--blue) text-[17px] disabled:bg-[#dfe3ec] dark:bg-[#f2f2f2] dark:text-[#171717] dark:disabled:bg-[#363636] dark:disabled:text-[#aaa] dark:focus-visible:outline-2 dark:focus-visible:outline-white'
+              }
+              type="submit"
+              disabled={!prompt.trim() || !connected}
+              aria-label="Gửi"
+              title="Gửi (Enter)"
+            >
+              <Icon name="send" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  function renderFlowControls() {
+    return (
+      <>
         {!connected ? (
           <div className={alertBox + ' justify-items-start dark:border-(--line) dark:bg-(--raised)'} role="status">
             <span>Chưa kết nối AI nên Agent chưa trả lời được.</span>
@@ -1229,74 +1158,254 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
           </p>
         ) : null}
         {messages.length > 0 && (flow || ctx?.id.startsWith('content:draft:')) ? chips(false) : null}
-        <div
-          className={
-            'rounded-[14px] border bg-white px-2 pt-2 pb-1.5 transition-[border-color,box-shadow] duration-150 focus-within:border-(--blue-line) focus-within:shadow-[0_0_0_3px_rgba(26,98,232,.1)] dark:bg-[#171717] dark:focus-within:border-[#b5b5b5] dark:focus-within:shadow-[0_0_0_2px_#555] ' +
-            (drop.dragging
-              ? 'border-(--blue) bg-(--blue-soft) shadow-[0_0_0_3px_rgba(26,98,232,.14)] dark:border-[#eee] dark:bg-[#222] dark:shadow-[0_0_0_2px_#555]'
-              : 'border-[#d5dae3] dark:border-[#444]')
-          }
-          {...drop.handlers}
-        >
-          <StagedFilesBar files={staging.staged} onRemove={staging.remove} />
-          {drop.dragging ? (
-            <p className="m-0 px-1.5 pb-1 text-xs font-medium text-(--blue) dark:text-[#f0f0f0]" role="status">
-              Thả tệp văn bản hoặc tin nhắn vào đây để hỏi Agent
+      </>
+    );
+  }
+
+  return (
+    <aside data-veyra-agent-panel {...panelLayout(narrow, shown, entered, width)} aria-label="Agent theo ngữ cảnh">
+      <div
+        className="absolute inset-y-0 -left-1 z-2 w-2 cursor-col-resize touch-none hover:bg-(--blue-line) focus-visible:bg-(--blue-line)"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Đổi độ rộng khung Agent"
+        tabIndex={0}
+        onPointerDown={onGrip}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowLeft') saveWidth(clampWidth(width + 24));
+          if (event.key === 'ArrowRight') saveWidth(clampWidth(width - 24));
+        }}
+      />
+      {renderAgentHeader()}
+      <div ref={listRef} className={'flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-3.5 py-4 ' + scrollThin}>
+        {messages.length === 0 ? (
+          <div className="my-auto flex flex-col items-center gap-1.5 px-1 py-2 text-center">
+            <span
+              className="grid size-14 place-items-center rounded-[18px] bg-gradient-to-br from-[#e8f0ff] to-[#f3e8ff] text-(--blue) shadow-[0_6px_18px_rgba(56,131,245,.18)] dark:from-[#194473] dark:to-[#2d1f4d] dark:text-[#9dbcf5]"
+              aria-hidden="true"
+            >
+              <Icon name="ai" size={28} />
+            </span>
+            <h3 className="m-0 mt-2 text-[17px] font-semibold text-(--ink)">Hỏi Agent về trang này</h3>
+            <p className="m-0 mb-3 max-w-[260px] text-[13px] leading-[1.5] text-[#6b7384] dark:text-(--muted)">
+              Hỏi về nội dung đang xem hoặc chọn một gợi ý nhanh bên dưới.
             </p>
-          ) : null}
-          <label className="sr-only" htmlFor="ctx-agent-prompt">
-            Nhắn tin cho Agent
-          </label>
-          <textarea
-            id="ctx-agent-prompt"
-            ref={promptRef}
-            className="field-sizing-content max-h-[140px] min-h-10 w-full resize-none border-0 bg-transparent px-1.5 py-1 text-[15px] leading-normal text-[#39413a] outline-0! placeholder:text-[#a2a9a1] dark:bg-transparent dark:text-[#f2f2f2] dark:placeholder:text-[#aaa]"
-            value={prompt}
-            rows={2}
-            maxLength={4000}
-            placeholder="Nhắn cho Agent…"
-            onChange={(event) => setPrompt(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                void send(prompt);
-              }
-            }}
-          />
-          <div className="mt-1 flex min-w-0 items-center justify-between gap-1.5">
-            <ModelPicker onConnect={onOpenConnect} className="min-w-0" />
-            <span className="flex-1" />
-            {active ? (
-              <button
-                className={
-                  sendBtn +
-                  ' bg-[#4a5160] text-xs dark:bg-[#3a3a3a] dark:text-white dark:focus-visible:outline-2 dark:focus-visible:outline-white'
-                }
-                type="button"
-                onClick={() => {
-                  void stop();
-                }}
-                aria-label="Dừng"
-                title="Dừng"
-              >
-                <span aria-hidden="true">■</span>
-              </button>
-            ) : (
-              <button
-                className={
-                  sendBtn +
-                  ' bg-(--blue) text-[17px] disabled:bg-[#dfe3ec] dark:bg-[#f2f2f2] dark:text-[#171717] dark:disabled:bg-[#363636] dark:disabled:text-[#aaa] dark:focus-visible:outline-2 dark:focus-visible:outline-white'
-                }
-                type="submit"
-                disabled={!prompt.trim() || !connected}
-                aria-label="Gửi"
-                title="Gửi (Enter)"
-              >
-                <Icon name="send" />
-              </button>
-            )}
+            {chips(true)}
           </div>
-        </div>
+        ) : null}
+        {messages.map((message, messageIndex) => {
+          const options = optionsAt(messages, messageIndex);
+          const previousRequest = messages[messageIndex - 1]?.text ?? '';
+          const ideasRequest = previousRequest.startsWith(SEO_IDEAS_REQUEST);
+          const outlineRequest =
+            ctx?.id.startsWith('content:draft:') && previousRequest.startsWith(SEO_OUTLINE_REQUEST);
+          function renderResponseStatus() {
+            function renderMessageContent() {
+              return (
+                <>
+                  {message.status === 'error' ? (
+                    <strong className="mb-[3px] block text-sm">AI chưa trả lời được</strong>
+                  ) : null}
+                  {message.text ? (
+                    <span className="block whitespace-pre-wrap">
+                      {message.role === 'user' ? (
+                        message.text
+                      ) : (
+                        <RichMessageText text={ctx?.dataReply(message.text)?.display ?? agentReplyText(message.text)} />
+                      )}
+                    </span>
+                  ) : null}
+                  {message.status === 'error' && message.activity ? (
+                    <span className="block whitespace-pre-wrap">{message.activity}</span>
+                  ) : null}
+                  {message.status === 'cancelled' ? (
+                    <span className="block whitespace-pre-wrap text-[#7b8494]">{cancelledReplyText(message.text)}</span>
+                  ) : null}
+                </>
+              );
+            }
+
+            return (
+              <div
+                className={
+                  bubbleBase +
+                  ' ' +
+                  (message.role === 'user'
+                    ? 'rounded-[14px] rounded-tr-[4px] border border-(--blue-line) bg-(--blue-soft) px-3 py-2 text-(--ink) dark:border-[#2a5f9e] dark:bg-[#194473]'
+                    : message.status === 'error'
+                      ? 'rounded-xl border border-[#f1c9c9] bg-[#fff3f3] px-3 py-2 text-(--ink) dark:border-[#6b2f35] dark:bg-[#3a1f22] dark:text-[#ffb4b4]'
+                      : 'rounded-none border-0 bg-transparent px-0 py-2 text-(--ink) shadow-none')
+                }
+              >
+                {renderMessageContent()}
+              </div>
+            );
+          }
+
+          function renderFollowUpChoices() {
+            return (
+              <div className="flex flex-wrap gap-1.5">
+                {actions
+                  .filter((action) => !action.optionsFor)
+                  .map((action) => (
+                    <button
+                      key={action.label}
+                      type="button"
+                      className="cursor-pointer rounded-lg border border-(--blue-line) bg-white px-2.5 py-1 text-xs font-semibold text-(--blue) hover:bg-(--blue-soft) dark:bg-transparent dark:hover:bg-(--raised)"
+                      onClick={() => {
+                        void runAction(action, message.id, message.text.trim());
+                      }}
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+              </div>
+            );
+          }
+
+          function renderMessageActions() {
+            return (
+              <>
+                {message.status !== 'thinking' ? (
+                  <time
+                    className="text-xs leading-none text-[#8a91a0] tabular-nums dark:text-(--muted)"
+                    dateTime={new Date(message.at).toISOString()}
+                  >
+                    {new Date(message.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                  </time>
+                ) : null}
+                {outlineRequest && message.role === 'assistant' && message.status === 'done' && message.text.trim() ? (
+                  <button
+                    type="button"
+                    className="cursor-pointer rounded-lg border border-(--blue-line) bg-white px-2.5 py-1 text-xs font-semibold text-(--blue) hover:bg-(--blue-soft) disabled:opacity-50 dark:bg-transparent dark:hover:bg-(--raised)"
+                    disabled={!!active}
+                    onClick={() => {
+                      sendBuilt({ kind: 'seo_post', outline: message.text });
+                    }}
+                  >
+                    Duyệt dàn ý và viết bài
+                  </button>
+                ) : null}
+                {!ideasRequest &&
+                message.role === 'assistant' &&
+                message.status === 'done' &&
+                message.text.trim() &&
+                actions.some((action) => !action.optionsFor)
+                  ? renderFollowUpChoices()
+                  : null}
+                {actionNote?.id === message.id ? (
+                  <p className="mx-0 mt-2 mb-0 text-[12.5px] text-[#a52a32]" role="alert">
+                    {actionNote.text}
+                  </p>
+                ) : null}
+              </>
+            );
+          }
+
+          function renderReplyOptions() {
+            return (
+              <>
+                {options.length ? (
+                  <div className="flex w-full min-w-0 flex-col gap-1.5">
+                    <span className="text-[13px] font-semibold text-(--muted)">
+                      {ideasRequest ? 'Chọn một ý tưởng để tạo dàn ý SEO' : 'Chọn một phương án để đưa vào ô soạn tin'}
+                    </span>
+                    {options.map((option, optionIndex) => {
+                      const chosen = picked[message.id] === optionIndex;
+                      return (
+                        <button
+                          key={optionIndex}
+                          type="button"
+                          aria-pressed={chosen}
+                          className={
+                            'cursor-pointer rounded-xl border px-3 py-2 text-left text-[14.5px] leading-normal text-(--ink) ' +
+                            (chosen
+                              ? 'border-(--blue) bg-(--blue-soft) font-medium'
+                              : 'border-(--blue-line) bg-white hover:bg-(--blue-soft) dark:bg-transparent dark:hover:bg-(--raised)')
+                          }
+                          onClick={() => {
+                            if (ideasRequest) {
+                              if (active) return;
+                              setPicked((current) => ({ ...current, [message.id]: optionIndex }));
+                              const source = messages[messageIndex - 1]?.text.split('\n\nNội dung gốc:\n')[1] ?? '';
+                              sendBuilt({ kind: 'seo_outline', idea: option, source });
+                              return;
+                            }
+                            const action = actions.find((item) => item.optionsFor);
+                            if (!action) return;
+                            setPicked((current) => ({ ...current, [message.id]: optionIndex }));
+                            void runAction(action, message.id, option);
+                          }}
+                        >
+                          {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+                {ideasRequest && message.status === 'done' && !options.length ? (
+                  <p className="m-0 text-xs text-(--muted)" role="status">
+                    Chưa nhận được danh sách ý tưởng để chọn. Hãy yêu cầu Agent gợi ý lại bằng danh sách đánh số.
+                  </p>
+                ) : null}
+              </>
+            );
+          }
+
+          return (
+            <div key={message.id} className={'flex items-start' + (message.role === 'user' ? ' justify-end' : '')}>
+              <div
+                className={'flex max-w-[92%] min-w-0 flex-col gap-1' + (message.role === 'user' ? ' items-end' : '')}
+              >
+                {message.status === 'thinking' ? (
+                  <div
+                    className="flex items-center gap-2 px-1 py-1 text-[13px] text-(--muted)"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span className="font-medium text-(--ink)">Đang trả lời</span>
+                    <span className="flex gap-0.5" aria-hidden="true">
+                      {[0, 150, 300].map((delay) => (
+                        <i
+                          key={delay}
+                          className="size-1.5 animate-bounce rounded-full bg-current motion-reduce:animate-none"
+                          style={{ animationDelay: `${delay}ms` }}
+                        />
+                      ))}
+                    </span>
+                    <span className="text-xs tabular-nums">{Math.round((message.elapsedMs ?? 0) / 1000)}s</span>
+                    <button
+                      type="button"
+                      className="ml-1 cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-(--muted) hover:text-[#b42318]"
+                      onClick={() => {
+                        void stop();
+                      }}
+                    >
+                      Dừng
+                    </button>
+                  </div>
+                ) : null}
+                {renderReplyOptions()}
+                {!options.length && (message.text || message.status === 'error' || message.status === 'cancelled')
+                  ? renderResponseStatus()
+                  : null}
+                {renderMessageActions()}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div ref={setAgentSlot} className="max-h-[45vh] flex-none overflow-y-auto empty:hidden" />
+      <form
+        className="flex-none bg-white px-3.5 pt-2.5 pb-3 dark:bg-(--surface) dark:text-(--ink)"
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          void send(prompt);
+        }}
+        noValidate
+      >
+        {renderFlowControls()}
+        {renderAgentInput()}
       </form>
     </aside>
   );

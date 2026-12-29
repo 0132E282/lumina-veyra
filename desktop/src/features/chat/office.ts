@@ -53,7 +53,7 @@ export function zip(files: Record<string, string>): Uint8Array {
     [16, offset, 4],
   ]);
   const all = [...parts, ...index, end];
-  const out = new Uint8Array(all.reduce((sum, part) => sum + part.length, 0));
+  const out = new Uint8Array(offset + size + end.length);
   let at = 0;
   for (const part of all) {
     out.set(part, at);
@@ -101,6 +101,11 @@ export function docx(source: string): Uint8Array {
   });
 }
 
+function endCsvCell(rows: string[][], delimiter: string, cell: string) {
+  rows.at(-1)!.push(cell);
+  if (delimiter === '\n') rows.push([]);
+}
+
 export function parseCsv(source: string): string[][] {
   const rows: string[][] = [[]];
   let cell = '';
@@ -114,9 +119,8 @@ export function parseCsv(source: string): string[][] {
       else quoted = false;
     } else if (char === '"' && !cell) quoted = true;
     else if (char === ',' || char === '\n') {
-      rows.at(-1)!.push(cell);
+      endCsvCell(rows, char, cell);
       cell = '';
-      if (char === '\n') rows.push([]);
     } else cell += char;
   }
   rows.at(-1)!.push(cell);
@@ -205,6 +209,15 @@ function theme() {
   return `${XML}<a:theme xmlns:a="${A}" name="Lumina"><a:themeElements><a:clrScheme name="Lumina">${colors}</a:clrScheme><a:fontScheme name="Lumina"><a:majorFont>${font}</a:majorFont><a:minorFont>${font}</a:minorFont></a:fontScheme><a:fmtScheme name="Lumina"><a:fillStyleLst>${three(fill)}</a:fillStyleLst><a:lnStyleLst>${three(`<a:ln w="9525">${fill}</a:ln>`)}</a:lnStyleLst><a:effectStyleLst>${three('<a:effectStyle><a:effectLst/></a:effectStyle>')}</a:effectStyleLst><a:bgFillStyleLst>${three(fill)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`;
 }
 
+function addSlideFiles(files: Record<string, string>, slides: ReturnType<typeof slidesOf>) {
+  slides.forEach((slide, at) => {
+    const cover = at === 0;
+    files[`ppt/slides/slide${at + 1}.xml`] =
+      `${XML}<p:sld ${P}><p:cSld><p:spTree>${GROUP}${box(2, cover ? 2000000 : 500000, 1200000, cover ? 4400 : 3200, '7E22CE', [slide.title], false)}${slide.lines.length ? box(3, cover ? 3400000 : 1850000, cover ? 2400000 : 4500000, 2000, '1F2937', slide.lines, !cover) : ''}</p:spTree></p:cSld></p:sld>`;
+    files[`ppt/slides/_rels/slide${at + 1}.xml.rels`] = rels([['slideLayout', '../slideLayouts/slideLayout1.xml']]);
+  });
+}
+
 export function pptx(source: string): Uint8Array {
   const slides = slidesOf(source);
   if (!slides.length) slides.push({ title: 'Trang trống', lines: [] });
@@ -235,12 +248,7 @@ export function pptx(source: string): Uint8Array {
     'ppt/slideLayouts/_rels/slideLayout1.xml.rels': rels([['slideMaster', '../slideMasters/slideMaster1.xml']]),
     'ppt/theme/theme1.xml': theme(),
   };
-  slides.forEach((slide, at) => {
-    const cover = at === 0;
-    files[`ppt/slides/slide${at + 1}.xml`] =
-      `${XML}<p:sld ${P}><p:cSld><p:spTree>${GROUP}${box(2, cover ? 2000000 : 500000, 1200000, cover ? 4400 : 3200, '7E22CE', [slide.title], false)}${slide.lines.length ? box(3, cover ? 3400000 : 1850000, cover ? 2400000 : 4500000, 2000, '1F2937', slide.lines, !cover) : ''}</p:spTree></p:cSld></p:sld>`;
-    files[`ppt/slides/_rels/slide${at + 1}.xml.rels`] = rels([['slideLayout', '../slideLayouts/slideLayout1.xml']]);
-  });
+  addSlideFiles(files, slides);
   return zip(files);
 }
 

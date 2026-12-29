@@ -7,20 +7,22 @@ Trạng thái ngày **2026-12-12**: đã có UI desktop AI Video chạy bằng T
 ## Cấu trúc desktop và CLI
 
 `desktop/` chứa React/Vite, Tauri host, workers, và domain crates tại
-`desktop/crates/`. `cli/` là package Rust độc lập cho terminal REPL và local
+`desktop/crates/`. `cli/` là Cargo workspace Rust độc lập cho terminal REPL và local
 service, tự sở hữu backend AI/provider/keyring. Hai package nằm trong cùng
 Git repository cha nhưng không dùng Cargo source của nhau. Các lệnh pnpm ở
 repository root chỉ điều phối build/package.
 
 ## Chạy UI desktop AI Video
 
-Tại thư mục gốc, chạy `pnpm install`, sau đó `pnpm run dev` để mở app desktop (app tự chạy API của CLI ngầm); `pnpm veyra` để mở khung chat terminal. Để xem riêng phần React trong trình duyệt, dùng `pnpm run dev:web`. Project demo được lưu cục bộ bằng IndexedDB; dữ liệu chưa được chuyển sang SQLite/Rust core.
+CLI chạy độc lập. Trong thư mục `cli/`, dùng `cargo run --locked -- chat` để mở terminal hoặc `cargo run --locked -- serve-http` để mở dịch vụ trên `127.0.0.1`. Cấu hình TOML nằm ở [cli/configs/](cli/configs/), mã Rust chia thành [cli/apps/](cli/apps/) và [cli/crates/](cli/crates/).
 
-Chạy `pnpm run app:update` để dựng Lumina CLI sidecar và đóng gói desktop cùng nhau. `pnpm update` vẫn là lệnh cập nhật dependency JavaScript.
+Desktop là giao diện tùy chọn. Để chạy bản phát triển, dùng `pnpm install` rồi `pnpm run dev` từ gốc dự án. Kết nối desktop bằng cổng và token phiên mà CLI vừa in trong terminal. Khi đóng desktop, CLI tiếp tục chạy. Cấu hình giao diện nằm ở [desktop/configs/](desktop/configs/).
 
-Trong desktop, mục AI mở hoặc đưa cửa sổ Chat AI riêng lên trước. Cửa sổ dùng
-AIWorkspace hiện có và kết nối tới CLI service bằng HTTP loopback có token theo
-lần chạy. Trên browser, AIWorkspace tiếp tục mở trong giao diện inline.
+Khóa và giá trị riêng của máy đặt trong `configs/local.toml` của từng bên (không commit, xem `local.example.toml`). Đường dẫn DB của CLI đặt ở mục `[database]`.
+
+Ở gốc dự án, `pnpm run build` build cả CLI lẫn giao diện desktop, `pnpm run start:cli` mở dịch vụ CLI và `pnpm run start` mở desktop.
+
+Dùng `pnpm run dev:web` để mở riêng giao diện React trong trình duyệt hoặc `pnpm run app:update` để đóng gói desktop.
 
 ## Đọc theo thứ tự
 

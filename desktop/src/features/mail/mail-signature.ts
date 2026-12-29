@@ -8,22 +8,26 @@ function readAll() {
   return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
 }
 
+function validBook(book: SignatureBook): SignatureBook {
+  const items = book.items.filter(
+    (signature: Signature) =>
+      typeof signature?.id === 'string' && typeof signature.name === 'string' && typeof signature.text === 'string',
+  );
+  const ids = new Set(items.map((signature: Signature) => signature.id));
+  return {
+    items,
+    newMail: ids.has(book.newMail) ? book.newMail : '',
+    replies: ids.has(book.replies) ? book.replies : '',
+  };
+}
+
 export function getSignatures(account: string): SignatureBook {
   const empty = { items: [], newMail: '', replies: '' };
   try {
     const saved = readAll()[account.toLowerCase()];
     if (!saved) return empty;
     if (Array.isArray(saved.items)) {
-      const items = saved.items.filter(
-        (signature: Signature) =>
-          typeof signature?.id === 'string' && typeof signature.name === 'string' && typeof signature.text === 'string',
-      );
-      const ids = new Set(items.map((signature: Signature) => signature.id));
-      return {
-        items,
-        newMail: ids.has(saved.newMail) ? saved.newMail : '',
-        replies: ids.has(saved.replies) ? saved.replies : '',
-      };
+      return validBook(saved);
     }
     // Read the previous single signature until the user saves the new list.
     if (typeof saved.text !== 'string' || !saved.text) return empty;
@@ -50,7 +54,7 @@ export function withSignature(
   account: string,
   kind: 'newMail' | 'replies',
   text: string,
-  html: string | undefined,
+  html?: string | null,
   override?: string,
 ) {
   const book = getSignatures(account);

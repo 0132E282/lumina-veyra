@@ -10,6 +10,19 @@ import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } 
 
 const PERSIST_DELAY_MS = 400;
 
+function canSplitAt(
+  timeline: ReturnType<typeof ensureTimeline>,
+  selected: ReturnType<typeof findItem> | null,
+  playheadMs: number,
+) {
+  const selectedRange = selected ? itemRange(timeline, selected) : null;
+  return Boolean(
+    selectedRange &&
+    playheadMs - selectedRange.startMs >= MIN_ITEM_MS &&
+    selectedRange.endMs - playheadMs >= MIN_ITEM_MS,
+  );
+}
+
 export function EditorWorkspace({
   project,
   onUpdate,
@@ -66,13 +79,8 @@ export function EditorWorkspace({
     if (playheadMs > totalMs) setPlayheadMs(totalMs);
   }, [totalMs, playheadMs]);
 
-  const selected = state.selectedId ? findItem(state.timeline, state.selectedId) : undefined;
-  const selectedRange = selected ? itemRange(state.timeline, selected) : undefined;
-  const canSplit = Boolean(
-    selectedRange &&
-    playheadMs - selectedRange.startMs >= MIN_ITEM_MS &&
-    selectedRange.endMs - playheadMs >= MIN_ITEM_MS,
-  );
+  const selected = state.selectedId ? findItem(state.timeline, state.selectedId) : null;
+  const canSplit = canSplitAt(state.timeline, selected, playheadMs);
   const undo = () => dispatch({ type: 'undo' });
   const redo = () => dispatch({ type: 'redo' });
   const split = () => {
@@ -110,7 +118,7 @@ export function EditorWorkspace({
         />
         <PropertiesPanel
           item={selected}
-          title={selected?.kind === 'video' ? scenes.find((scene) => scene.id === selected.sceneId)?.title : undefined}
+          {...(selected?.kind === 'video' && { title: scenes.find((scene) => scene.id === selected.sceneId)?.title })}
         />
       </div>
       <Timeline

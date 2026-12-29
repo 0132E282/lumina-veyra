@@ -35,6 +35,23 @@ export function showChatNotice(body: string) {
   window.dispatchEvent(new CustomEvent<Notice>('chat-action', { detail: { body } }));
 }
 
+function NoticeAvatar({ notice }: { notice: Notice }) {
+  return notice.avatar ? (
+    <span className="relative flex-none">
+      <img src={notice.avatar} alt="" className="size-11 rounded-full object-cover" />
+      {notice.icon && (
+        <img
+          src={notice.icon}
+          alt=""
+          className="absolute -right-1 -bottom-1 size-[18px] rounded-md border-2 border-white bg-white object-contain dark:border-(--surface) dark:bg-(--surface)"
+        />
+      )}
+    </span>
+  ) : (
+    notice.icon && <img src={notice.icon} alt="" className="size-9 flex-none rounded-lg object-contain" />
+  );
+}
+
 export function ChatNotice() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const add = (notice: Notice) => setNotices((list) => [...list.slice(-2), notice]);
@@ -46,7 +63,7 @@ export function ChatNotice() {
   useEffect(() => {
     const action = (event: Event) => add((event as CustomEvent<Notice>).detail);
     window.addEventListener('chat-action', action);
-    let audio: AudioContext | undefined;
+    let audio: AudioContext | null = null;
     let lastRing = -Infinity;
     const unlock = () => {
       if (!window.AudioContext) return;
@@ -68,7 +85,7 @@ export function ChatNotice() {
         if (!audio || (audio.state === 'suspended' && !navigator.userActivation?.hasBeenActive)) return;
         lastRing = performance.now();
         chime(audio);
-      }).catch(() => undefined);
+      }).catch(() => {});
     return () => {
       window.removeEventListener('chat-action', action);
       window.removeEventListener('pointerdown', unlock);
@@ -83,9 +100,12 @@ export function ChatNotice() {
     const timer = window.setTimeout(() => close(notice), 4000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const quick = (item: Notice) => !item.title && !item.avatar && !item.icon;
-  const quickNotices = notices.filter(quick);
-  const rich = notices.filter((item) => !quick(item));
+  const quickNotices: Notice[] = [];
+  const rich: Notice[] = [];
+  for (const item of notices) {
+    const group = !item.title && !item.avatar && !item.icon ? quickNotices : rich;
+    group.push(item);
+  }
   return notice ? (
     <>
       {quickNotices.length > 0 && (
@@ -137,20 +157,7 @@ export function ChatNotice() {
               }
               key={index}
             >
-              {notice.avatar ? (
-                <span className="relative flex-none">
-                  <img src={notice.avatar} alt="" className="size-11 rounded-full object-cover" />
-                  {notice.icon && (
-                    <img
-                      src={notice.icon}
-                      alt=""
-                      className="absolute -right-1 -bottom-1 size-[18px] rounded-md border-2 border-white bg-white object-contain dark:border-(--surface) dark:bg-(--surface)"
-                    />
-                  )}
-                </span>
-              ) : (
-                notice.icon && <img src={notice.icon} alt="" className="size-9 flex-none rounded-lg object-contain" />
-              )}
+              <NoticeAvatar notice={notice} />
               <div className="min-w-0 flex-1">
                 {notice.title && <strong className="mb-1 block">{notice.title}</strong>}
                 <span className="line-clamp-3 block">{notice.body}</span>

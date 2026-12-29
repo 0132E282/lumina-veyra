@@ -1,13 +1,15 @@
 // Link tìm món trên từng sàn: quét bằng điện thoại thì mở trong app (hoặc web) của sàn.
+import { appConfig } from '../../shared/config.ts';
 import type { Shop } from '../chat/shopping.ts';
 
 const SEARCH: Record<Shop, [string, string]> = {
-  shopee: ['https://shopee.vn/search', 'keyword'],
-  shopeefood: ['https://shopeefood.vn/ho-chi-minh/danh-sach-dia-diem-giao-tan-noi', 'q'],
-  grab: ['https://food.grab.com/vn/vi/restaurants', 'search'],
-  tiktokshop: ['https://www.tiktok.com/search', 'q'],
-  lazada: ['https://www.lazada.vn/catalog/', 'q'],
-  tiki: ['https://tiki.vn/search', 'q'],
+  shopee: [appConfig.urls.shopeeSearch, 'keyword'],
+  shopeefood: [appConfig.urls.shopeeFoodSearch, 'q'],
+  grab: [appConfig.urls.grabFoodSearch, 'search'],
+  tiktokshop: [appConfig.urls.tiktokSearch, 'q'],
+  tiktok: [appConfig.urls.tiktokSearch, 'q'],
+  lazada: [appConfig.urls.lazadaSearch, 'q'],
+  tiki: [appConfig.urls.tikiSearch, 'q'],
 };
 
 export function shopLink(shop: Shop, item: string) {
@@ -17,7 +19,7 @@ export function shopLink(shop: Shop, item: string) {
 
 /** Giỏ hàng đi theo tài khoản, nên một mã mở giỏ là đủ cả danh sách. Chỉ những sàn có giỏ trên web. */
 export const CARTS: Partial<Record<Shop, string>> = {
-  shopee: 'https://shopee.vn/cart',
-  lazada: 'https://cart.lazada.vn/cart',
-  tiki: 'https://tiki.vn/checkout/cart',
+  shopee: appConfig.urls.shopeeCart,
+  lazada: appConfig.urls.lazadaCart,
+  tiki: appConfig.urls.tikiCart,
 };

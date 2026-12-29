@@ -89,7 +89,6 @@ pub fn classify_final(status: Option<u16>, video_id: Option<&str>) -> FinalOutco
         (Some(200 | 201), _) => FinalOutcome::Unknown, // success without an id: cannot prove what exists
         (None, _) => FinalOutcome::Unknown,
         (Some(408 | 429 | 500 | 502 | 503 | 504), _) => FinalOutcome::Unknown,
-        (Some(401 | 403 | 400 | 404), _) => FinalOutcome::Rejected,
         _ => FinalOutcome::Rejected,
     }
 }

@@ -7,7 +7,7 @@ const MAX_STAGED = 10;
  * Tệp dán (ảnh chụp màn hình, tệp đã sao chép) được giữ ở ô soạn tin, chưa gửi. Bấm Gửi mới gửi cùng tin nhắn;
  * `send` là hàm gửi tệp của kênh. Chỉ lưu trong bộ nhớ của ô soạn, không ghi ra đĩa.
  */
-export function useStagedFiles(send: ((files: File[]) => void) | undefined, resetKey: string) {
+export function useStagedFiles(send: ((files: File[]) => void) | null = null, resetKey: string) {
   const [staged, setStaged] = useState<File[]>([]);
   useEffect(() => {
     setStaged([]);

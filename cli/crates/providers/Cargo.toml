@@ -1,0 +1,16 @@
+[package]
+name = "lumina-providers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64.workspace = true
+lumina-auth.workspace = true
+lumina-common.workspace = true
+lumina-config.workspace = true
+lumina-protocol.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

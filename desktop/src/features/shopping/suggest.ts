@@ -7,21 +7,22 @@ const HOSTS: Record<Shop, string> = {
   shopeefood: 'shopeefood.vn',
   grab: 'grab.com',
   tiktokshop: 'tiktok.com',
+  tiktok: 'tiktok.com',
   lazada: 'lazada.vn',
   tiki: 'tiki.vn',
 };
-const shops = Object.keys(SHOPS) as Shop[];
+const shops: Shop[] = (Object.keys(SHOPS) as Shop[]).filter((shop) => shop !== 'tiktok');
 
 /** `link` dẫn thẳng tới món nếu `direct`, không thì là trang tìm món đó trên sàn. */
 export type Pick = { label: string; link: string; direct: boolean; shop: Shop; name: string };
 
-export function shopOf(link: string): Shop | undefined {
+export function shopOf(link: string): Shop | null {
   try {
     const { protocol, hostname } = new URL(link);
-    if (protocol === 'https:')
-      return shops.find((shop) => hostname === HOSTS[shop] || hostname.endsWith('.' + HOSTS[shop]));
+    if (protocol !== 'https:') return null;
+    return shops.find((shop) => hostname === HOSTS[shop] || hostname.endsWith('.' + HOSTS[shop])) ?? null;
   } catch {
-    return;
+    return null;
   }
 }
 

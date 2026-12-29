@@ -25,28 +25,8 @@ function jumpToMessage(id: string, fromId: string) {
   window.dispatchEvent(new CustomEvent('lumina:jumped-to-reply', { detail: { fromId } }));
 }
 
-// Body of one message of a ChannelController conversation: sanitized email HTML, or a photo and/or text.
-export function ChannelMessageBody({
-  message: messageItem,
-  textFileCards = false,
-  onDownloadFile,
-  brightText = false,
-}: {
-  message: ChannelMessage;
-  textFileCards?: boolean;
-  onDownloadFile?: () => Promise<void>;
-  brightText?: boolean;
-}) {
-  if (messageItem.html)
-    return (
-      <div
-        className="text-sm leading-normal [overflow-wrap:anywhere] [&_:is(h1,h2,h3,h4,h5,h6)]:m-[10px_0_6px] [&_:is(h1,h2,h3,h4,h5,h6)]:leading-[1.3] [&_:is(table,thead,tbody,tfoot,tr,center,section,article,header,footer,figure)]:block [&_:is(td,th)]:mr-2.5 [&_:is(td,th)]:inline-block [&_:is(td,th)]:max-w-full [&_:is(td,th)]:align-top [&_hr]:my-2.5 [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-[#e4e7ec] [&_p]:m-[0_0_8px]"
-        dangerouslySetInnerHTML={{ __html: sanitizeEmailHtml(messageItem.html).html }}
-      />
-    );
-  if (messageItem.sticker) return <ChatSticker src={messageItem.image} />;
-  const quote = splitQuotedText(messageItem.text);
-  const pictures = (
+function messagePictures(messageItem: ChannelMessage) {
+  return (
     <>
       {messageItem.images && (
         <div className="my-1 grid w-[min(420px,60vw)] grid-cols-2 gap-1">
@@ -73,41 +53,80 @@ export function ChannelMessageBody({
       )}
     </>
   );
-  const textBody =
+}
+
+function messageText(messageItem: ChannelMessage, text: string) {
+  return (
     (messageItem.text || (!messageItem.image && !messageItem.rich && !messageItem.files?.length)) &&
     (messageItem.rich ? (
       <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-        <RichMessageText text={quote?.body ?? messageItem.text} mentions={messageItem.mentions} />
+        <RichMessageText text={text} mentions={messageItem.mentions} />
       </div>
     ) : !messageItem.kind && !messageItem.embeds?.length ? (
-      <MessageLinks text={quote?.body ?? messageItem.text} />
+      <MessageLinks text={text} />
     ) : (
       <p>
         {messageItem.kind && !messageItem.image && (
           <Icon name={messageItem.kind === 'image' ? 'media' : 'paperclip'} size={15} />
         )}{' '}
-        {quote?.body ?? messageItem.text}
+        {text}
       </p>
-    ));
+    ))
+  );
+}
+
+// Body of one message of a ChannelController conversation: sanitized email HTML, or a photo and/or text.
+export function ChannelMessageBody({
+  message: messageItem,
+  textFileCards = false,
+  onDownloadFile,
+  brightText = false,
+}: {
+  message: ChannelMessage;
+  textFileCards?: boolean;
+  onDownloadFile?: () => Promise<void>;
+  brightText?: boolean;
+}) {
+  if (messageItem.html)
+    return (
+      <div
+        className="text-sm leading-normal [overflow-wrap:anywhere] [&_:is(h1,h2,h3,h4,h5,h6)]:m-[10px_0_6px] [&_:is(h1,h2,h3,h4,h5,h6)]:leading-[1.3] [&_:is(table,thead,tbody,tfoot,tr,center,section,article,header,footer,figure)]:block [&_:is(td,th)]:mr-2.5 [&_:is(td,th)]:inline-block [&_:is(td,th)]:max-w-full [&_:is(td,th)]:align-top [&_hr]:my-2.5 [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-[#e4e7ec] [&_p]:m-[0_0_8px]"
+        dangerouslySetInnerHTML={{ __html: sanitizeEmailHtml(messageItem.html).html }}
+      />
+    );
+  if (messageItem.sticker) return <ChatSticker src={messageItem.image} />;
+  const quote = splitQuotedText(messageItem.text);
+  const pictures = messagePictures(messageItem);
+  const textBody = messageText(messageItem, quote?.body ?? messageItem.text);
+  function renderTextBody() {
+    return brightText && textBody ? (
+      <div className="dark:text-[#f8fafc] dark:[&_p]:text-[#f8fafc]!">{textBody}</div>
+    ) : (
+      textBody
+    );
+  }
+  function renderQuote() {
+    return (
+      <>
+        {messageItem.reply && (
+          <ChatBubbleQuote
+            sender={messageItem.reply.sender}
+            {...(messageItem.reply.targetId && {
+              onJump: () => jumpToMessage(messageItem.reply!.targetId!, messageItem.id),
+            })}
+          >
+            {messageItem.reply.text}
+          </ChatBubbleQuote>
+        )}
+        {quote && <ChatBubbleQuote sender={quote.sender}>{quote.quote}</ChatBubbleQuote>}
+      </>
+    );
+  }
   return (
     <>
-      {messageItem.reply && (
-        <ChatBubbleQuote
-          sender={messageItem.reply.sender}
-          onJump={
-            messageItem.reply.targetId ? () => jumpToMessage(messageItem.reply!.targetId!, messageItem.id) : undefined
-          }
-        >
-          {messageItem.reply.text}
-        </ChatBubbleQuote>
-      )}
-      {quote && <ChatBubbleQuote sender={quote.sender}>{quote.quote}</ChatBubbleQuote>}
+      {renderQuote()}
       {!messageItem.rich && pictures}
-      {brightText && textBody ? (
-        <div className="dark:text-[#f8fafc] dark:[&_p]:text-[#f8fafc]!">{textBody}</div>
-      ) : (
-        textBody
-      )}
+      {renderTextBody()}
       {messageItem.rich && pictures}
       {messageItem.files?.map((name, index) =>
         textFileCards && /\.txt$/i.test(name) ? (
@@ -115,7 +134,7 @@ export function ChannelMessageBody({
             key={index}
             name={name}
             size={messageItem.fileSizes?.[index] || 'Kích thước chưa rõ'}
-            onDownload={index === 0 ? onDownloadFile : undefined}
+            {...(index === 0 && { onDownload: onDownloadFile })}
           />
         ) : (
           <div

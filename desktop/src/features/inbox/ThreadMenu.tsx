@@ -87,7 +87,7 @@ export function ThreadMenu({
   onManageLabels,
 }: {
   id: string;
-  pref: ThreadPref | undefined;
+  pref?: ThreadPref | null;
   menu: ThreadMenuState;
   onPref: (id: string, patch: ThreadPref) => void;
   onHidden?: () => void;

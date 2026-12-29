@@ -105,8 +105,8 @@ const ACTIONS = {
         request.threadId,
         request.group,
         request.text,
-        typeof request.quoteId === 'string' ? request.quoteId : undefined,
-        request.quote ?? undefined,
+        typeof request.quoteId === 'string' ? request.quoteId : null,
+        request.quote,
       )
       .then((messageId) => emit({ type: 'sent', requestId: request.requestId, messageId }))
       .catch((error) =>
@@ -165,9 +165,14 @@ const ACTIONS = {
   },
   group_history(request) {
     const epoch = sessionEpoch;
-    void bounded(adapter.groupHistory(request.threadId), 20000)
-      .then((messages) => {
+    void bounded(
+      adapter.groupHistory(request.threadId, (messages) => {
         if (epoch === sessionEpoch) emit({ type: 'group_history', threadId: request.threadId, messages });
+      }),
+      120000,
+    )
+      .then(() => {
+        if (epoch === sessionEpoch) emit({ type: 'group_history_done', threadId: request.threadId });
       })
       .catch(() => {
         if (epoch === sessionEpoch) emit({ type: 'group_history_error', threadId: request.threadId });

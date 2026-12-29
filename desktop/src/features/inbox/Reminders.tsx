@@ -1,3 +1,4 @@
+import { appConfig } from '../../shared/config.ts';
 import { Icon } from '@/components/Icon';
 import { Select } from '@/components/Select';
 import { ui } from '@/components/ui';
@@ -29,6 +30,28 @@ const snapshot = getReminders;
 const save = saveReminders;
 
 // One timer for all accounts, including when the user is outside the inbox.
+function notifyReminders(due: Reminder[]) {
+  for (const reminder of due) {
+    const sender = 'Nhắc hẹn · ' + reminder.name;
+    const fallback = () => showChatNotice(sender + ' — ' + reminder.text);
+    if (isTauri())
+      void invoke('notifications_message', {
+        accountId: reminder.account,
+        eventId: reminder.id,
+        sender,
+        text: reminder.text,
+      }).catch(fallback);
+    else fallback();
+  }
+}
+
+function fireDueReminders(due: Reminder[], now: number) {
+  const updated = getReminders()
+    .map((reminder) => advance(reminder, now))
+    .sort(byTime);
+  if (save(updated)) notifyReminders(due);
+}
+
 export function ReminderScheduler() {
   useEffect(() => {
     let timer = 0;
@@ -37,26 +60,7 @@ export function ReminderScheduler() {
       const now = Date.now();
       const due = getReminders().filter((reminder) => !reminder.done && reminder.at <= now);
       if (due.length) {
-        if (
-          !save(
-            getReminders()
-              .map((reminder) => advance(reminder, now))
-              .sort(byTime),
-          )
-        )
-          return;
-        for (const reminder of due) {
-          const sender = 'Nhắc hẹn · ' + reminder.name;
-          const fallback = () => showChatNotice(sender + ' — ' + reminder.text);
-          if (isTauri())
-            void invoke('notifications_message', {
-              accountId: reminder.account,
-              eventId: reminder.id,
-              sender,
-              text: reminder.text,
-            }).catch(fallback);
-          else fallback();
-        }
+        fireDueReminders(due, now);
         return;
       }
       const next = getReminders().find((reminder) => !reminder.done);
@@ -75,12 +79,16 @@ export function ReminderScheduler() {
 }
 
 export function Reminders({ scope, name, account }: { scope: string; name: string; account: string }) {
-  const rows = useSyncExternalStore(subscribe, snapshot).filter((reminder) => reminder.scope === scope);
+  const reminders = useSyncExternalStore(subscribe, snapshot);
   const [create, setCreate] = useState(false);
   const quick = useContext(QuickTarget);
   const list = useRef<HTMLDialogElement>(null);
-  const upcoming = rows.filter((reminder) => !reminder.done);
-  const fired = rows.filter((reminder) => reminder.done);
+  const upcoming: Reminder[] = [],
+    fired: Reminder[] = [];
+  for (const reminder of reminders) {
+    if (reminder.scope === scope) (reminder.done ? fired : upcoming).push(reminder);
+  }
+  const total = upcoming.length + fired.length;
   const count = upcoming.length;
   const summary = [count && count + ' sắp tới', fired.length && fired.length + ' đã nhắc'].filter(Boolean).join(' · ');
   const start = () => setCreate(true);
@@ -154,6 +162,42 @@ export function Reminders({ scope, name, account }: { scope: string; name: strin
       </article>
     );
   };
+  function renderReminderList() {
+    return createPortal(
+      <dialog
+        ref={list}
+        className={
+          ui.dialog +
+          ' max-h-[90dvh] w-[min(460px,calc(100vw-32px))]! overflow-auto bg-(--surface)! p-[22px]! text-(--ink)!'
+        }
+        aria-label="Nhắc hẹn"
+      >
+        <header className="mb-3 flex items-center justify-between">
+          <h2 className="m-0! text-[19px]!">
+            Nhắc hẹn
+            {summary && (
+              <small className="mt-1 block text-xs font-normal text-(--muted) opacity-75"> · {summary}</small>
+            )}
+          </h2>
+          <button className={iconBtn} aria-label="Đóng" onClick={() => list.current?.close()}>
+            <Icon name="close" />
+          </button>
+        </header>
+        {!total && <p>Chưa có nhắc hẹn.</p>}
+        {upcoming.map(item)}
+        {fired.length > 0 && <h3 className={listHead}>Đã nhắc</h3>}
+        {fired.map(item)}
+        <button
+          className="mt-4 flex h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border-0 bg-(--blue-soft) font-[inherit] text-(--blue)"
+          onClick={start}
+        >
+          <Icon name="plus" size={16} />
+          Tạo nhắc hẹn
+        </button>
+      </dialog>,
+      document.body,
+    );
+  }
   return (
     <section className="pt-1 pb-2.5 group-data-[customer]/customer:pb-2 group-data-[customer]/customer:pt-0">
       {quick &&
@@ -175,7 +219,7 @@ export function Reminders({ scope, name, account }: { scope: string; name: strin
           type="button"
           className="flex h-8 w-auto flex-1 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent p-0 text-[length:inherit] font-[inherit] text-inherit hover:bg-(--blue-soft) hover:text-(--blue)"
           aria-haspopup="dialog"
-          onClick={() => (rows.length ? list.current?.showModal() : start())}
+          onClick={() => (total ? list.current?.showModal() : start())}
         >
           <Icon name="calendar" size={18} />
           Nhắc hẹn ({count})
@@ -203,40 +247,7 @@ export function Reminders({ scope, name, account }: { scope: string; name: strin
           />,
           document.body,
         )}
-      {createPortal(
-        <dialog
-          ref={list}
-          className={
-            ui.dialog +
-            ' max-h-[90dvh] w-[min(460px,calc(100vw-32px))]! overflow-auto bg-(--surface)! p-[22px]! text-(--ink)!'
-          }
-          aria-label="Nhắc hẹn"
-        >
-          <header className="mb-3 flex items-center justify-between">
-            <h2 className="m-0! text-[19px]!">
-              Nhắc hẹn
-              {summary && (
-                <small className="mt-1 block text-xs font-normal text-(--muted) opacity-75"> · {summary}</small>
-              )}
-            </h2>
-            <button className={iconBtn} aria-label="Đóng" onClick={() => list.current?.close()}>
-              <Icon name="close" />
-            </button>
-          </header>
-          {!rows.length && <p>Chưa có nhắc hẹn.</p>}
-          {upcoming.map(item)}
-          {fired.length > 0 && <h3 className={listHead}>Đã nhắc</h3>}
-          {fired.map(item)}
-          <button
-            className="mt-4 flex h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border-0 bg-(--blue-soft) font-[inherit] text-(--blue)"
-            onClick={start}
-          >
-            <Icon name="plus" size={16} />
-            Tạo nhắc hẹn
-          </button>
-        </dialog>,
-        document.body,
-      )}
+      {renderReminderList()}
     </section>
   );
 }
@@ -259,7 +270,7 @@ export function openCalendar({ text, at, repeat }: Entry, account: string, guest
     );
   } else
     window.open(
-      'https://calendar.google.com/calendar/render?action=TEMPLATE&' + calendar,
+      `${appConfig.urls.googleCalendarRender}?action=TEMPLATE&${calendar}`,
       '_blank',
       'noopener,noreferrer',
     );

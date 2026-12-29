@@ -233,8 +233,8 @@ export const VIDEO_FONTS = [
 ];
 export const validFont = (font?: string | null): font is string => !!font && VIDEO_FONTS.includes(font);
 
-export const styleByLabel = (label?: string | null): VideoStyle | undefined =>
-  VIDEO_STYLES.find((style) => style.label === label);
+export const styleByLabel = (label?: string | null): VideoStyle | null =>
+  VIDEO_STYLES.find((style) => style.label === label) ?? null;
 
 /** Nội dung chỉ dẫn gửi cho agent: tên phong cách + cách dựng. Rỗng nếu chưa chọn phong cách có sẵn (dùng nguyên chữ người dùng nhập). */
 export function styleDirection(label?: string | null): string {
@@ -244,12 +244,13 @@ export function styleDirection(label?: string | null): string {
 }
 
 /** Tìm phong cách được nhắc trong câu trả lời của AI (dòng "PHONG CÁCH: tên"). */
-export function parseStyle(text: string): VideoStyle | undefined {
+export function parseStyle(text: string) {
   const line = text
     .match(/(?:^|\n)\s*(?:\*\*)?PHONG CÁCH(?:\*\*)?\s*:\s*(?:\*\*)?([^\n*]+)/i)?.[1]
     ?.trim()
     .toLowerCase();
-  return line ? VIDEO_STYLES.find((style) => line.includes(style.label.toLowerCase())) : undefined;
+  if (!line) return null;
+  return VIDEO_STYLES.find((style) => line.includes(style.label.toLowerCase())) ?? null;
 }
 
 /** Hình xem trước mỗi phong cách (không cần ảnh ngoài): biểu tượng + dải màu đặc trưng. */

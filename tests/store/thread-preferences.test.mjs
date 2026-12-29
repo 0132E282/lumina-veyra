@@ -7,7 +7,7 @@ test('A local read only covers messages up to the time of the action', () => {
   const pref = { readAt: 10, unread: false };
   assert.equal(isUnreadThread(thread, pref), false);
   assert.equal(isUnreadThread({ ...thread, timestamp: 11 }, pref), true);
-  assert.equal(isUnreadThread(thread, undefined), true);
+  assert.equal(isUnreadThread(thread), true);
   assert.equal(isUnreadThread({ ...thread, unread: false }, { unread: true }), true);
 });
 

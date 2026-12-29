@@ -16,7 +16,7 @@ const NAME: Record<string, string> = {
   linkedin: 'LinkedIn',
 };
 
-export const channelLogo = (channel: string): string | undefined => LOGO[channel];
+export const channelLogo = (channel: string) => LOGO[channel] ?? null;
 export const channelName = (channel: string): string => NAME[channel] ?? channel;
 
 /** Huy hiệu tròn nhỏ ở góc avatar; trang trí (tên kênh nằm ở title/aria-label của nút). */

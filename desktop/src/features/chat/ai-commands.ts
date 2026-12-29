@@ -8,9 +8,9 @@ export function parseCommand(input: string) {
   const task = match ? input.trimStart().slice(match[0].length).trim() : input.trim();
   const local = name === 'read' || name === 'profile' || name === 'group';
   // Loại hướng dẫn kèm theo lệnh; câu chữ do bộ dựng prompt thêm vào.
-  const instruction: 'write' | 'summary' | undefined =
-    name === 'write' || name === 'message' ? 'write' : name === 'summary' ? 'summary' : undefined;
-  return { name, task, local, instruction };
+  const instruction: 'write' | 'summary' | null =
+    name === 'write' || name === 'message' ? 'write' : name === 'summary' ? 'summary' : null;
+  return { ...(name && { name }), task, local, instruction };
 }
 
 /** Gõ bằng lời “nhắn…”, “soạn…” cho người đã @: tạo bản nháp có nút gửi. */
@@ -29,7 +29,7 @@ export function parseMention(prefix: string) {
   const match = /(?:^|\s)@((?:(?:email|mail|message|messenger|zalo|linkedin|discord)\s+@)?(?:(?!\s@)[^\n])*)$/i.exec(
     prefix,
   );
-  if (!match) return;
+  if (!match) return null;
   const raw = match[1]!;
   const tag = /^(email|mail|message|messenger|zalo|linkedin|discord)(?:\s+|$)/i.exec(raw);
   const name = tag?.[1]?.toLowerCase();
@@ -40,10 +40,10 @@ export function parseMention(prefix: string) {
         ? name
         : name
           ? 'messenger'
-          : undefined;
+          : null;
   return {
     start: prefix.length - raw.length - 1,
-    channel,
+    ...(channel && { channel }),
     query: foldName(
       raw
         .slice(tag?.[0].length ?? 0)

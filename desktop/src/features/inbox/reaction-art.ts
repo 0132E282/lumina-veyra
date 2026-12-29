@@ -1,5 +1,5 @@
 import { foldName, matchesWords } from '@/features/chat/ai-commands';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
+import { requestLuminaCli } from '@/shared/luminaCli';
 import { blobToBase64 } from '@/features/media/gen';
 import { isTauri } from '@tauri-apps/api/core';
 
@@ -64,48 +64,61 @@ export function paint(canvas: HTMLCanvasElement, art: Art, phase = 0) {
     context.fill();
     if (edge) context.stroke();
   }
-  for (const side of [-1, 1]) {
-    context.save();
-    context.scale(side, 1);
-    if (pack === 0) {
-      context.beginPath();
-      context.moveTo(14, -40);
-      context.lineTo(52, -70);
-      context.lineTo(60, -10);
-      context.closePath();
-      context.fillStyle = fur;
-      context.fill();
-      context.stroke();
-    } else oval(38, -42, 18, pack === 1 ? 44 : 20, fur, true);
-    oval(40, -49, 8, pack === 1 ? 28 : 10, '#ffa8a6');
-    context.restore();
-  }
-  oval(0, 3, 67, 54, fur, true);
-  oval(0, 20, 40, 27, '#fff9eb');
-  for (const side of [-1, 1]) {
-    oval(side * 41, 13, 12, 7, '#ff9995');
-    const horizontal = side * 26;
-    if ([2, 6, 7, 12].includes(mood)) {
-      context.beginPath();
-      context.moveTo(horizontal - 9, -3);
-      context.quadraticCurveTo(horizontal, mood === 6 ? 9 : -19, horizontal + 9, -3);
-      context.stroke();
-    } else {
-      const radius = mood === 10 || mood === 8 ? 13 : 8;
-      oval(horizontal, -5, radius, radius + 2, ink);
-      oval(horizontal - 2, -9, 3, 3, 'white');
-      if (mood === 5) oval(horizontal, 14 + bounce * 9, 5, 10, '#68bbff');
+  function drawEars() {
+    for (const side of [-1, 1]) {
+      context.save();
+      context.scale(side, 1);
+      if (pack === 0) {
+        context.beginPath();
+        context.moveTo(14, -40);
+        context.lineTo(52, -70);
+        context.lineTo(60, -10);
+        context.closePath();
+        context.fillStyle = fur;
+        context.fill();
+        context.stroke();
+      } else oval(38, -42, 18, pack === 1 ? 44 : 20, fur, true);
+      oval(40, -49, 8, pack === 1 ? 28 : 10, '#ffa8a6');
+      context.restore();
     }
   }
-  oval(0, 7, 5, 3, ink);
-  if ([2, 7, 8, 13].includes(mood)) oval(0, 24, 10, 9 + bounce * 4, '#ff8085', true);
-  else {
-    context.beginPath();
-    context.moveTo(-11, 19);
-    context.quadraticCurveTo(0, [5, 10, 13].includes(mood) ? 7 : 33, 11, 19);
-    context.stroke();
+  function drawEyes() {
+    for (const side of [-1, 1]) {
+      oval(side * 41, 13, 12, 7, '#ff9995');
+      const horizontal = side * 26;
+      if ([2, 6, 7, 12].includes(mood)) {
+        context.beginPath();
+        context.moveTo(horizontal - 9, -3);
+        context.quadraticCurveTo(horizontal, mood === 6 ? 9 : -19, horizontal + 9, -3);
+        context.stroke();
+      } else {
+        const radius = mood === 10 || mood === 8 ? 13 : 8;
+        oval(horizontal, -5, radius, radius + 2, ink);
+        oval(horizontal - 2, -9, 3, 3, 'white');
+        if (mood === 5) oval(horizontal, 14 + bounce * 9, 5, 10, '#68bbff');
+      }
+    }
   }
-  for (const side of [-1, 1]) oval(side * 44, 46 - (side === 1 && mood === 0 ? 25 + wave * 14 : 0), 15, 14, fur, true);
+  function drawMouth() {
+    oval(0, 7, 5, 3, ink);
+    if ([2, 7, 8, 13].includes(mood)) oval(0, 24, 10, 9 + bounce * 4, '#ff8085', true);
+    else {
+      context.beginPath();
+      context.moveTo(-11, 19);
+      context.quadraticCurveTo(0, [5, 10, 13].includes(mood) ? 7 : 33, 11, 19);
+      context.stroke();
+    }
+  }
+  drawEars();
+  oval(0, 3, 67, 54, fur, true);
+  oval(0, 20, 40, 27, '#fff9eb');
+  drawEyes();
+  drawMouth();
+  function drawPaws() {
+    for (const side of [-1, 1])
+      oval(side * 44, 46 - (side === 1 && mood === 0 ? 25 + wave * 14 : 0), 15, 14, fur, true);
+  }
+  drawPaws();
   context.font = '45px sans-serif';
   context.textAlign = 'center';
   context.fillText(moods[mood]![0], 56, -32 - wave * 6);
@@ -121,7 +134,7 @@ export function paint(canvas: HTMLCanvasElement, art: Art, phase = 0) {
 // Only cache public presets. Custom captions and user files stay scoped to their owner.
 const presets = new Map<string, File>();
 export async function renderArt(art: Art, animated = !!art.caption) {
-  const preset = art.caption === (animated ? moods[art.mood]![1] : undefined);
+  const preset = animated ? art.caption === moods[art.mood]![1] : art.caption == null;
   const key = [art.pack, art.mood, animated].join('/');
   const cached = preset && presets.get(key);
   if (cached) return cached;

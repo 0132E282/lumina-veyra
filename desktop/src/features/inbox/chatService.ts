@@ -1,5 +1,5 @@
-import { invoke } from '@/features/ai/cliBridge';
-import { subscribeLuminaEvents } from '@/features/ai/luminaEvents';
+import { invoke } from '@/shared/cliBridge';
+import { subscribeLuminaEvents } from '@/shared/luminaEvents';
 import { resendChatNotifySettings } from '@/features/inbox/notification-settings';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 
@@ -25,6 +25,7 @@ function restore() {
 
 /** Main window only: brings signed-in Messenger and Discord accounts back at start-up, and again if the CLI restarts. */
 export function startChatBackground() {
-  subscribeLuminaEvents('chat-notify', showNotice, restore);
+  const unsubscribe = subscribeLuminaEvents('chat-notify', showNotice, restore);
   restore();
+  return unsubscribe;
 }

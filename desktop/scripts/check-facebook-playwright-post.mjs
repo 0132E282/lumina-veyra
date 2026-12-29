@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-const { publish } = createRequire(import.meta.url)('../workers/personal/facebook/composer.cjs');
+const { publish } = createRequire(import.meta.url)('../../cli/workers/personal/facebook/composer.cjs');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 try {
   for (const variant of ['good', 'wrong-actor', 'missing-actor', 'ambiguous', 'dirty', 'disabled', 'missing-author', 'wrong-author']) {

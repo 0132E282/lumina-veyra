@@ -36,6 +36,13 @@ export function formatTimestamp(ms: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)},${pad(ms % 1000, 3)}`;
 }
 
+function reportOverlaps(cues: Cue[], issues: SrtIssue[]): void {
+  const sorted = [...cues].sort((x, y) => x.startMs - y.startMs);
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i]!.startMs < sorted[i - 1]!.endMs) issues.push({ kind: "overlap", cue: sorted[i]!.index, with: sorted[i - 1]!.index });
+  }
+}
+
 export function parseSrt(input: string): SrtResult {
   const text = input.replace(/^﻿/, "").replace(/\r\n?/g, "\n").trim();
   const cues: Cue[] = [];
@@ -59,10 +66,7 @@ export function parseSrt(input: string): SrtResult {
     else cues.push({ index, startMs: start, endMs: end, text: lines.slice(timeIdx + 1).join("\n") });
     line += lines.length + 1;
   }
-  const sorted = [...cues].sort((x, y) => x.startMs - y.startMs);
-  for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i]!.startMs < sorted[i - 1]!.endMs) issues.push({ kind: "overlap", cue: sorted[i]!.index, with: sorted[i - 1]!.index });
-  }
+  reportOverlaps(cues, issues);
   return { cues, issues };
 }
 

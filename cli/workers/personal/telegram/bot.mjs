@@ -1,3 +1,7 @@
+
+// The CLI reads configs/*.toml and hands this value to the worker it starts.
+const botApi = JSON.parse(process.env.LUMINA_WORKER_CONFIG).telegramBotApi;
+
 // No request is made until the host explicitly connects this bot.
 export class TelegramBot {
   constructor(fetchImpl = fetch) {
@@ -11,7 +15,7 @@ export class TelegramBot {
     if (!this.token) throw new Error('NOT_CONNECTED');
     let result;
     try {
-      const response = await this.fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
+      const response = await this.fetch(`${botApi}${this.token}/${method}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),

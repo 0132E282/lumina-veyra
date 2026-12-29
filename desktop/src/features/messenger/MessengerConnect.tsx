@@ -6,7 +6,7 @@ import { MessengerConnectForm } from '@/features/messenger/MessengerConnectForm'
 import { personalOwnerFor } from '@/features/messenger/helpers.mjs';
 import { AccountManager, AccountRow } from '@/features/settings/AccountManager';
 import { LogoutButton } from '@/features/settings/LogoutButton';
-import { invoke, listen } from '@/features/ai/cliBridge';
+import { invoke, listen } from '@/shared/cliBridge';
 import { useEffect, useRef, useState } from 'react';
 
 const note = 'my-3 text-[13px] leading-normal text-[#667085]';
@@ -16,7 +16,24 @@ export function MessengerConnect({ fanpage = false }: { fanpage?: boolean }) {
   return <PersonalConnection />;
 }
 
-type PersonalProfile = { slot: string; id?: string | null; name: string; avatar?: string; connected: boolean; previouslySignedIn?: boolean };
+type PersonalProfile = {
+  slot: string;
+  id?: string | null;
+  name: string;
+  avatar?: string;
+  connected: boolean;
+  previouslySignedIn?: boolean;
+};
+
+function connectionGroups(profiles: PersonalProfile[]) {
+  const connectedProfiles: PersonalProfile[] = [],
+    reconnectProfiles: PersonalProfile[] = [];
+  for (const profile of profiles) {
+    if (profile.connected) connectedProfiles.push(profile);
+    else if (profile.previouslySignedIn || (profile.id && profile.id !== '0')) reconnectProfiles.push(profile);
+  }
+  return { connectedProfiles, reconnectProfiles };
+}
 
 function PersonalConnection() {
   const [personalError, setPersonalError] = useState<string | null>(null);
@@ -65,8 +82,7 @@ function PersonalConnection() {
         ),
       );
   };
-  const connectedProfiles = profiles.filter((profile) => profile.connected);
-  const reconnectProfiles = profiles.filter((profile) => !profile.connected && (profile.previouslySignedIn || (profile.id && profile.id !== '0')));
+  const { connectedProfiles, reconnectProfiles } = connectionGroups(profiles);
   return (
     <div>
       <AccountManager
@@ -160,10 +176,16 @@ function PageConnections({ standalone }: { standalone: boolean }) {
     <section className="mb-6">
       {standalone && (
         <div className={ui.connectToolbar}>
-          <button type="button" className={ui.btnPrimary} onClick={() => setOpen(true)}>Thêm tài khoản</button>
+          <button type="button" className={ui.btnPrimary} onClick={() => setOpen(true)}>
+            Thêm tài khoản
+          </button>
         </div>
       )}
-      {standalone && model.accounts.length === 0 && <div className={ui.connectEmpty}><h2>Chưa có tài khoản</h2></div>}
+      {standalone && model.accounts.length === 0 && (
+        <div className={ui.connectEmpty}>
+          <h2>Chưa có tài khoản</h2>
+        </div>
+      )}
       {model.accounts.map((account) => (
         <article className={ui.accountCard} key={account.id} aria-label={`Fanpage ${account.name}`}>
           <span className={ui.accountAvatar} aria-hidden="true">
@@ -200,14 +222,22 @@ function PageConnections({ standalone }: { standalone: boolean }) {
             </button>
           )}
         </article>
-        ))}
+      ))}
       {model.error && (
         <p className={ui.settingsError} role="alert">
           {model.error}
         </p>
       )}
       {open && (
-        <dialog ref={dialog} className={ui.dialog} aria-labelledby="messenger-dialog-title" onCancel={(event) => { event.preventDefault(); close(); }}>
+        <dialog
+          ref={dialog}
+          className={ui.dialog}
+          aria-labelledby="messenger-dialog-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            close();
+          }}
+        >
           <h2 id="messenger-dialog-title">Kết nối Fanpage Messenger</h2>
           <MessengerConnectForm pageOnly onDone={close} onCancel={close} />
         </dialog>

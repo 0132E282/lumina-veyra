@@ -1,8 +1,11 @@
+import { readToml } from './toml.mjs';
+
+const urls = await readToml(new URL('../configs/urls.toml', import.meta.url));
 import { chromium } from 'playwright-core';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 let source=await readFile('src-tauri/src/browser-scripts/facebook-groups.js','utf8');
-source=source.replaceAll('__GROUP_NONCE__','fixture').replaceAll('18000','200').replaceAll('1000','60').replaceAll('1500','20');
+source=source.replace('__FACEBOOK_JOINED_GROUPS_URL__', JSON.stringify(urls.facebookJoinedGroups)).replaceAll('__GROUP_NONCE__','fixture').replaceAll('18000','200').replaceAll('1000','60').replaceAll('1500','20');
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
 try {
  for (const mode of ['joined','yours','unverified','missing-owner']) {

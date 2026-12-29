@@ -1,6 +1,6 @@
 import { ui } from '@/components/ui';
 import { isTauri } from '@tauri-apps/api/core';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
+import { requestLuminaCli } from '@/shared/luminaCli';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 type Child = {
@@ -111,7 +111,7 @@ export function ResourceMonitor() {
     if (inflight.current) return;
     inflight.current = true;
     try {
-      const next = await requestLuminaCli('resources_snapshot', {}) as Snapshot;
+      const next = (await requestLuminaCli('resources_snapshot', {})) as Snapshot;
       setSnap(next);
       setError('');
       setMem((values) => [...values, next.totalMemory].slice(-HISTORY));
@@ -126,17 +126,17 @@ export function ResourceMonitor() {
   // Chỉ đọc khi mục đang hiển thị (component được mount) và cửa sổ không bị ẩn.
   useEffect(() => {
     if (!supported) return;
-    let timer: number | undefined;
+    let timer: number | null = null;
     const start = () => {
-      if (timer === undefined && !document.hidden) {
+      if (timer === null && !document.hidden) {
         void load();
         timer = window.setInterval(() => void load(), POLL_MS);
       }
     };
     const stop = () => {
-      if (timer !== undefined) {
+      if (timer !== null) {
         window.clearInterval(timer);
-        timer = undefined;
+        timer = null;
       }
     };
     const visibility = () => (document.hidden ? stop() : start());
@@ -194,114 +194,148 @@ export function ResourceMonitor() {
       )}
       {snap && (
         <>
-          <section
-            className="mb-6.5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-3.5"
-            aria-label="Tổng quan"
-          >
-            <div className="grid gap-2 rounded-[10px] border border-(--border) bg-(--surface) p-4 shadow-(--shadow)">
-              <h2 className={H2}>RAM {warn && <Warn>Đang dùng khá nhiều</Warn>}</h2>
-              <strong className="text-[28px]">{mb(snap.totalMemory)}</strong>
-              <small className="text-(--muted)">
-                Lumina + tiến trình con · máy dùng {mb(snap.machineMemoryUsed)} / {mb(snap.machineMemoryTotal)}
-              </small>
-              <Bar value={memPct} label="RAM của Lumina so với toàn máy" />
-              <small className="text-(--muted)">
-                {pct(memPct)} RAM của máy (riêng app: {mb(snap.appMemory)})
-              </small>
-              <Spark values={mem} label="RAM của Lumina trong khoảng 60 giây gần nhất" color="#235fc7" />
-            </div>
-            <div className="grid gap-2 rounded-[10px] border border-(--border) bg-(--surface) p-4 shadow-(--shadow)">
-              <h2 className={H2}>CPU {cpuHigh && <Warn>Đang cao trong thời gian dài</Warn>}</h2>
-              <strong className="text-[28px]">{snap.cpuReady ? pct(snap.totalCpu) : 'Đang đo…'}</strong>
-              <small className="text-(--muted)">
-                Lumina + tiến trình con · toàn máy {snap.cpuReady ? pct(snap.machineCpu) : '…'} · {snap.cpuCores} nhân
-              </small>
-              <Bar value={snap.cpuReady ? snap.totalCpu : 0} label="CPU của Lumina so với toàn máy" />
-              <small className="text-(--muted)">Tính theo tổng sức xử lý của máy (100% = mọi nhân)</small>
-              <Spark values={cpu} label="CPU của Lumina trong khoảng 60 giây gần nhất" color="#12b76a" />
-            </div>
-          </section>
-          <section aria-label="Tiến trình con">
-            <h2 className={H2}>Tiến trình do Lumina khởi chạy</h2>
-            {notice && (
-              <p role="status" className="text-(--muted)">
-                {notice}
-              </p>
-            )}
-            {snap.children.length === 0 ? (
-              <p className="text-(--muted)">
-                Hiện chưa có tiến trình con nào. Agent sẽ hiện ở đây khi đang chạy.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse [&_td]:border-b [&_td]:border-(--border) [&_td]:px-2.5 [&_td]:py-2.25 [&_td]:text-left [&_td]:whitespace-nowrap [&_th]:border-b [&_th]:border-(--border) [&_th]:px-2.5 [&_th]:py-2.25 [&_th]:text-left [&_th]:text-[13px] [&_th]:font-semibold [&_th]:whitespace-nowrap [&_th]:text-(--muted)">
-                  <thead>
-                    <tr>
-                      <th>Tên</th>
-                      <th>PID</th>
-                      <th>CPU</th>
-                      <th>RAM</th>
-                      <th>Chạy được</th>
-                      <th>
-                        <span className="sr-only">Thao tác</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {snap.children.map((child) => (
-                      <tr key={child.pid}>
-                        <td>{child.label}</td>
-                        <td>{child.pid}</td>
-                        <td>{snap.cpuReady ? pct(child.cpu) : '…'}</td>
-                        <td>{mb(child.memory)}</td>
-                        <td>{duration(child.runSecs)}</td>
-                        <td>
-                          {child.stoppable && (
-                            <button
-                              type="button"
-                              className={ui.btnSecondary}
-                              onClick={() => {
-                                setNotice('');
-                                setConfirm(child);
-                              }}
-                            >
-                              Dừng
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          {renderUsageOverview(warn, snap, memPct, mem, cpuHigh, cpu)}
+          {renderChildProcesses(notice, snap, setNotice, setConfirm)}
         </>
       )}
-      <dialog ref={dialog} className={ui.dialog} onCancel={() => setConfirm(null)} onClose={() => setConfirm(null)}>
-        <h2 className={H2}>Dừng tiến trình?</h2>
-        {confirm && (
-          <p>
-            {confirm.label} (PID {confirm.pid}) sẽ bị dừng ngay.{' '}
-            {confirm.kind === 'agent'
-              ? 'Câu trả lời đang chạy của agent sẽ bị hủy và công việc dang dở không được lưu.'
-              : 'Agent đang dùng tiến trình này có thể báo lỗi hoặc mất kết nối công cụ.'}
-          </p>
-        )}
-        <div className="mt-4 flex justify-end gap-2.5">
-          <button
-            type="button"
-            className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-transparent bg-[#344a3b] px-4.5 text-base leading-tight font-[650] text-white"
-            onClick={() => setConfirm(null)}
-            disabled={busy}
-          >
-            Hủy
-          </button>
-          <button type="button" className={ui.btnPrimary} onClick={() => void stopProcess()} disabled={busy}>
-            {busy ? 'Đang dừng…' : 'Dừng'}
-          </button>
-        </div>
-      </dialog>
+      {renderProcessDialog(dialog, setConfirm, confirm, busy, stopProcess)}
     </div>
+  );
+}
+
+function renderProcessDialog(
+  dialog: React.RefObject<HTMLDialogElement | null>,
+  setConfirm: (child: Child | null) => void,
+  confirm: Child | null,
+  busy: boolean,
+  stopProcess: () => Promise<void>,
+) {
+  return (
+    <dialog ref={dialog} className={ui.dialog} onCancel={() => setConfirm(null)} onClose={() => setConfirm(null)}>
+      <h2 className={H2}>Dừng tiến trình?</h2>
+      {confirm && (
+        <p>
+          {confirm.label} (PID {confirm.pid}) sẽ bị dừng ngay.{' '}
+          {confirm.kind === 'agent'
+            ? 'Câu trả lời đang chạy của agent sẽ bị hủy và công việc dang dở không được lưu.'
+            : 'Agent đang dùng tiến trình này có thể báo lỗi hoặc mất kết nối công cụ.'}
+        </p>
+      )}
+      <div className="mt-4 flex justify-end gap-2.5">
+        <button
+          type="button"
+          className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-transparent bg-[#344a3b] px-4.5 text-base leading-tight font-[650] text-white"
+          onClick={() => setConfirm(null)}
+          disabled={busy}
+        >
+          Hủy
+        </button>
+        <button type="button" className={ui.btnPrimary} onClick={() => void stopProcess()} disabled={busy}>
+          {busy ? 'Đang dừng…' : 'Dừng'}
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+function renderChildProcesses(
+  notice: string,
+  snap: Snapshot,
+  setNotice: (notice: string) => void,
+  setConfirm: (child: Child | null) => void,
+) {
+  return (
+    <section aria-label="Tiến trình con">
+      <h2 className={H2}>Tiến trình do Lumina khởi chạy</h2>
+      {notice && (
+        <p role="status" className="text-(--muted)">
+          {notice}
+        </p>
+      )}
+      {snap.children.length === 0 ? (
+        <p className="text-(--muted)">Hiện chưa có tiến trình con nào. Agent sẽ hiện ở đây khi đang chạy.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse [&_td]:border-b [&_td]:border-(--border) [&_td]:px-2.5 [&_td]:py-2.25 [&_td]:text-left [&_td]:whitespace-nowrap [&_th]:border-b [&_th]:border-(--border) [&_th]:px-2.5 [&_th]:py-2.25 [&_th]:text-left [&_th]:text-[13px] [&_th]:font-semibold [&_th]:whitespace-nowrap [&_th]:text-(--muted)">
+            <thead>
+              <tr>
+                <th>Tên</th>
+                <th>PID</th>
+                <th>CPU</th>
+                <th>RAM</th>
+                <th>Chạy được</th>
+                <th>
+                  <span className="sr-only">Thao tác</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {snap.children.map((child) => (
+                <tr key={child.pid}>
+                  <td>{child.label}</td>
+                  <td>{child.pid}</td>
+                  <td>{snap.cpuReady ? pct(child.cpu) : '…'}</td>
+                  <td>{mb(child.memory)}</td>
+                  <td>{duration(child.runSecs)}</td>
+                  <td>
+                    {child.stoppable && (
+                      <button
+                        type="button"
+                        className={ui.btnSecondary}
+                        onClick={() => {
+                          setNotice('');
+                          setConfirm(child);
+                        }}
+                      >
+                        Dừng
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function renderUsageOverview(
+  warn: boolean,
+  snap: Snapshot,
+  memPct: number,
+  mem: number[],
+  cpuHigh: boolean,
+  cpu: number[],
+) {
+  return (
+    <section
+      className="mb-6.5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-3.5"
+      aria-label="Tổng quan"
+    >
+      <div className="grid gap-2 rounded-[10px] border border-(--border) bg-(--surface) p-4 shadow-(--shadow)">
+        <h2 className={H2}>RAM {warn && <Warn>Đang dùng khá nhiều</Warn>}</h2>
+        <strong className="text-[28px]">{mb(snap.totalMemory)}</strong>
+        <small className="text-(--muted)">
+          Lumina + tiến trình con · máy dùng {mb(snap.machineMemoryUsed)} / {mb(snap.machineMemoryTotal)}
+        </small>
+        <Bar value={memPct} label="RAM của Lumina so với toàn máy" />
+        <small className="text-(--muted)">
+          {pct(memPct)} RAM của máy (riêng app: {mb(snap.appMemory)})
+        </small>
+        <Spark values={mem} label="RAM của Lumina trong khoảng 60 giây gần nhất" color="#235fc7" />
+      </div>
+      <div className="grid gap-2 rounded-[10px] border border-(--border) bg-(--surface) p-4 shadow-(--shadow)">
+        <h2 className={H2}>CPU {cpuHigh && <Warn>Đang cao trong thời gian dài</Warn>}</h2>
+        <strong className="text-[28px]">{snap.cpuReady ? pct(snap.totalCpu) : 'Đang đo…'}</strong>
+        <small className="text-(--muted)">
+          Lumina + tiến trình con · toàn máy {snap.cpuReady ? pct(snap.machineCpu) : '…'} · {snap.cpuCores} nhân
+        </small>
+        <Bar value={snap.cpuReady ? snap.totalCpu : 0} label="CPU của Lumina so với toàn máy" />
+        <small className="text-(--muted)">Tính theo tổng sức xử lý của máy (100% = mọi nhân)</small>
+        <Spark values={cpu} label="CPU của Lumina trong khoảng 60 giây gần nhất" color="#12b76a" />
+      </div>
+    </section>
   );
 }

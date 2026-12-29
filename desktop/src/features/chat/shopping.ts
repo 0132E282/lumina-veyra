@@ -3,18 +3,44 @@ export const SHOPS = {
   shopee: { name: 'Shopee', match: /shop(?:pe+|e+|be+)(?![a-z])(?!\s*food)/ },
   shopeefood: { name: 'ShopeeFood', match: /shop+ee?\s*food/ },
   grab: { name: 'Grab', match: /grab(\s*food)?/ },
-  tiktokshop: { name: 'TikTok Shop', match: /tik\s*tok(\s*shop)?/ },
+  tiktokshop: { name: 'TikTok Shop', match: /tik\s*tok\s*shop(?![a-z])/ },
+  tiktok: { name: 'TikTok', match: /tik\s*tok(?!\s*shop|[a-z])/ },
   lazada: { name: 'Lazada', match: /lazada/ },
   tiki: { name: 'Tiki', match: /tiki/ },
 };
 export type Shop = keyof typeof SHOPS;
+
+export const isTikTokShop = (shop: Shop) => shop === 'tiktok' || shop === 'tiktokshop';
+
+export function shoppingProfiles(storage: Pick<Storage, 'getItem'>, shop: Shop): { id: string; name: string }[] {
+  if (!isTikTokShop(shop)) return [];
+  try {
+    const rows: unknown = JSON.parse(storage.getItem('veyra.web.accounts.' + shop) || '[]');
+    if (!Array.isArray(rows)) return [];
+    const profiles = new Map<string, { id: string; name: string }>();
+    for (const row of rows) {
+      if (
+        typeof row?.id === 'string' &&
+        /^[a-f0-9]{32}$/.test(row.id) &&
+        typeof row.name === 'string' &&
+        row.mcpLoginConfirmed === true &&
+        row.loggedOut !== true
+      ) {
+        profiles.set(row.id, { id: row.id, name: row.name });
+      }
+    }
+    return Array.from(profiles.values());
+  } catch {
+    return [];
+  }
+}
 
 const LEAD = /^(?:(?:bạn|em|giúp|hãy|cho)\s+)?(?:(?:tôi|mình|anh|chị)\s+)?(?:muốn\s+|cần\s+)?/;
 const BUY = /^(tạo đơn|lên đơn|so sánh giá|tìm mua|đặt mua|gợi ý mua|mua|order|đặt món|đặt đồ)(?=\s)/;
 const LOOK = /^(so sánh|tìm|kiếm|gợi ý|đặt|xem)(?=\s)/;
 
 /** Câu bắt đầu bằng ý mua, so sánh giá, hoặc tìm kèm tên sàn thì là yêu cầu mua sắm. */
-export function shoppingRequest(text: string): { shops: Shop[]; query: string; compare: boolean } | undefined {
+export function shoppingRequest(text: string) {
   const said = text.trim().toLowerCase().normalize('NFC').replace(LEAD, '');
   const names = (Object.keys(SHOPS) as Shop[]).map((id) => SHOPS[id].match.source).join('|');
   // “trên shopee, lazada và tiki” là một cụm chỉ nơi mua.
@@ -22,7 +48,7 @@ export function shoppingRequest(text: string): { shops: Shop[]; query: string; c
   const places = said.match(where)?.join(' ') ?? '';
   const shops = (Object.keys(SHOPS) as Shop[]).filter((id) => SHOPS[id].match.test(places));
   const verb = BUY.exec(said) ?? (shops.length ? LOOK.exec(said) : null);
-  if (!verb) return;
+  if (!verb) return null;
   const query = said
     .slice(verb[0].length)
     .replace(where, ' ')
@@ -31,7 +57,8 @@ export function shoppingRequest(text: string): { shops: Shop[]; query: string; c
     .replace(/(\s+(giúp|cho)\s+(tôi|mình|anh|chị|em))|\s+(nhé|nha|đi)\s*$/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return query ? { shops, query: query.slice(0, 100), compare: verb[0].startsWith('so sánh') } : undefined;
+  if (query) return { shops, query: query.slice(0, 100), compare: verb[0].startsWith('so sánh') };
+  return null;
 }
 
 /** Đặt xe chỉ làm được trên điện thoại: AI soạn sẵn đơn, người dùng tự đặt. */
@@ -44,13 +71,17 @@ export const rideNote = (place: string) =>
   `\n\n(Yêu cầu đặt xe: soạn sẵn đơn gồm điểm đón, điểm đến, loại xe; tra giá cước công khai của Grab và Xanh SM và so sánh, ghi rõ là giá ước tính, không bịa. ${place ? `Điểm đón mặc định: ${place}.` : 'Chưa có điểm đón thì hỏi.'} Bạn không đặt xe được: người dùng mở app Grab hoặc Xanh SM trên điện thoại để đặt và trả tiền.)`;
 
 /** Hồ sơ đã nối trong Cài đặt → Kết nối. */
-export function shopAccount(storage: Pick<Storage, 'getItem'>, shop: Shop): string | undefined {
+export function shopAccount(storage: Pick<Storage, 'getItem'>, shop: Shop): string | null {
   try {
     const rows = JSON.parse(storage.getItem('veyra.web.accounts.' + shop) || '[]');
-    return rows.find((row: { id?: string; loggedOut?: boolean }) => row.id && !row.loggedOut)?.id;
+    const available = rows.filter((row: { id?: string; loggedOut?: boolean }) => row?.id && !row.loggedOut);
+    if (isTikTokShop(shop) && available.length !== 1) return null;
+    const id: unknown = available[0]?.id;
+    if (typeof id === 'string') return id;
   } catch {
-    return;
+    return null;
   }
+  return null;
 }
 
 /** Phần dặn AI kèm yêu cầu mua sắm. */

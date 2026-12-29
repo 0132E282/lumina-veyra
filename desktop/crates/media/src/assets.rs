@@ -39,21 +39,23 @@ fn map_io(e: io::Error) -> MediaError {
 
 /// Minimal magic-byte sniff; real probing (duration/streams) needs ffprobe and is not implemented.
 pub fn sniff_mime(head: &[u8]) -> Option<&'static str> {
+    const SIGNATURES: &[(&[u8], &str)] = &[
+        (&[0x1A, 0x45, 0xDF, 0xA3], "video/webm"),
+        (&[0x89, b'P', b'N', b'G'], "image/png"),
+        (&[0xFF, 0xD8, 0xFF], "image/jpeg"),
+        (b"ID3", "audio/mpeg"),
+        (&[0xFF, 0xFB], "audio/mpeg"),
+    ];
     if head.len() >= 12 && &head[4..8] == b"ftyp" {
-        Some("video/mp4")
-    } else if head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
-        Some("video/webm")
-    } else if head.starts_with(&[0x89, b'P', b'N', b'G']) {
-        Some("image/png")
-    } else if head.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        Some("image/jpeg")
-    } else if head.starts_with(b"ID3") || head.starts_with(&[0xFF, 0xFB]) {
-        Some("audio/mpeg")
-    } else if head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WAVE" {
-        Some("audio/wav")
-    } else {
-        None
+        return Some("video/mp4");
     }
+    if let Some(mime) = SIGNATURES
+        .iter()
+        .find_map(|&(prefix, mime)| head.starts_with(prefix).then_some(mime))
+    {
+        return Some(mime);
+    }
+    (head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WAVE")).then_some("audio/wav")
 }
 
 fn blob_path(managed_dir: &Path, hash: &str) -> PathBuf {

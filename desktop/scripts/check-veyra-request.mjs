@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import { esbuildToml } from './toml.mjs';
 
-const result = await build({
+const result = await build({ plugins: [esbuildToml],
   entryPoints: ['src/features/agent/veyraCommands.ts'],
   bundle: true,
   alias: { '@': './src' },
@@ -15,7 +16,7 @@ const { VEYRA_AT_COMMANDS, matchingVeyraCommands, veyraIntent } = await import(
   'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64')
 );
 
-const promptBundle = await build({
+const promptBundle = await build({ plugins: [esbuildToml],
   entryPoints: ['src/prompts/browser.ts'],
   bundle: true,
   platform: 'node',
@@ -151,7 +152,7 @@ test('message suggestions are separate from conversation replies and require sou
   const messageIndex = menu.findIndex((item) => item.label === 'Gợi ý tin nhắn');
   assert.equal(messageIndex, replyIndex + 1);
   const command = menu[messageIndex];
-  assert.equal(command.now, undefined);
+  assert.equal(Object.hasOwn(command, 'now'), false);
   assert.equal(command.fill, '@veyra gợi ý tin nhắn ');
   assert.equal(matchingVeyraCommands(command.fill), null);
   assert.deepEqual(veyraIntent(command.fill), { kind: 'reply', text: '', mode: 'review', needsText: true });

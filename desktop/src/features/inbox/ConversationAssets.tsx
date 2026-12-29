@@ -101,30 +101,8 @@ export function ChatHistoryVideo({
       : item.size < 1048576
         ? `${(item.size / 1024).toFixed(1)} KB`
         : `${(item.size / 1048576).toFixed(1)} MB`;
-  return (
-    <div className="grid w-[min(360px,100%)] gap-2.5">
-      <div className="relative grid aspect-video place-items-center overflow-hidden rounded-lg bg-[#101828] [&_video]:size-full [&_video]:bg-black">
-        {src ? (
-          <video src={src} controls autoPlay playsInline onError={() => setState('error')} />
-        ) : (
-          <button
-            type="button"
-            className="grid size-12 cursor-pointer place-items-center rounded-full border-0 bg-[rgb(102_112_133/70%)] text-xl text-white hover:enabled:bg-[rgb(102_112_133/90%)] disabled:cursor-wait disabled:opacity-70"
-            aria-label="Phát video"
-            disabled={!item.available || state === 'loading'}
-            onClick={() => void play()}
-          >
-            {state === 'loading' ? (
-              <span
-                className="size-5 animate-[chat-video-spin_.8s_linear_infinite] rounded-full border-2 border-white/40 border-t-white"
-                aria-hidden="true"
-              />
-            ) : (
-              <span aria-hidden="true">▶</span>
-            )}
-          </button>
-        )}
-      </div>
+  function renderVideoDetails() {
+    return (
       <div className={fileBox + ' min-w-0'}>
         <FileTypeBadge name={item.filename} />
         <div className={fileInfo}>
@@ -162,9 +140,43 @@ export function ChatHistoryVideo({
           <Icon name="upload" size={16} />
         </button>
       </div>
+    );
+  }
+  return (
+    <div className="grid w-[min(360px,100%)] gap-2.5">
+      <div className="relative grid aspect-video place-items-center overflow-hidden rounded-lg bg-[#101828] [&_video]:size-full [&_video]:bg-black">
+        {src ? (
+          <video src={src} controls autoPlay playsInline onError={() => setState('error')} />
+        ) : (
+          <button
+            type="button"
+            className="grid size-12 cursor-pointer place-items-center rounded-full border-0 bg-[rgb(102_112_133/70%)] text-xl text-white hover:enabled:bg-[rgb(102_112_133/90%)] disabled:cursor-wait disabled:opacity-70"
+            aria-label="Phát video"
+            disabled={!item.available || state === 'loading'}
+            onClick={() => void play()}
+          >
+            {state === 'loading' ? (
+              <span
+                className="size-5 animate-[chat-video-spin_.8s_linear_infinite] rounded-full border-2 border-white/40 border-t-white"
+                aria-hidden="true"
+              />
+            ) : (
+              <span aria-hidden="true">▶</span>
+            )}
+          </button>
+        )}
+      </div>
+      {renderVideoDetails()}
     </div>
   );
 }
+export function formatAttachmentSize(size: number | null) {
+  if (size == null) return 'Kích thước chưa rõ';
+  if (size < 1024) return `${size} B`;
+  if (size < 1048576) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / 1048576).toFixed(1)} MB`;
+}
+
 export function ChatHistoryFile({ item, onDownload }: { item: ChatAttachment; onDownload: () => Promise<void> }) {
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [badImage, setBadImage] = useState(false);
@@ -177,26 +189,9 @@ export function ChatHistoryFile({ item, onDownload }: { item: ChatAttachment; on
       setState('error');
     }
   }
-  const size =
-    item.size == null
-      ? 'Kích thước chưa rõ'
-      : item.size < 1024
-        ? `${item.size} B`
-        : item.size < 1048576
-          ? `${(item.size / 1024).toFixed(1)} KB`
-          : `${(item.size / 1048576).toFixed(1)} MB`;
-  return (
-    <div className={fileBox + ' min-w-[260px] group-data-[assets]/assets:min-w-0 group-data-[captioned]/row:w-full group-data-[captioned]/row:max-w-full group-data-[captioned]/row:min-w-0'}>
-      {item.kind === 'image' && item.preview && !badImage ? (
-        <ClickableImage
-          className={filePreview}
-          src={item.preview}
-          alt="Ảnh nhận từ Zalo"
-          onError={() => setBadImage(true)}
-        />
-      ) : (
-        <FileTypeBadge name={item.kind === 'image' ? 'image.png' : item.filename} />
-      )}
+  const size = formatAttachmentSize(item.size);
+  function renderFileDetails() {
+    return (
       <div className={fileInfo}>
         <strong title={item.filename}>{item.filename}</strong>
         <small>
@@ -208,6 +203,26 @@ export function ChatHistoryFile({ item, onDownload }: { item: ChatAttachment; on
         {!item.available && <small>Tệp chưa thể tải an toàn trong phiên này.</small>}
         {state === 'error' && <small role="alert">Không tải được tệp. Hãy thử lại.</small>}
       </div>
+    );
+  }
+  return (
+    <div
+      className={
+        fileBox +
+        ' min-w-[260px] group-data-[assets]/assets:min-w-0 group-data-[captioned]/row:w-full group-data-[captioned]/row:max-w-full group-data-[captioned]/row:min-w-0'
+      }
+    >
+      {item.kind === 'image' && item.preview && !badImage ? (
+        <ClickableImage
+          className={filePreview}
+          src={item.preview}
+          alt="Ảnh nhận từ Zalo"
+          onError={() => setBadImage(true)}
+        />
+      ) : (
+        <FileTypeBadge name={item.kind === 'image' ? 'image.png' : item.filename} />
+      )}
+      {renderFileDetails()}
       <button
         type="button"
         className={fileAction}
@@ -239,6 +254,22 @@ function AssetSection({ title, icon, items, empty, note, grid = false }: Section
   const [showAll, setShowAll] = useState(false);
   const limit = grid ? 6 : 3;
   const shown = showAll ? items : items.slice(0, limit);
+  function renderPageToggle() {
+    return (
+      items.length > limit && (
+        <button
+          type="button"
+          className={
+            'mt-3 w-full cursor-pointer rounded-lg border-0 bg-(--raised) p-[9px] text-[13px]! font-semibold text-(--ink)! ' +
+            outline
+          }
+          onClick={() => setShowAll((value) => !value)}
+        >
+          {showAll ? 'Thu gọn' : `Xem tất cả (${items.length})`}
+        </button>
+      )
+    );
+  }
   return (
     <details
       className="border-t border-(--line) py-[7px]"
@@ -268,7 +299,7 @@ function AssetSection({ title, icon, items, empty, note, grid = false }: Section
             className={'m-0 grid list-none p-0 ' + (grid ? 'grid-cols-3 gap-1.5' : 'grid-cols-[minmax(0,1fr)] gap-2')}
           >
             {shown.map((item) => (
-              <li className={grid ? undefined : 'min-w-0 rounded-[10px] border border-(--line) p-2'} key={item.key}>
+              <li {...(!grid && { className: 'min-w-0 rounded-[10px] border border-(--line) p-2' })} key={item.key}>
                 {item.content}
               </li>
             ))}
@@ -279,23 +310,12 @@ function AssetSection({ title, icon, items, empty, note, grid = false }: Section
           </p>
         )}
         {note && <p className="m-0 mt-2 text-xs leading-normal text-[#98a2b3]">{note}</p>}
-        {items.length > limit && (
-          <button
-            type="button"
-            className={
-              'mt-3 w-full cursor-pointer rounded-lg border-0 bg-(--raised) p-[9px] text-[13px]! font-semibold text-(--ink)! ' +
-              outline
-            }
-            onClick={() => setShowAll((value) => !value)}
-          >
-            {showAll ? 'Thu gọn' : `Xem tất cả (${items.length})`}
-          </button>
-        )}
+        {renderPageToggle()}
       </div>
     </details>
   );
 }
-type Asset = { id: string; text: string; attachment?: ChatAttachment };
+type Asset = { id: string; text: string; attachment?: ChatAttachment | null };
 export function ConversationAssets({
   images,
   files,

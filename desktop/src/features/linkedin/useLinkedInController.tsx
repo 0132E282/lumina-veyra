@@ -21,7 +21,7 @@ export function useLinkedInController(): ChannelController {
     void loadLinkedInAccounts();
   }, []);
   const hasAccount = accounts.length > 0;
-  useEffect(() => (hasAccount ? acquireLinkedInPolling() : undefined), [hasAccount]);
+  useEffect(() => { if (hasAccount) return acquireLinkedInPolling(); }, [hasAccount]);
 
   const threads = useMemo<ChannelThread[]>(
     () =>

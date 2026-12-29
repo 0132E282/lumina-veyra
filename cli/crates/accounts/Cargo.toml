@@ -1,0 +1,9 @@
+[package]
+name = "lumina-accounts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+lumina-common.workspace = true
+serde_json.workspace = true

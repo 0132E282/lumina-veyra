@@ -8,6 +8,7 @@ import {
   ChatHistoryFile,
   ChatHistoryVideo,
   FileTypeBadge,
+  formatAttachmentSize,
   isVideoName,
   type ChatAttachment,
 } from '@/features/inbox/ConversationAssets';
@@ -78,25 +79,33 @@ function CallCard({
 }
 
 // Renders what a Zalo message contains; shared by the main chat and the mini chat windows.
-export function ZaloMessageBody({
-  account,
-  message,
-  attachment,
-  onDownload,
-  onLoadVideo,
-  onLoadText,
-  onTextDownload,
-  profiles,
-}: {
+type ZaloBodyProps = {
   account?: string | null;
   message: Body;
   profiles?: ReadonlyMap<string, Profile>;
-  attachment?: ChatAttachment;
+  attachment?: ChatAttachment | null;
   onDownload: () => Promise<void>;
   onLoadVideo: () => Promise<string>;
   onLoadText?: () => Promise<string>;
   onTextDownload?: () => Promise<void>;
-}) {
+};
+
+export function ZaloMessageBody(props: ZaloBodyProps) {
+  const { message, attachment, onLoadVideo, onDownload } = props;
+  const media = voiceOrSticker(message, attachment, onLoadVideo, onDownload);
+  if (media) return media;
+  if (attachment?.kind === 'file' && isVideoName(attachment.filename))
+    return <ChatHistoryVideo item={attachment} load={onLoadVideo} onDownload={onDownload} />;
+  if (attachment) return <ZaloAttachmentBody {...props} attachment={attachment} />;
+  return <ZaloTextBody {...props} />;
+}
+
+function voiceOrSticker(
+  message: Body,
+  attachment: ZaloBodyProps['attachment'],
+  onLoadVideo: ZaloBodyProps['onLoadVideo'],
+  onDownload: ZaloBodyProps['onDownload'],
+) {
   if (attachment?.preview?.startsWith('data:audio/mp4;'))
     return <VoiceMessage src={attachment.preview} onDownload={onDownload} />;
   if (attachment?.filename === 'voice.m4a' || (message.kind === 'file' && message.text === 'voice.m4a'))
@@ -105,41 +114,113 @@ export function ZaloMessageBody({
     return <p>Nhãn dán · không có ảnh trong bản lưu</p>;
   if (message.text === '[Nhãn dán]' && (message.kind === 'image' || attachment || message.unsupported))
     return <ChatSticker src={attachment?.preview} loading={attachment?.previewStatus === 'loading'} />;
-  if (attachment?.kind === 'file' && isVideoName(attachment.filename))
-    return <ChatHistoryVideo item={attachment} load={onLoadVideo} onDownload={onDownload} />;
-  if (attachment) {
-    const caption = meaningfulCaption(message.text, attachment.filename);
-    const size = attachment.size == null ? 'Kích thước chưa rõ' : attachment.size < 1024 ? `${attachment.size} B` : attachment.size < 1_048_576 ? `${(attachment.size / 1024).toFixed(1)} KB` : `${(attachment.size / 1_048_576).toFixed(1)} MB`;
-    const file = attachment.kind === 'file' && /\.txt$/i.test(attachment.filename)
-      ? <TextFileCard key={JSON.stringify([account, message.threadId, message.group, message.id, attachment.filename, attachment.size, !!attachment.textPreview])} name={attachment.filename} size={size} initialPreview={attachment.textPreview} onLoad={attachment.available && (attachment.size == null || attachment.size <= MAX_TEXT_PREVIEW_BYTES) ? onLoadText : undefined} onDownload={attachment.available ? onTextDownload : undefined} unavailableReason={attachment.size != null && attachment.size > MAX_TEXT_PREVIEW_BYTES ? 'Tệp vượt giới hạn xem trước 1 MB.' : undefined} />
-      : <ChatHistoryFile item={attachment} onDownload={onDownload} />;
-    if (!caption) return file;
-    return (
-      <>
-        {file}
-        <p className="mt-1.5 break-words whitespace-pre-wrap group-data-[captioned]/row:mt-0 group-data-[captioned]/row:w-0 group-data-[captioned]/row:min-w-full group-data-[captioned]/row:px-3 group-data-[captioned]/row:pt-2">
-          {account && caption === message.text && message.mentions?.length ? renderMentions(caption, 0, message.mentions, profiles, JSON.stringify([account, message.threadId, message.group])) : captionParts(caption).map((part, index) =>
-            part.mention ? (
-              <span key={index} className="font-medium text-[#175cd3] dark:text-[#9cc3ff]">
-                {part.text}
-              </span>
-            ) : (
-              part.text
-            ),
-          )}
-        </p>
-      </>
+  return null;
+}
+
+function ZaloAttachmentBody({
+  message,
+  account,
+  profiles,
+  attachment,
+  onLoadText,
+  onTextDownload,
+  onDownload,
+}: ZaloBodyProps & { attachment: ChatAttachment }) {
+  const caption = meaningfulCaption(message.text, attachment.filename);
+  const size = formatAttachmentSize(attachment.size);
+  const file =
+    attachment.kind === 'file' && /\.txt$/i.test(attachment.filename) ? (
+      <TextFileCard
+        key={JSON.stringify([
+          account,
+          message.threadId,
+          message.group,
+          message.id,
+          attachment.filename,
+          attachment.size,
+          !!attachment.textPreview,
+        ])}
+        name={attachment.filename}
+        size={size}
+        initialPreview={attachment.textPreview}
+        {...(attachment.available &&
+          (attachment.size == null || attachment.size <= MAX_TEXT_PREVIEW_BYTES) && { onLoad: onLoadText })}
+        {...(attachment.available && { onDownload: onTextDownload })}
+        {...(attachment.size != null &&
+          attachment.size > MAX_TEXT_PREVIEW_BYTES && { unavailableReason: 'Tệp vượt giới hạn xem trước 1 MB.' })}
+      />
+    ) : (
+      <ChatHistoryFile item={attachment} onDownload={onDownload} />
     );
-  }
+  if (!caption) return file;
+  return (
+    <>
+      {file}
+      <p className="mt-1.5 break-words whitespace-pre-wrap group-data-[captioned]/row:mt-0 group-data-[captioned]/row:w-0 group-data-[captioned]/row:min-w-full group-data-[captioned]/row:px-3 group-data-[captioned]/row:pt-2">
+        {account && caption === message.text && message.mentions?.length
+          ? renderMentions(
+              caption,
+              0,
+              message.mentions,
+              profiles,
+              JSON.stringify([account, message.threadId, message.group]),
+            )
+          : captionParts(caption).map((part, index) =>
+              part.mention ? (
+                <span key={index} className="font-medium text-[#175cd3] dark:text-[#9cc3ff]">
+                  {part.text}
+                </span>
+              ) : (
+                part.text
+              ),
+            )}
+      </p>
+    </>
+  );
+}
+
+function ZaloTextBody({ message, account, profiles, onLoadVideo, onDownload }: ZaloBodyProps) {
   const call = parseCall(message.text);
   if (call) return <CallCard {...call} />;
   if (message.replyTo)
     return (
       <>
         <ChatBubbleQuote sender={message.replyTo.sender}>{message.replyTo.text}</ChatBubbleQuote>
-        <ZaloLinkText account={account} message={message} text={message.text} mentions={message.mentions} profiles={profiles} />
+        <ZaloLinkText
+          account={account}
+          message={message}
+          text={message.text}
+          mentions={message.mentions}
+          profiles={profiles}
+        />
       </>
     );
+  const missing = missingAttachment(message, onLoadVideo, onDownload);
+  if (missing) return missing;
+  const quoted = splitQuotedText(message.text);
+  if (quoted)
+    return (
+      <>
+        <ChatBubbleQuote sender={quoted.sender}>{quoted.quote}</ChatBubbleQuote>
+        <ZaloLinkText account={account} message={message} text={quoted.body} />
+      </>
+    );
+  return (
+    <ZaloLinkText
+      account={account}
+      message={message}
+      text={message.text}
+      mentions={message.mentions}
+      profiles={profiles}
+    />
+  );
+}
+
+function missingAttachment(
+  message: Body,
+  onLoadVideo: ZaloBodyProps['onLoadVideo'],
+  onDownload: ZaloBodyProps['onDownload'],
+) {
   if (message.text === '[Tệp Zalo chưa được hỗ trợ]')
     return (
       <div className={compact}>
@@ -174,13 +255,5 @@ export function ZaloMessageBody({
         <span>{message.text} · không còn trong bản lưu</span>
       </div>
     );
-  const quoted = splitQuotedText(message.text);
-  if (quoted)
-    return (
-      <>
-        <ChatBubbleQuote sender={quoted.sender}>{quoted.quote}</ChatBubbleQuote>
-        <ZaloLinkText account={account} message={message} text={quoted.body} />
-      </>
-    );
-  return <ZaloLinkText account={account} message={message} text={message.text} mentions={message.mentions} profiles={profiles} />;
+  return null;
 }

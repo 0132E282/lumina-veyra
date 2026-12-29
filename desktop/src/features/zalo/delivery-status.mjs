@@ -13,7 +13,7 @@ export const deliveryKey = (account, group, threadId, messageId) =>
 export function upgradeDelivery(current, next) {
   const currentRank = RANK[current] ?? 0;
   const nextRank = RANK[next] ?? 0;
-  return nextRank > currentRank ? next : currentRank ? current : undefined;
+  return nextRank > currentRank ? next : currentRank ? current : null;
 }
 
 export function receiveDelivery(account, event) {
@@ -38,7 +38,7 @@ export function receiveDelivery(account, event) {
 }
 
 export const readDelivery = (account, group, threadId, messageId) =>
-  store.get(deliveryKey(account, group, threadId, messageId));
+  store.get(deliveryKey(account, group, threadId, messageId)) ?? null;
 export const subscribeDelivery = (fn) => {
   listeners.add(fn);
   return () => {

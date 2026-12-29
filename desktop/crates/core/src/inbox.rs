@@ -84,6 +84,15 @@ fn decode_cursor(f: &InboxFilter, cursor: &str) -> Result<(i64, String), InboxEr
     }
 }
 
+fn append_filters(sql: &mut String, args: &mut Vec<Value>, account_column: &str, filter: &InboxFilter) {
+    for (col, values) in [(account_column, &filter.account_ids), ("a.provider", &filter.providers)] {
+        if !values.is_empty() {
+            *sql += &format!(" AND {col} IN ({})", vec!["?"; values.len()].join(","));
+            args.extend(values.iter().cloned().map(Value::Text));
+        }
+    }
+}
+
 pub fn list(store: &Store, filter: &InboxFilter, cursor: Option<&str>, limit: Option<usize>, now_ms: i64) -> Result<InboxPage, InboxError> {
     let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let after = cursor.map(|c| decode_cursor(filter, c)).transpose()?;
@@ -92,12 +101,7 @@ pub fn list(store: &Store, filter: &InboxFilter, cursor: Option<&str>, limit: Op
          FROM conversations c JOIN accounts a ON a.id = c.account_id WHERE c.deleted_at IS NULL",
     );
     let mut args: Vec<Value> = Vec::new();
-    for (col, values) in [("c.account_id", &filter.account_ids), ("a.provider", &filter.providers)] {
-        if !values.is_empty() {
-            sql += &format!(" AND {col} IN ({})", vec!["?"; values.len()].join(","));
-            args.extend(values.iter().cloned().map(Value::Text));
-        }
-    }
+    append_filters(&mut sql, &mut args, "c.account_id", filter);
     if let Some((ts, id)) = &after {
         sql += " AND (COALESCE(c.last_activity_at,0) < ? OR (COALESCE(c.last_activity_at,0) = ? AND c.id < ?))";
         args.extend([Value::Integer(*ts), Value::Integer(*ts), Value::Text(id.clone())]);
@@ -117,12 +121,7 @@ pub fn list(store: &Store, filter: &InboxFilter, cursor: Option<&str>, limit: Op
              FROM accounts a LEFT JOIN sync_states s ON s.account_id = a.id WHERE 1=1",
         );
         let mut cargs: Vec<Value> = Vec::new();
-        for (col, values) in [("a.id", &filter.account_ids), ("a.provider", &filter.providers)] {
-            if !values.is_empty() {
-                cov_sql += &format!(" AND {col} IN ({})", vec!["?"; values.len()].join(","));
-                cargs.extend(values.iter().cloned().map(Value::Text));
-            }
-        }
+        append_filters(&mut cov_sql, &mut cargs, "a.id", filter);
         cov_sql += " GROUP BY a.id ORDER BY a.id";
         let mut stmt = conn.prepare(&cov_sql)?;
         let coverage = stmt

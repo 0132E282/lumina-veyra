@@ -17,7 +17,7 @@ export function createPriorityQueue(concurrency: number): {
 };
 export function accountsToRefresh(input: {
   loaded: string[];
-  selected?: string;
+  selected?: string | null;
   known: string[];
   stale: Set<string>;
   loadedAt: Map<string, number>;
@@ -26,7 +26,7 @@ export function accountsToRefresh(input: {
 }): string[];
 export function shouldLoadOnDemand(input: {
   id: string;
-  selected?: string;
+  selected?: string | null;
   inflight: Set<string>;
   loaded: Set<string>;
   stale: Set<string>;

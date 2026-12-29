@@ -470,18 +470,8 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
     }
     onPick(emoji);
   }
-  return (
-    <div
-      ref={root}
-      popover="manual"
-      className="fixed inset-auto z-10 m-0 flex h-[min(440px,60vh)] w-[min(356px,calc(100vw-32px))] flex-col gap-0 overflow-hidden rounded-xl border border-(--line) bg-(--surface) p-0 text-left text-(--ink) shadow-[0_8px_32px_#08183124] data-[wide=true]:h-[min(570px,68vh)] data-[wide=true]:w-[min(528px,calc(100vw-32px))] [&_h4]:mx-1 [&_h4]:my-2.5 [&_h4]:text-[15px] [&_h4]:font-semibold [&_h4]:text-(--ink) [&_small]:px-1 [&_small]:py-0.5 [&_small]:text-[13px] [&_small]:leading-[1.45] [&_small]:text-(--muted)"
-      data-wide={wide}
-      role="dialog"
-      aria-label="Biểu cảm"
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault();
-      }}
-    >
+  function renderPackTabs() {
+    return (
       <div className={pickerStyle.modes}>
         {(target ? [...(target.stickers ? ['Zalo'] : []), 'Sticker', 'Emoji', 'GIF'] : ['Emoji']).map((name) => (
           <button
@@ -503,64 +493,82 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
           {wide ? '↙' : '↗'}
         </button>
       </div>
-      {mode === 'Zalo' && target?.stickers ? (
-        <StickerStore api={target.stickers} close={onClose} />
-      ) : mode === 'Emoji' || !target ? (
-        <>
-          <div
-            className={pickerStyle.scroll}
-            ref={scroll}
-            onScroll={(event) => {
-              const area = event.currentTarget;
-              const index =
-                Array.from(area.children).filter(
-                  (el) => el.getBoundingClientRect().top <= area.getBoundingClientRect().top + 12,
-                ).length - 1;
-              setCategory(tabs[Math.max(0, index)]!.id);
-            }}
-          >
-            {tabs.map((tab) => (
-              <section key={tab.id}>
-                <h4>{tab.label}</h4>
-                <div className={pickerStyle.emojiGrid}>
-                  {tab.emojis.map((emoji, index) => (
-                    <button
-                      type="button"
-                      key={index}
-                      className={pickerStyle.emoji}
-                      aria-label={'Chèn ' + emoji}
-                      onClick={() => pick(emoji)}
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
-          <div className={pickerStyle.bar}>
-            {tabs.map((tab, index) => (
-              <button
-                type="button"
-                key={tab.id}
-                aria-label={tab.label}
-                title={tab.label}
-                className={
-                  pickerStyle.tab +
-                  (category === tab.id
-                    ? ' border-b-[#175cd3]! opacity-100'
-                    : ' border-b-transparent! grayscale-[.6] opacity-75')
-                }
-                onClick={() => scroll.current?.children[index]?.scrollIntoView({ block: 'start' })}
-              >
-                {tab.icon}
-              </button>
-            ))}
-          </div>
-        </>
-      ) : (
-        <ReactionPicker key={mode} target={target} gif={mode === 'GIF'} close={onClose} />
-      )}
+    );
+  }
+  function renderPacks() {
+    return mode === 'Zalo' && target?.stickers ? (
+      <StickerStore api={target.stickers} close={onClose} />
+    ) : mode === 'Emoji' || !target ? (
+      <>
+        <div
+          className={pickerStyle.scroll}
+          ref={scroll}
+          onScroll={(event) => {
+            const area = event.currentTarget;
+            const index =
+              Array.from(area.children).filter(
+                (el) => el.getBoundingClientRect().top <= area.getBoundingClientRect().top + 12,
+              ).length - 1;
+            setCategory(tabs[Math.max(0, index)]!.id);
+          }}
+        >
+          {tabs.map((tab) => (
+            <section key={tab.id}>
+              <h4>{tab.label}</h4>
+              <div className={pickerStyle.emojiGrid}>
+                {tab.emojis.map((emoji, index) => (
+                  <button
+                    type="button"
+                    key={index}
+                    className={pickerStyle.emoji}
+                    aria-label={'Chèn ' + emoji}
+                    onClick={() => pick(emoji)}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+        <div className={pickerStyle.bar}>
+          {tabs.map((tab, index) => (
+            <button
+              type="button"
+              key={tab.id}
+              aria-label={tab.label}
+              title={tab.label}
+              className={
+                pickerStyle.tab +
+                (category === tab.id
+                  ? ' border-b-[#175cd3]! opacity-100'
+                  : ' border-b-transparent! grayscale-[.6] opacity-75')
+              }
+              onClick={() => scroll.current?.children[index]?.scrollIntoView({ block: 'start' })}
+            >
+              {tab.icon}
+            </button>
+          ))}
+        </div>
+      </>
+    ) : (
+      <ReactionPicker key={mode} target={target} gif={mode === 'GIF'} close={onClose} />
+    );
+  }
+  return (
+    <div
+      ref={root}
+      popover="manual"
+      className="fixed inset-auto z-10 m-0 flex h-[min(440px,60vh)] w-[min(356px,calc(100vw-32px))] flex-col gap-0 overflow-hidden rounded-xl border border-(--line) bg-(--surface) p-0 text-left text-(--ink) shadow-[0_8px_32px_#08183124] data-[wide=true]:h-[min(570px,68vh)] data-[wide=true]:w-[min(528px,calc(100vw-32px))] [&_h4]:mx-1 [&_h4]:my-2.5 [&_h4]:text-[15px] [&_h4]:font-semibold [&_h4]:text-(--ink) [&_small]:px-1 [&_small]:py-0.5 [&_small]:text-[13px] [&_small]:leading-[1.45] [&_small]:text-(--muted)"
+      data-wide={wide}
+      role="dialog"
+      aria-label="Biểu cảm"
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault();
+      }}
+    >
+      {renderPackTabs()}
+      {renderPacks()}
     </div>
   );
 }

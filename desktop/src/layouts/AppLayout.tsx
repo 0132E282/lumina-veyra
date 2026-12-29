@@ -58,7 +58,7 @@ export function Sidebar({ onNavigate, current }: { onNavigate: NavHandlers; curr
             }
             type="button"
             onClick={onNavigate[item.id]}
-            aria-current={current === item.id ? 'page' : undefined}
+            {...(current === item.id && { 'aria-current': 'page' as const })}
             aria-label={item.label}
             title={item.label}
           >

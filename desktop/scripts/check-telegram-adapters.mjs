@@ -105,8 +105,11 @@ test('worker pipe fails closed without connecting and does not echo secrets', as
     yield* child.stdout;
   })())
     output += chunk;
-  const lines = output.trim().split('\n').map(JSON.parse);
-  assert.equal(lines.find((line) => line.id === '1').error, 'INVALID_TOKEN');
-  assert.equal(lines.find((line) => line.id === '2').error, 'NOT_CONNECTED');
+  const lines = new Map(output.trim().split('\n').map((line) => {
+    const reply = JSON.parse(line);
+    return [reply.id, reply];
+  }));
+  assert.equal(lines.get('1').error, 'INVALID_TOKEN');
+  assert.equal(lines.get('2').error, 'NOT_CONNECTED');
   assert.equal(output.includes('secret'), false);
 });

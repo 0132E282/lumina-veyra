@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-logout-service-profile"
+description = "Enables the logout_service_profile command without any pre-configured scope."
+commands.allow = ["logout_service_profile"]
+
+[[permission]]
+identifier = "deny-logout-service-profile"
+description = "Denies the logout_service_profile command without any pre-configured scope."
+commands.deny = ["logout_service_profile"]

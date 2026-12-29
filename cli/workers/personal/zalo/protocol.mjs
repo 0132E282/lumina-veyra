@@ -2,7 +2,7 @@
 export function startConnection(adapter, emit, terminate, timeoutMs = 240000, groupTimeoutMs = 30000, restore = null) {
   let finished = false;
   let connected = false;
-  let pendingProfile;
+  let pendingProfileEvent = null;
   const pendingThreadProfiles = [];
   const pendingMessages = [];
   let groupTimer;
@@ -97,7 +97,7 @@ export function startConnection(adapter, emit, terminate, timeoutMs = 240000, gr
   const onProfile = (profile) => {
     if (!finished) {
       if (connected) emit({ type: 'profile', profile });
-      else pendingProfile = profile;
+      else pendingProfileEvent = { type: 'profile', profile };
     }
   };
   const onThreadProfiles = (profiles) => {
@@ -105,6 +105,30 @@ export function startConnection(adapter, emit, terminate, timeoutMs = 240000, gr
       if (connected) emit({ type: 'thread_profiles', profiles });
       else if (pendingThreadProfiles.length < 100)
         pendingThreadProfiles.push(...profiles.slice(0, 100 - pendingThreadProfiles.length));
+    }
+  };
+  const flushPendingEvents = () => {
+    for (const message of pendingMessages) emit({ type: 'message', message });
+    pendingMessages.length = 0;
+    if (pendingProfileEvent) emit(pendingProfileEvent);
+    if (pendingThreadProfiles.length) emit({ type: 'thread_profiles', profiles: pendingThreadProfiles.splice(0) });
+  };
+  const syncFriends = () => {
+    if (typeof adapter.listFriends === 'function') {
+      let friendsTimer;
+      const expired = new Promise((_, reject) => {
+        friendsTimer = setTimeout(() => reject(new Error('timeout')), groupTimeoutMs);
+      });
+      void Promise.race([adapter.listFriends(), expired])
+        .then((ids) => {
+          if (finished) return;
+          emit({ type: 'friends', ids });
+          if (typeof adapter.friendNames === 'function') emit({ type: 'friend_names', names: adapter.friendNames() });
+        })
+        .catch(() => {
+          if (!finished) emit({ type: 'friends_error' });
+        })
+        .finally(() => clearTimeout(friendsTimer));
     }
   };
   const connecting = restore
@@ -118,28 +142,10 @@ export function startConnection(adapter, emit, terminate, timeoutMs = 240000, gr
       const accountId = typeof result === 'string' ? result : result?.accountId;
       const credentials = typeof result === 'object' && result ? result.credentials : null;
       emit({ type: 'connected', accountId, credentials });
-      for (const message of pendingMessages) emit({ type: 'message', message });
-      pendingMessages.length = 0;
-      if (pendingProfile !== undefined) emit({ type: 'profile', profile: pendingProfile });
-      if (pendingThreadProfiles.length) emit({ type: 'thread_profiles', profiles: pendingThreadProfiles.splice(0) });
+      flushPendingEvents();
       // A restored session that already synced its groups once keeps the saved ones; the manual button still syncs on demand.
       if (!restore?.skipGroups) syncGroups();
-      if (typeof adapter.listFriends === 'function') {
-        let friendsTimer;
-        const expired = new Promise((_, reject) => {
-          friendsTimer = setTimeout(() => reject(new Error('timeout')), groupTimeoutMs);
-        });
-        void Promise.race([adapter.listFriends(), expired])
-          .then((ids) => {
-            if (finished) return;
-            emit({ type: 'friends', ids });
-            if (typeof adapter.friendNames === 'function') emit({ type: 'friend_names', names: adapter.friendNames() });
-          })
-          .catch(() => {
-            if (!finished) emit({ type: 'friends_error' });
-          })
-          .finally(() => clearTimeout(friendsTimer));
-      }
+      syncFriends();
     })
     .catch(() => {
       if (finished) return;

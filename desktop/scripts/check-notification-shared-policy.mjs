@@ -25,10 +25,10 @@ try {
   return {config:window.calls.filter(c=>c.command==='notifications_configure').at(-1).args, ignored:p.accountNotice('messenger:personal:123'), accountMute:p.chatMuted('messenger:personal:123','thread-b'), threadMute:p.chatMuted('messenger:personal:123','thread-a'), raw:JSON.parse(localStorage.getItem('lumina.notifications.accounts.v1'))};
  });
  assert.deepEqual(result.ignored,{}); assert.equal(result.accountMute,false); assert.equal(result.threadMute,true);
- assert.equal(result.config.sound,true); assert.equal(result.config.preview,'full'); assert.equal(result.config.accountSettings.messenger.sound,false); assert.equal(result.config.accountSettings.messenger.preview,undefined); assert.equal(result.config.accountSettings.messenger.notifyScope,undefined);
- assert.equal(result.config.accountSettings['messenger:personal:123'],undefined); assert.equal(result.config.accountSettings['messenger:personal'],undefined); assert.equal(result.config.accountSettings['zalo:123'],undefined);
+ assert.equal(result.config.sound,true); assert.equal(result.config.preview,'full'); assert.equal(result.config.accountSettings.messenger.sound,false); assert.equal(Object.hasOwn(result.config.accountSettings.messenger,'preview'),false); assert.equal(Object.hasOwn(result.config.accountSettings.messenger,'notifyScope'),false);
+ assert.equal(Object.hasOwn(result.config.accountSettings,'messenger:personal:123'),false); assert.equal(Object.hasOwn(result.config.accountSettings,'messenger:personal'),false); assert.equal(Object.hasOwn(result.config.accountSettings,'zalo:123'),false);
  assert.deepEqual(result.config.mutedScopes,['discord']);
- assert.equal(result.config.mutedChats[JSON.stringify(['messenger:personal:123'])],undefined);
+ assert.equal(Object.hasOwn(result.config.mutedChats,JSON.stringify(['messenger:personal:123'])),false);
  assert.equal(result.config.mutedChats[JSON.stringify(['messenger:personal:123','thread-a'])],0);
  assert.equal(result.raw['messenger:personal:123'].preview,'hidden');
  console.log('PASS: account settings hidden, shared policy effective, legacy account overrides ignored, conversation mute retained');

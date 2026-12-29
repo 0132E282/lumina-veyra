@@ -1,5 +1,5 @@
 import { ui } from '@/components/ui';
-import { invoke, listen } from '@/features/ai/cliBridge';
+import { invoke, listen } from '@/shared/cliBridge';
 import { useEffect, useRef, useState } from 'react';
 
 const PIN_LENGTH = 6;
@@ -78,6 +78,36 @@ export function MessengerPinForm({ slot, align = 'center' }: { slot: string; ali
         </button>
       </div>
     );
+  function renderPinActions() {
+    return (
+      <div className={`flex flex-wrap items-center gap-2 ${center ? 'justify-center' : 'justify-start'}`}>
+        <button type="submit" className={ui.btnPrimary} disabled={!valid || sending}>
+          {sending ? 'Đang gửi…' : 'Xác nhận'}
+        </button>
+        <button type="button" className={ui.btnSecondary} disabled={sending} onClick={() => setOpen(false)}>
+          Đóng
+        </button>
+      </div>
+    );
+  }
+
+  function renderPinMessage() {
+    return (
+      result && (
+        <p
+          className={
+            result.ok
+              ? 'm-0 text-[13px] text-[#067647] dark:text-[#47cd89]'
+              : 'm-0 text-[13px] text-[#b42318] dark:text-[#f97066]'
+          }
+          role={result.ok ? 'status' : 'alert'}
+        >
+          {result.text}
+        </p>
+      )
+    );
+  }
+
   return (
     <form
       className={`flex w-full max-w-[340px] flex-col gap-3 ${center ? 'mx-auto items-center text-center' : 'items-start text-left'}`}
@@ -95,29 +125,11 @@ export function MessengerPinForm({ slot, align = 'center' }: { slot: string; ali
         }}
         disabled={sending}
       />
-      <div className={`flex flex-wrap items-center gap-2 ${center ? 'justify-center' : 'justify-start'}`}>
-        <button type="submit" className={ui.btnPrimary} disabled={!valid || sending}>
-          {sending ? 'Đang gửi…' : 'Xác nhận'}
-        </button>
-        <button type="button" className={ui.btnSecondary} disabled={sending} onClick={() => setOpen(false)}>
-          Đóng
-        </button>
-      </div>
+      {renderPinActions()}
       <small className="text-[12px] leading-snug text-[#667085] dark:text-(--muted)">
         Mã PIN chỉ gửi tới trang Messenger, Lumina không lưu.
       </small>
-      {result && (
-        <p
-          className={
-            result.ok
-              ? 'm-0 text-[13px] text-[#067647] dark:text-[#47cd89]'
-              : 'm-0 text-[13px] text-[#b42318] dark:text-[#f97066]'
-          }
-          role={result.ok ? 'status' : 'alert'}
-        >
-          {result.text}
-        </p>
-      )}
+      {renderPinMessage()}
     </form>
   );
 }

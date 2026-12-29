@@ -17,7 +17,6 @@ pub use facebook_groups::FacebookGroup;
 pub use zalo_cache::{ZaloCachedGroup, ZaloCachedMessage, ZaloSnapshot};
 pub use backup::{restore_to_staging, BackupManifest, ManifestEntry, RestoreError};
 pub use search::SearchHit;
-use std::fmt;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -52,45 +51,34 @@ pub fn latest_version(migrations: &[Migration]) -> i64 {
     migrations.iter().map(|m| m.version).max().unwrap_or(0)
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    #[error("sqlite error: {0}")]
     Sqlite(rusqlite::Error),
+    #[error("io error: {0}")]
     Io(String),
     /// Database was written by a newer binary; nothing was modified.
+    #[error("database schema v{db_version} is newer than supported v{supported}")]
     SchemaIncompatible { db_version: i64, supported: i64 },
     /// An applied migration's SQL differs from the recorded checksum.
+    #[error("migration v{version} checksum mismatch")]
     MigrationChecksumMismatch { version: i64 },
     /// Stale expectedRevision. Carries the current data so the caller can resolve.
+    #[error("conflict at revision {current_revision}")]
     Conflict { current_revision: i64, current: String },
     /// Page cursor no longer matches the stored cursor (another sync advanced it).
+    #[error("stale sync cursor")]
     StaleCursor,
+    #[error("account mismatch")]
     AccountMismatch,
+    #[error("not found")]
     NotFound,
+    #[error("invalid input: {0}")]
     InvalidInput(&'static str),
     /// Test-only failure injection used by crash-atomicity fixtures.
+    #[error("injected failure")]
     Injected,
 }
-
-impl fmt::Display for StoreError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            StoreError::Sqlite(e) => write!(f, "sqlite error: {e}"),
-            StoreError::Io(e) => write!(f, "io error: {e}"),
-            StoreError::SchemaIncompatible { db_version, supported } => {
-                write!(f, "database schema v{db_version} is newer than supported v{supported}")
-            }
-            StoreError::MigrationChecksumMismatch { version } => write!(f, "migration v{version} checksum mismatch"),
-            StoreError::Conflict { current_revision, .. } => write!(f, "conflict at revision {current_revision}"),
-            StoreError::StaleCursor => write!(f, "stale sync cursor"),
-            StoreError::AccountMismatch => write!(f, "account mismatch"),
-            StoreError::NotFound => write!(f, "not found"),
-            StoreError::InvalidInput(what) => write!(f, "invalid input: {what}"),
-            StoreError::Injected => write!(f, "injected failure"),
-        }
-    }
-}
-
-impl std::error::Error for StoreError {}
 
 impl From<rusqlite::Error> for StoreError {
     fn from(e: rusqlite::Error) -> Self {
@@ -124,6 +112,49 @@ fn file_sha256(path: &Path) -> Result<String> {
         hasher.update(&buf[..n]);
     }
     Ok(hex(&hasher.finalize()))
+}
+
+fn pending_migrations(migrations: &[Migration], db_version: i64) -> Vec<&Migration> {
+    let mut pending: Vec<_> = migrations.iter().filter(|item| item.version > db_version).collect();
+    pending.sort_by_key(|item| item.version);
+    pending
+}
+
+fn verify_checksums(migrations: &[Migration], applied: &[(i64, String)], legacy: bool) -> Result<()> {
+    for (version, checksum) in applied {
+        if legacy && *version == 2 {
+            continue;
+        }
+        match migrations.iter().find(|m| m.version == *version) {
+            Some(m) if sha256_hex(m.sql.as_bytes()) == *checksum => {}
+            _ => return Err(StoreError::MigrationChecksumMismatch { version: *version }),
+        }
+    }
+    Ok(())
+}
+
+fn validate_sync_page(tx: &rusqlite::Transaction<'_>, page: &SyncPage) -> Result<()> {
+    let account_exists: bool =
+        tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1)", [&page.account_id], |r| r.get(0))?;
+    if !account_exists {
+        return Err(StoreError::NotFound);
+    }
+    if page.conversations.iter().any(|c| c.account_id != page.account_id)
+        || page.messages.iter().any(|m| m.account_id != page.account_id)
+    {
+        return Err(StoreError::AccountMismatch);
+    }
+    let current: Option<Option<String>> = tx
+        .query_row(
+            "SELECT cursor FROM sync_states WHERE account_id=?1 AND resource_scope=?2",
+            params![page.account_id, page.resource_scope],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if current.flatten() != page.expected_cursor {
+        return Err(StoreError::StaleCursor);
+    }
+    Ok(())
 }
 
 fn applied_migrations(conn: &Connection) -> Result<Vec<(i64, String)>> {
@@ -165,13 +196,7 @@ impl Store {
         let db_version = applied.iter().map(|(v, _)| *v).max().unwrap_or(0);
         if !(2..=supported).contains(&db_version) || applied.len() != db_version as usize { return Err(StoreError::SchemaIncompatible { db_version, supported }); }
         let legacy = legacy_zalo_migration(&conn, &applied)?;
-        for (version, checksum) in &applied {
-            if legacy && *version == 2 { continue; }
-            match MIGRATIONS.iter().find(|m| m.version == *version) {
-                Some(m) if sha256_hex(m.sql.as_bytes()) == *checksum => {},
-                _ => return Err(StoreError::MigrationChecksumMismatch { version: *version }),
-            }
-        }
+        verify_checksums(MIGRATIONS, &applied, legacy)?;
         Ok(Store { conn: Mutex::new(conn) })
     }
     /// Opens (creating if needed) the database at `path`, applying pending migrations.
@@ -194,23 +219,13 @@ impl Store {
             return Err(StoreError::SchemaIncompatible { db_version, supported });
         }
         let legacy = migrations.iter().any(|m| m.version == 2 && m.sql == MIGRATIONS[1].sql) && legacy_zalo_migration(&conn, &applied)?;
-        for (version, checksum) in &applied {
-            if legacy && *version == 2 { continue; }
-            match migrations.iter().find(|m| m.version == *version) {
-                Some(m) if sha256_hex(m.sql.as_bytes()) == *checksum => {}
-                _ => return Err(StoreError::MigrationChecksumMismatch { version: *version }),
-            }
-        }
+        verify_checksums(migrations, &applied, legacy)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "FULL")?;
 
-        let pending: Vec<&Migration> = {
-            let mut p: Vec<&Migration> = migrations.iter().filter(|m| m.version > db_version).collect();
-            p.sort_by_key(|m| m.version);
-            p
-        };
+        let pending = pending_migrations(migrations, db_version);
         let mut backup: Option<(PathBuf, i64)> = None;
         if !pending.is_empty() && db_version > 0 {
             backup = Some((Self::backup_before_upgrade(&conn, backup_dir, db_version)?, db_version));
@@ -412,26 +427,7 @@ impl Store {
     pub fn apply_sync_page_with(&self, page: &SyncPage, before_commit: &mut dyn FnMut() -> Result<()>) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let account_exists: bool =
-            tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?1)", [&page.account_id], |r| r.get(0))?;
-        if !account_exists {
-            return Err(StoreError::NotFound);
-        }
-        if page.conversations.iter().any(|c| c.account_id != page.account_id)
-            || page.messages.iter().any(|m| m.account_id != page.account_id)
-        {
-            return Err(StoreError::AccountMismatch);
-        }
-        let current: Option<Option<String>> = tx
-            .query_row(
-                "SELECT cursor FROM sync_states WHERE account_id=?1 AND resource_scope=?2",
-                params![page.account_id, page.resource_scope],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if current.flatten() != page.expected_cursor {
-            return Err(StoreError::StaleCursor);
-        }
+        validate_sync_page(&tx, page)?;
         for c in &page.conversations {
             tx.execute(
                 "INSERT INTO conversations (id, account_id, remote_id, kind, subject, last_activity_at, unread_count)

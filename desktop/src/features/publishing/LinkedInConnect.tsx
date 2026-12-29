@@ -1,11 +1,12 @@
+import { appConfig } from '../../shared/config.ts';
 import { ui } from '@/components/ui';
-import { invoke } from '@/features/ai/cliBridge';
+import { invoke } from '@/shared/cliBridge';
 import { errorText } from '@/features/publishing/api';
 import { openExternalLink } from '@/shared/external-link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 export type LinkedInMember = { id: string; name: string; expiresAt: number };
-const TOKEN_PAGE = 'https://www.linkedin.com/developers/tools/oauth/token-generator';
+const TOKEN_PAGE = appConfig.urls.linkedInTokenGenerator;
 
 // Một nguồn chung: ô chọn nơi đăng, nút Đăng và phần tự đăng cùng thấy trạng thái kết nối.
 let currentMember: LinkedInMember | null = null;

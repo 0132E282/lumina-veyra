@@ -7,13 +7,6 @@
     "core:window:allow-set-focus",
     "allow-open-service-profile",
     "allow-open-personal-service",
-    "allow-open-external-link",
-    "shell:allow-kill",
-    {
-      "identifier": "shell:allow-spawn",
-      "allow": [
-        { "name": "binaries/lumina", "sidecar": true, "args": ["serve-http"] }
-      ]
-    }
+    "allow-open-external-link"
   ]
 }

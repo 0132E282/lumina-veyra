@@ -25,13 +25,21 @@ export function messageUrls(text: string) {
 
 const blue = 'text-[#0068ff] hover:underline dark:text-[#9cc3ff]';
 
-export function MessageLinks({ text, preview, renderText }: { text: string; preview?: LinkPreview | null; renderText?: (text: string, offset: number) => ReactNode }) {
+export function MessageLinks({
+  text,
+  preview,
+  renderText = (segment) => segment,
+}: {
+  text: string;
+  preview?: LinkPreview | null;
+  renderText?: (text: string, offset: number) => ReactNode;
+}) {
   const links = messageUrls(text);
   const first = links[0];
-  if (!first) return <p>{renderText ? renderText(text, 0) : text}</p>;
+  if (!first) return <p>{renderText(text, 0)}</p>;
   let offset = 0;
   const body = links.map(({ href, start }) => {
-    const before = renderText ? renderText(text.slice(offset, start), offset) : text.slice(offset, start);
+    const before = renderText(text.slice(offset, start), offset);
     offset = start + href.length;
     return (
       <span key={start}>
@@ -51,7 +59,7 @@ export function MessageLinks({ text, preview, renderText }: { text: string; prev
   return (
     <div className="w-[374px] max-w-full min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
       {body}
-      {renderText ? renderText(text.slice(offset), offset) : text.slice(offset)}
+      {renderText(text.slice(offset), offset)}
       <a
         href={first.href}
         target="_blank"

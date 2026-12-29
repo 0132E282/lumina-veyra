@@ -56,8 +56,8 @@ export function VoiceMode({
     let frame = 0;
     let eased = 0;
     let stopped = false;
-    let context: AudioContext | undefined;
-    let stream: MediaStream | undefined;
+    let context: AudioContext | null = null;
+    let stream: MediaStream | null = null;
     navigator.mediaDevices
       ?.getUserMedia({ audio: true })
       .then((opened) => {
@@ -165,9 +165,50 @@ export function VoiceMode({
     return () => document.removeEventListener('keydown', escape);
   }, [onClose]);
 
-  const state = problem ? 'Chưa nghe được' : busy ? 'Đang suy nghĩ' : speaking ? 'Đang trả lời' : 'Đang nghe';
-  const text =
-    problem || (busy ? progress : speaking ? answer : heard) || (busy ? '' : 'Bạn cứ nói, ngừng một chút là gửi.');
+  const mode = busy ? 'busy' : speaking ? 'speaking' : 'listening';
+  const voiceState = {
+    busy: { label: 'Đang suy nghĩ', text: progress },
+    speaking: { label: 'Đang trả lời', text: answer || 'Bạn cứ nói, ngừng một chút là gửi.' },
+    listening: { label: 'Đang nghe', text: heard || 'Bạn cứ nói, ngừng một chút là gửi.' },
+  }[mode];
+  const state = problem ? 'Chưa nghe được' : voiceState.label;
+  const text = problem || voiceState.text;
+
+  function renderVoiceStatus() {
+    return (
+      <div className="flex flex-col items-center gap-3 text-center" aria-live="polite">
+        <span className="flex items-center gap-2 rounded-full border border-(--line) bg-(--surface) px-3.5 py-1.5 text-sm text-(--muted)">
+          <span
+            className={
+              'size-2 rounded-full ' +
+              (problem ? 'bg-[#f59e0b]' : 'animate-pulse bg-[#d946ef] motion-reduce:animate-none')
+            }
+          />
+          {state}
+        </span>
+        <p
+          className={
+            'm-0 max-h-44 overflow-y-auto leading-relaxed text-balance ' +
+            (problem ? 'max-w-[440px] text-[15px] text-(--muted)' : 'max-w-[600px] text-xl text-(--ink)')
+          }
+        >
+          {text}
+        </p>
+        {problem && (
+          <button
+            type="button"
+            className="cursor-pointer rounded-full border-0 bg-(--blue-soft) px-4 py-2 text-sm font-semibold text-(--blue)"
+            onClick={() => {
+              setProblem('');
+              setAttempt((value) => value + 1);
+            }}
+          >
+            Thử lại
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -188,37 +229,7 @@ export function VoiceMode({
           />
           <VoiceDots level={volume} />
         </div>
-        <div className="flex flex-col items-center gap-3 text-center" aria-live="polite">
-          <span className="flex items-center gap-2 rounded-full border border-(--line) bg-(--surface) px-3.5 py-1.5 text-sm text-(--muted)">
-            <span
-              className={
-                'size-2 rounded-full ' +
-                (problem ? 'bg-[#f59e0b]' : 'animate-pulse bg-[#d946ef] motion-reduce:animate-none')
-              }
-            />
-            {state}
-          </span>
-          <p
-            className={
-              'm-0 max-h-44 overflow-y-auto leading-relaxed text-balance ' +
-              (problem ? 'max-w-[440px] text-[15px] text-(--muted)' : 'max-w-[600px] text-xl text-(--ink)')
-            }
-          >
-            {text}
-          </p>
-          {problem && (
-            <button
-              type="button"
-              className="cursor-pointer rounded-full border-0 bg-(--blue-soft) px-4 py-2 text-sm font-semibold text-(--blue)"
-              onClick={() => {
-                setProblem('');
-                setAttempt((value) => value + 1);
-              }}
-            >
-              Thử lại
-            </button>
-          )}
-        </div>
+        {renderVoiceStatus()}
       </div>
       {files}
       <div className="flex flex-none items-center gap-5 pt-4">

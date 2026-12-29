@@ -34,9 +34,9 @@ export async function saveImage(dataUrl: string): Promise<void> {
 
 export function messageCopy(
   message: { text: string; image?: string; unsupported?: boolean },
-  attachment?: { kind: string; preview?: string },
+  attachment?: { kind: string; preview?: string } | null,
 ) {
-  const image = message.image || (attachment?.kind === 'image' ? attachment.preview : undefined);
+  const image = message.image || (attachment?.kind === 'image' ? attachment.preview : null);
   if (image) return { label: 'Sao chép ảnh', run: () => copyImage(image) };
   if (attachment || message.unsupported || !message.text.trim()) return null;
   return { label: 'Sao chép tin nhắn', run: () => copyText(message.text) };

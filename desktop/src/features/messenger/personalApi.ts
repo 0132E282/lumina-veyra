@@ -1,4 +1,6 @@
-import { invoke } from '@/features/ai/cliBridge';
+import { messengerThreadPath } from '../../shared/cli-routes.ts';
+import { appConfig } from '../../shared/config.ts';
+import { invoke } from '@/shared/cliBridge';
 import { isTauri } from '@tauri-apps/api/core';
 
 // Client for the app's own loopback API (see messenger_api.rs). The token only lives in this module's memory.
@@ -80,6 +82,10 @@ async function request<T>(path: string, init: RequestInit = {}, retried = false)
     endpoint = null;
     return request<T>(path, init, true);
   }
+  return readResponse<T>(response);
+}
+
+async function readResponse<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(typeof body?.error === 'string' ? body.error : `Lỗi ${response.status}`);
   return body as T;
@@ -87,21 +93,23 @@ async function request<T>(path: string, init: RequestInit = {}, retried = false)
 
 // Every call names the account (slot id); a thread id only means something inside one account.
 const query = (account: string, extra: Record<string, string> = {}) => `?${new URLSearchParams({ ...extra, account })}`;
-const threadPath = (id: string) => `/v1/messenger/personal/threads/${encodeURIComponent(id)}`;
+const routes = appConfig.routes;
 
 export const fetchPersonalAccounts = () =>
-  request<{ accounts: PersonalAccount[] }>('/v1/messenger/personal/accounts').then((record) => record.accounts);
+  request<{ accounts: PersonalAccount[] }>(routes.messengerAccounts).then((record) => record.accounts);
 export type PersonalSyncStatus = { running: boolean; done: number; total: number };
 export const startPersonalSync = (account: string) =>
-  request<{ accepted: boolean; total: number }>(`/v1/messenger/personal/sync${query(account)}`, { method: 'POST' });
+  request<{ accepted: boolean; total: number }>(`${routes.messengerSync}${query(account)}`, { method: 'POST' });
 export const personalSyncStatus = (account: string) =>
-  request<PersonalSyncStatus>(`/v1/messenger/personal/sync${query(account)}`);
+  request<PersonalSyncStatus>(`${routes.messengerSync}${query(account)}`);
 export const fetchPersonalThreads = (account: string, avatars: boolean) =>
-  request<PersonalThreads>(`/v1/messenger/personal/threads${query(account, avatars ? { avatars: '1' } : {})}`);
+  request<PersonalThreads>(`${routes.messengerThreads}${query(account, avatars ? { avatars: '1' } : {})}`);
 export const fetchPersonalMessages = (account: string, id: string, activate = true) =>
-  request<PersonalChat>(`${threadPath(id)}/messages${query(account, activate ? {} : { passive: '1' })}`);
+  request<PersonalChat>(
+    `${messengerThreadPath('messengerMessages', id)}${query(account, activate ? {} : { passive: '1' })}`,
+  );
 export const sendPersonalMessage = (account: string, id: string, text: string, typing = false, reply?: string) =>
-  request<{ accepted: boolean }>(`${threadPath(id)}/messages${query(account)}`, {
+  request<{ accepted: boolean }>(`${messengerThreadPath('messengerMessages', id)}${query(account)}`, {
     method: 'POST',
     body: JSON.stringify({ text, typing, ...(reply ? { reply } : {}) }),
   });
@@ -114,7 +122,7 @@ const toBase64 = (file: File) =>
     reader.readAsDataURL(file);
   });
 export const uploadPersonalFile = async (account: string, id: string, file: File) =>
-  request<{ accepted: boolean }>(`${threadPath(id)}/files${query(account)}`, {
+  request<{ accepted: boolean }>(`${messengerThreadPath('messengerFiles', id)}${query(account)}`, {
     method: 'POST',
     body: JSON.stringify({ name: file.name, data: await toBase64(file) }),
   });

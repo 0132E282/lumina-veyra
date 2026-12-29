@@ -11,7 +11,7 @@ const PLACEHOLDERS = new Set([
   'voice.m4a',
 ]);
 
-export function meaningfulCaption(text: string | undefined, filename?: string | null): string {
+export function meaningfulCaption(text: string | null = null, filename?: string | null): string {
   const value = (text ?? '').trim();
   if (!value || PLACEHOLDERS.has(value)) return '';
   if (filename && value === filename.trim() && /\.[A-Za-z0-9]{1,8}$/.test(value)) return '';
@@ -28,7 +28,7 @@ export function captionParts(text: string): { text: string; mention: boolean }[]
 
 // Ảnh có bản xem trước kèm chú thích có nghĩa: hiển thị trong bong bóng thường thay vì ảnh trần.
 export function isCaptionedImage(
-  text: string | undefined,
+  text: string | null = null,
   attachment?: { kind: string; preview?: string | null; filename?: string | null } | null,
 ): boolean {
   return attachment?.kind === 'image' && !!attachment.preview && !!meaningfulCaption(text, attachment.filename);

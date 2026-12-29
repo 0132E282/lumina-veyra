@@ -210,5 +210,17 @@
       "lumina-veyra"
     ],
     "path": "docs/plans/lumina-hardening-phat-hanh-20261216.json"
+  },
+  {
+    "title": "Nghiệm thu tìm và so sánh sản phẩm TikTok",
+    "description": "Năm ca Not Run cho hồ sơ MCP riêng, tìm kiếm, so sánh, đăng xuất và dữ liệu trả về trong chat.",
+    "tags": [
+      "acceptance",
+      "testcases",
+      "tiktok",
+      "shopping",
+      "mcp"
+    ],
+    "path": "docs/repo/tiktok-shopping-mcp.md"
   }
 ]

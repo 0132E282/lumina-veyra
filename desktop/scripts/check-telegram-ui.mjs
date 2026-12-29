@@ -137,8 +137,9 @@ try {
   );
   await page.getByRole('dialog').getByRole('button', { name: 'Đóng' }).first().click();
   await page.getByText('Cá nhân · Đã kết nối').waitFor();
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByText('Bot B').locator('xpath=ancestor::article').getByRole('button', { name: 'Gỡ' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Đồng ý' }).click();
+  await page.waitForFunction(() => window.calls.some((call) => call.cmd === 'telegram_forget'));
   assert.equal(
     await page.evaluate(() => window.calls.filter((x) => x.cmd === 'telegram_forget').at(-1).args.slot),
     botSlot,

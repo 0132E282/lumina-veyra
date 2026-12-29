@@ -7,12 +7,11 @@ The worker only runs when the user connects an account. Credentials and personal
 sessions are stored by the CLI supervisor in the operating system keychain;
 they are not returned in the public connection event.
 
-The `lumina` CLI (`cli/src/telegram`) supervises this worker for the desktop app. Run
-`pnpm install` at the repository root, then `pnpm --dir desktop run build:telegram-worker`:
-it bundles `teleproto` (a desktop dev dependency) into `dist/worker.cjs`, which development
-builds run directly and packaged apps ship as a resource. Running Telegram also requires
-Node.js 20 or later. The Node executable is not bundled with the app. Other channels do not
-require starting this worker.
+The `lumina` CLI (`cli/crates/application/src/telegram`) supervises this worker for the desktop app. From the CLI project root, run `npm ci` and `npm run build:telegram-worker`.
+This bundles the pinned Telegram client into `workers/personal/telegram/dist/worker.cjs`.
+Development builds run the bundle directly. For release installations,
+copy it next to the executable as `telegram-worker.cjs`.
+Running the worker requires Node.js 20.10 or later.
 
 Personal conversations currently show the newest 100 messages; attachments are
 shown as unsupported. Bot chats only include updates received while connected;

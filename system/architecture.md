@@ -78,15 +78,15 @@ Một DB local + một writer để giảm tranh chấp. Reader ngắn, không g
 
 Driver đề xuất `rusqlite` vì gần source tham chiếu; worker DB chuyên dụng để lệnh blocking không giữ runtime async. Chỉ chốt version khi bootstrap; không sao chép các version upstream chưa kiểm chứng môi trường.
 
-### ADR-006: CLI sidecar cho chat AI desktop
+### ADR-006. Desktop kết nối CLI qua loopback
 
-Mục AI mở hoặc focus cửa sổ Tauri `ai-chat`, chỉ render AIWorkspace, không render navigation chính. Browser vẫn dùng route AI inline. Cửa sổ desktop tự khởi chạy `lumina serve-http` qua Tauri sidecar, nhận port/token một lần qua stdout của process cha-con, rồi gọi `/v1/dispatch` trên HTTP loopback. CLI sở hữu backend provider/keyring/MCP của lát cắt này; secret được lưu trong OS keyring, không ghi vào log. CLI chỉ bind `127.0.0.1` trên cổng động. Mọi request API kiểm bearer token và Origin chính xác; không ghi token vào đĩa hoặc log.
+Người dùng chạy `lumina serve-http` trên cùng máy. CLI tự chọn cổng trên `127.0.0.1` và in thông tin phiên. Desktop dùng cổng và bearer token để kết nối tới API. CLI kiểm tra Origin và xác thực mỗi request. Người dùng có thể đóng desktop trong khi CLI tiếp tục phục vụ. Thư mục [cli/](../cli/) sở hữu dịch vụ, worker và cấu hình backend.
 
-Phạm vi bridge hiện chuyển provider detection, model lookup, chat jobs, provider login, secret management, process/resource monitor, system overview, project/store/blob/state và storage location sang CLI HTTP API. Native folder picker vẫn ở Tauri. Inbox, mail, publishing, media, cleanup và các Tauri command khác vẫn còn đường cũ và phải chuyển theo từng vertical slice; chưa được coi là đã migrate. Tauri bundle `binaries/lumina-<target-triple>`; capability chỉ cho phép spawn đúng sidecar với subcommand `serve` (JSONL compatibility) hoặc `serve-http`. HTTP envelope có schema version, command allowlist và DTO từ chối field không xác định.
+Desktop dùng client HTTP cho các lệnh nghiệp vụ và IPC của Tauri cho thao tác cửa sổ, chọn thư mục và tích hợp hệ điều hành. Xem [kiến trúc ứng dụng](../ARCHITECTURE.md) để biết phạm vi của từng kênh.
 
 MCP tìm sản phẩm là dịch vụ do CLI của app quản lý, không cấu hình theo provider/model. Dịch vụ chạy Playwright MCP với một hồ sơ bền riêng cho mỗi sàn. Người dùng đăng nhập trong cửa sổ hồ sơ đó; CLI chỉ đọc response body của request thuộc miền sàn đã cho phép và trả về các trường sản phẩm đã chuẩn hóa. Không trả header, cookie hoặc response body thô.
 
-`desktop/` và `cli/` là hai package source độc lập trong cùng parent Git repository. Domain crates của desktop nằm dưới `desktop/crates/`; CLI tự sở hữu backend AI/provider/keyring và không có Cargo path dependency tới desktop. Root pnpm scripts chỉ điều phối build/package. Lệnh terminal `lumina chat` là entrypoint tương tác riêng. `lumina serve` là backend JSONL được desktop dùng; giao thức `app_ping` được giữ để tương thích.
+`desktop/` và `cli/` là hai package source độc lập trong cùng parent Git repository. Domain crates của desktop nằm dưới `desktop/crates/`; CLI tự sở hữu backend AI/provider/keyring và không có Cargo path dependency tới desktop. Root pnpm scripts chỉ điều phối build/package. Lệnh terminal `lumina chat` là entrypoint tương tác riêng. `lumina serve` là giao diện JSONL cho client dòng lệnh; giao thức `app_ping` được giữ để tương thích.
 
 ## 4. Luồng chính
 
@@ -116,15 +116,12 @@ Giữ single-instance hoặc khóa scheduler trên DB. Kiểm schema và vault; 
 desktop/src/             React UI, shell, routes và features
 desktop/src-tauri/       Tauri host, capabilities, Rust services và packaging
 desktop/workers/         worker process và connector boundary
-cli/src/main.rs          Lumina terminal REPL + JSONL sidecar
+cli/src/main.rs          Điểm vào của CLI
+cli/src/bootstrap.rs     Chọn chế độ terminal, JSONL hoặc HTTP
 cli/Cargo.toml           CLI package độc lập, không phụ thuộc source desktop
 desktop/crates/          store và domain crates của desktop
 tests/                   integration, fixtures và native checks
 ```
-
-Mục AI mở hoặc focus cửa sổ native `ai-chat` chạy AIWorkspace riêng. Web mode
-giữ trang AI inline. Cửa sổ desktop chat khởi chạy Lumina CLI sidecar qua
-capability shell có scope; JSONL đi qua stdin/stdout.
 
 ## 6. Đề xuất cấu trúc triển khai
 

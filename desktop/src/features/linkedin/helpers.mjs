@@ -24,9 +24,9 @@ export function messageText(message) {
 
 /** Icon kind for a message with no text of its own. */
 export function messageKind(message) {
-  if ((message.text ?? '').trim()) return undefined;
+  if ((message.text ?? '').trim()) return null;
   const first = (message.attachments ?? []).find((attachment) => attachment.kind !== 'other');
-  return first ? first.kind : undefined;
+  return first ? first.kind : null;
 }
 
 export function sortConversations(list) {

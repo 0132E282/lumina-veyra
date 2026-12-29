@@ -1,5 +1,6 @@
+import { CliDisconnectButton } from '@/features/settings/CliConnection';
 import { ui } from '@/components/ui';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
+import { requestLuminaCli } from '@/shared/luminaCli';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createContext, useContext, useEffect, useState, type PropsWithChildren } from 'react';
@@ -100,24 +101,9 @@ function Gate({ children }: PropsWithChildren) {
   if (status?.user)
     return <IdentityContext.Provider value={{ user: status.user, signOut }}>{children}</IdentityContext.Provider>;
 
-  return (
-    <main className={screen}>
-      <img className="size-16" src="/logo.svg" alt="" />
-      <h1 className="m-0 text-2xl leading-[1.3] font-bold text-[#101828] dark:text-(--ink)">Veyra AI</h1>
-      {!status && !error && <p role="status">Đang kiểm tra đăng nhập…</p>}
-      {!status && error && (
-        <button type="button" className={ui.btnPrimary} onClick={() => void load()}>
-          Thử lại
-        </button>
-      )}
-      {status && !status.configured && (
-        <p className="m-0 max-w-[460px]" role="alert">
-          Chưa cấu hình đăng nhập Google. Hãy đặt <code>GOOGLE_CLIENT_ID</code> và <code>GOOGLE_CLIENT_SECRET</code>{' '}
-          (OAuth client loại Desktop) trong tệp <code>.env</code> ở thư mục dự án hoặc trong biến môi trường, rồi mở lại
-          ứng dụng.
-        </p>
-      )}
-      {status?.configured && (
+  function renderSignInForm() {
+    return (
+      status?.configured && (
         <>
           <p className="m-0">Đăng nhập để sử dụng ứng dụng.</p>
           <button type="button" className={googleButton} disabled={busy} onClick={() => void signIn()}>
@@ -136,12 +122,42 @@ function Gate({ children }: PropsWithChildren) {
             </button>
           )}
         </>
+      )
+    );
+  }
+
+  function renderLoadingStatus() {
+    return (
+      <>
+        {!status && !error && <p role="status">Đang kiểm tra đăng nhập…</p>}
+        {!status && error && (
+          <button type="button" className={ui.btnPrimary} onClick={() => void load()}>
+            Thử lại
+          </button>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <main className={screen}>
+      <img className="size-16" src="/logo.svg" alt="" />
+      <h1 className="m-0 text-2xl leading-[1.3] font-bold text-[#101828] dark:text-(--ink)">Veyra AI</h1>
+      {renderLoadingStatus()}
+      {status && !status.configured && (
+        <p className="m-0 max-w-[460px]" role="alert">
+          Chưa cấu hình đăng nhập Google. Hãy đặt <code>GOOGLE_CLIENT_ID</code> và <code>GOOGLE_CLIENT_SECRET</code>{' '}
+          (OAuth client loại Desktop) trong mục <code>[env]</code> của <code>cli/configs/local.toml</code> hoặc trong
+          biến môi trường, rồi khởi động lại CLI và mở lại ứng dụng.
+        </p>
       )}
+      {renderSignInForm()}
       {error && (
         <p className="m-0 max-w-[460px] text-[#b42318] dark:text-[#ff9595]" role="alert">
           {error}
         </p>
       )}
+      <CliDisconnectButton />
     </main>
   );
 }

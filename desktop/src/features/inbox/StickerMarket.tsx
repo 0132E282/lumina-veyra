@@ -11,7 +11,7 @@ import {
 } from '@/features/inbox/stickers';
 
 // Giữ trong bộ nhớ để mở lại không tải nữa.
-let sectionsCache: StickerSection[] | undefined;
+let sectionsCache: StickerSection[] | null = null;
 const packs = new Map<string, StickerPack>();
 
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
@@ -19,7 +19,7 @@ const message = (problem: unknown) => (problem instanceof Error ? problem.messag
 export function StickerMarket({ api }: { api: Pick<StickerApi, 'store' | 'pack'> }) {
   const [sections, setSections] = useState(sectionsCache);
   const [mine, setMine] = useState(savedPacks);
-  const [open, setOpen] = useState<StickerPack>();
+  const [open, setOpen] = useState<StickerPack | null>(null);
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -73,11 +73,11 @@ export function StickerMarket({ api }: { api: Pick<StickerApi, 'store' | 'pack'>
     </div>
   );
 
-  return (
-    <main className="box-border flex h-screen min-h-0 w-full flex-col bg-(--surface) text-(--ink)">
+  function renderPackActions() {
+    return (
       <header className="flex flex-wrap items-center gap-3 border-b border-(--line) px-6 py-4">
         {open && (
-          <button type="button" className={ui.btnSecondary} onClick={() => setOpen(undefined)}>
+          <button type="button" className={ui.btnSecondary} onClick={() => setOpen(null)}>
             ← Chợ
           </button>
         )}
@@ -98,6 +98,11 @@ export function StickerMarket({ api }: { api: Pick<StickerApi, 'store' | 'pack'>
           </button>
         )}
       </header>
+    );
+  }
+  return (
+    <main className="box-border flex h-screen min-h-0 w-full flex-col bg-(--surface) text-(--ink)">
+      {renderPackActions()}
       <div className="min-h-0 flex-1 overflow-auto px-6 py-4">
         {error && (
           <p className="mt-0 text-sm text-[#d54646]" role="alert">

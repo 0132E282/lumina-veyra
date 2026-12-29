@@ -1,0 +1,14 @@
+{
+  "name": "lumina-cli-workers",
+  "private": true,
+  "scripts": {
+    "build:workers": "npm run build:telegram-worker && npm run build:zalo-worker && npm run build:facebook-worker",
+    "build:telegram-worker": "esbuild workers/personal/telegram/worker.mjs --bundle --platform=node --target=node20 --outfile=workers/personal/telegram/dist/worker.cjs",
+    "build:zalo-worker": "esbuild workers/personal/zalo/src/adapter.ts --format=esm --platform=node --target=es2022 --outfile=workers/personal/zalo/dist/adapter.js",
+    "build:facebook-worker": "esbuild workers/personal/facebook/worker.cjs --bundle --platform=node --target=node20 --outfile=workers/personal/facebook/dist/worker.cjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "teleproto": "1.237.1"
+  }
+}

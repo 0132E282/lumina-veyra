@@ -1,5 +1,5 @@
 import { ui } from '@/components/ui';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
+import { requestLuminaCli } from '@/shared/luminaCli';
 import { blobToBase64 } from '@/features/media/gen';
 import type { VideoProject } from '@/project';
 import { useEffect, useState } from 'react';
@@ -45,7 +45,7 @@ export function ExportDialog({ project, onClose }: { project: VideoProject; onCl
         'video_export_start',
         { requestId, title: project.title, aspectRatio: project.aspectRatio, clips: payload },
         5 * 60_000,
-        '/v1/video-export',
+        'videoExport',
       );
       for (;;) {
         await new Promise((resolve) => setTimeout(resolve, 600));
@@ -123,7 +123,7 @@ export function ExportDialog({ project, onClose }: { project: VideoProject; onCl
                 type="button"
                 className={ui.btnSecondary}
                 onClick={() => {
-                  if (path) void requestLuminaCli('reveal_export', { path }).catch(() => undefined);
+                  if (path) void requestLuminaCli('reveal_export', { path }).catch(() => {});
                 }}
               >
                 Mở thư mục

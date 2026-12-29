@@ -1,5 +1,5 @@
 import { invoke } from '@/features/zalo/transport';
-import { invoke as cliInvoke, listen } from '@/features/ai/cliBridge';
+import { invoke as cliInvoke, listen } from '@/shared/cliBridge';
 
 export const emojis = ['👍', '❤️', '😂', '😮', '😢', '😡'] as const;
 export type ReactionScope = { channel: 'messenger' | 'zalo'; account: string; threadId: string; group: boolean };
@@ -50,7 +50,7 @@ function update(target: ReactionTarget, actor: string, emoji: string) {
 export function receiveReaction(account: string, event: ReactionEvent) {
   const { requestId, threadId, group, messageId, actor, emoji } = event;
   if (requestId) waiting.get(requestId)?.(event.type === 'reaction');
-  else if (account && threadId && messageId && actor && emoji !== undefined) {
+  else if (account && threadId && messageId && actor && emoji != null) {
     update({ channel: 'zalo', account, threadId, group: !!group, messageId }, actor, emoji);
   }
 }
@@ -62,7 +62,7 @@ export async function react(target: ReactionTarget, emoji: string) {
       ? await listen<{ request: string; ok: boolean }>('messenger-reaction', ({ payload }) =>
           waiting.get(payload.request)?.(payload.ok),
         )
-      : undefined;
+      : null;
   try {
     const ok = await new Promise<boolean>((resolve) => {
       const timeout = setTimeout(() => resolve(false), 10000);

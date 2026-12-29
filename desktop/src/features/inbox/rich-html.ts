@@ -8,6 +8,10 @@ function walk(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return escapeHtml(node.textContent ?? '');
   if (!(node instanceof HTMLElement)) return '';
   const inner = Array.from(node.childNodes).map(walk).join('');
+  return serializeElement(node, inner);
+}
+
+function serializeElement(node: HTMLElement, inner: string): string {
   const tag = node.tagName;
   if (tag === 'BR') return '<br>';
   if (tag === 'DIV') return `<p>${inner || '<br>'}</p>`;

@@ -1,5 +1,6 @@
+import { appConfig } from '../../shared/config.ts';
 export async function googleChat(key: string, text: string, signal: AbortSignal) {
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+  const response = await fetch(appConfig.urls.googleInteractions, {
     method: 'POST',
     redirect: 'error',
     signal,
@@ -13,8 +14,7 @@ export async function googleChat(key: string, text: string, signal: AbortSignal)
   };
   const answer =
     result.steps
-      ?.filter((step) => step.type === 'model_output')
-      .flatMap((step) => step.content ?? [])
+      ?.flatMap((step) => (step.type === 'model_output' ? (step.content ?? []) : []))
       .filter((item) => item.type === 'text')
       .map((item) => item.text ?? '')
       .join('\n') ?? '';

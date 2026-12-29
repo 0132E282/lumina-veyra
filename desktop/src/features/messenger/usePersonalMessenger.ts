@@ -8,7 +8,7 @@ import {
   type PersonalThreads,
 } from '@/features/messenger/personalApi';
 import { historyKey, mergeHistory, trimCache } from '@/features/messenger/personalHistory';
-import { invoke, listen } from '@/features/ai/cliBridge';
+import { invoke, listen } from '@/shared/cliBridge';
 import { isTauri } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -21,6 +21,15 @@ export type PersonalSlot = { slot: string; id?: string | null; name: string; ava
 type SlotList = PersonalThreads & { seen: number };
 type OpenChat = PersonalChat & { slot: string };
 type Outgoing = { slot: string; id: string; text: string; at: number; prior: number; failed: boolean };
+
+function cacheAvatars(cache: Map<string, string>, slot: string, full: PersonalThreads) {
+  if (full.account.avatar) cache.set(`${slot}|self`, full.account.avatar);
+  for (const thread of full.threads) if (thread.avatar) cache.set(`${slot}|${thread.id}`, thread.avatar);
+}
+
+function fetchError(failure: unknown, fallback: string) {
+  return failure instanceof Error ? failure.message : fallback;
+}
 
 // Personal Messenger state for every account. Lists and chats are read from and written through the app's loopback HTTP API (personalApi.ts);
 // every call names its slot, and anything cached (avatars, the open chat, a message being sent) is keyed by the slot so accounts never mix.
@@ -53,8 +62,7 @@ export function usePersonalMessenger() {
       ) {
         const full = await fetchPersonalThreads(slot, true);
         if (version !== session.current) return;
-        if (full.account.avatar) cache.set(`${slot}|self`, full.account.avatar);
-        for (const thread of full.threads) if (thread.avatar) cache.set(`${slot}|${thread.id}`, thread.avatar);
+        cacheAvatars(cache, slot, full);
         next = full;
       }
       const merged: SlotList = {
@@ -67,10 +75,10 @@ export function usePersonalMessenger() {
           ? { ...prev, [slot]: { ...prev[slot]!, seen: merged.seen } }
           : { ...prev, [slot]: merged },
       );
-      setListStates((prev) => prev[slot] === 'ready' ? prev : { ...prev, [slot]: 'ready' });
+      setListStates((prev) => (prev[slot] === 'ready' ? prev : { ...prev, [slot]: 'ready' }));
     } catch {
       if (version !== session.current) return;
-      setListStates((prev) => prev[slot] === 'error' ? prev : { ...prev, [slot]: 'error' });
+      setListStates((prev) => (prev[slot] === 'error' ? prev : { ...prev, [slot]: 'error' }));
     }
   }, []);
 
@@ -101,7 +109,7 @@ export function usePersonalMessenger() {
     } catch (failure) {
       if (request !== requestId.current) return;
       setLoading(null);
-      setError(failure instanceof Error ? failure.message : 'Không đọc được hội thoại.');
+      setError(fetchError(failure, 'Không đọc được hội thoại.'));
     }
   }, []);
 
@@ -249,7 +257,7 @@ export function usePersonalMessenger() {
         return true;
       } catch (failure) {
         setOutgoing((current) => (current === item ? { ...item, failed: true } : current));
-        if (shown()) setError(failure instanceof Error ? failure.message : 'Không gửi được tin nhắn.');
+        if (shown()) setError(fetchError(failure, 'Không gửi được tin nhắn.'));
         return false;
       }
     },
@@ -266,7 +274,7 @@ export function usePersonalMessenger() {
         setError(null);
         return true;
       } catch (failure) {
-        setError(failure instanceof Error ? failure.message : 'Không gửi được tệp.');
+        setError(fetchError(failure, 'Không gửi được tệp.'));
         return false;
       }
     },

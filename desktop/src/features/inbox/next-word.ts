@@ -45,13 +45,18 @@ function runs(text: string): { runs: string[][]; tokens: number } | null {
 }
 
 /** Vượt giới hạn thì bỏ các cặp/từ ít dùng nhất (cùng số lần thì bỏ cái học trước) cho tới 90% giới hạn. */
+function pairsByFrequency(model: NextWordModel) {
+  const all: [string, string, number][] = [];
+  for (const [prev, nexts] of Object.entries(model.bi))
+    for (const [next, count] of Object.entries(nexts)) all.push([prev, next, count]);
+  all.sort((a, b) => a[2] - b[2]);
+  return all;
+}
+
 function prune(model: NextWordModel) {
   const target = Math.floor(MAX_PAIRS * 0.9);
   if (model.pairs > MAX_PAIRS) {
-    const all: [string, string, number][] = [];
-    for (const [prev, nexts] of Object.entries(model.bi))
-      for (const [next, count] of Object.entries(nexts)) all.push([prev, next, count]);
-    all.sort((a, b) => a[2] - b[2]);
+    const all = pairsByFrequency(model);
     for (const [prev, next] of all.slice(0, all.length - target)) {
       const nexts = model.bi[prev]!;
       delete nexts[next];
@@ -59,6 +64,10 @@ function prune(model: NextWordModel) {
     }
     model.pairs = target;
   }
+  pruneWords(model, target);
+}
+
+function pruneWords(model: NextWordModel, target: number) {
   if (model.words > MAX_PAIRS) {
     const words = Object.entries(model.uni).sort((a, b) => a[1] - b[1]);
     for (const [word] of words.slice(0, words.length - target)) delete model.uni[word];
@@ -104,13 +113,17 @@ export function suggestNext(model: NextWordModel, textBeforeCaret: string): stri
   const text = norm(textBeforeCaret);
   if (!text.trim() || text.endsWith('\n')) return null;
   if (/\s$/u.test(text)) {
-    const last = text.trimEnd().split(/\s+/).pop()!;
-    if (!WORD.test(last)) return null;
-    const nexts = model.bi[last];
-    return nexts ? best(Object.entries(nexts), () => true) : null;
+    return nextAfterWord(model, text);
   }
   const prefix = text.split(/\s+/).pop()!;
   if (prefix.length < 2 || !WORD.test(prefix)) return null;
   const word = best(Object.entries(model.uni), (w) => w.length > prefix.length && w.startsWith(prefix));
   return word ? word.slice(prefix.length) : null;
+}
+
+function nextAfterWord(model: NextWordModel, text: string) {
+  const last = text.trimEnd().split(/\s+/).pop()!;
+  if (!WORD.test(last)) return null;
+  const nexts = model.bi[last];
+  return nexts ? best(Object.entries(nexts), () => true) : null;
 }

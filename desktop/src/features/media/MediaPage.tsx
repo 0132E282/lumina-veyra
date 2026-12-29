@@ -28,7 +28,7 @@ export function MediaPage({ assets }: { assets: MediaAssetView[] }) {
               <button
                 type="button"
                 disabled={asset.pinned}
-                title={asset.pinned ? 'Đang được project/job sử dụng' : undefined}
+                {...(asset.pinned && { title: 'Đang được project/job sử dụng' })}
               >
                 Xóa
               </button>

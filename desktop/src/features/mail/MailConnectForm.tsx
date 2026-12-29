@@ -5,7 +5,17 @@ import { useEffect, useState } from 'react';
 
 const GOOGLE_CLIENT_KEY = 'mail-google-client-id'; // not secret; the secret and the tokens stay in the OS keychain
 
-// Mail sign-in: Google only. The Client ID and secret normally come from the environment (.env); otherwise the form asks for them.
+function rememberClientId(id: string) {
+  if (id) {
+    try {
+      localStorage.setItem(GOOGLE_CLIENT_KEY, id);
+    } catch {
+      /* Storage is optional. */
+    }
+  }
+}
+
+// Mail sign-in: Google only. The Client ID and secret normally come from the environment (cli/configs/local.toml); otherwise the form asks for them.
 export function MailConnectForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const [fromEnv, setFromEnv] = useState(false);
   const [clientId, setClientId] = useState(() => localStorage.getItem(GOOGLE_CLIENT_KEY) ?? '');
@@ -19,27 +29,25 @@ export function MailConnectForm({ onDone, onCancel }: { onDone: () => void; onCa
         .catch(() => {});
   }, []);
 
+  function loginProblem(id: string) {
+    if (!fromEnv && !id.endsWith('.apps.googleusercontent.com'))
+      return 'Client ID có dạng …apps.googleusercontent.com.';
+    if (!fromEnv && !clientSecret.trim()) return 'Nhập Client secret.';
+    return '';
+  }
+
   async function signIn() {
     const id = fromEnv ? '' : clientId.trim();
-    if (!fromEnv && !id.endsWith('.apps.googleusercontent.com')) {
-      setError('Client ID có dạng …apps.googleusercontent.com.');
-      return;
-    }
-    if (!fromEnv && !clientSecret.trim()) {
-      setError('Nhập Client secret.');
+    const problem = loginProblem(id);
+    if (problem) {
+      setError(problem);
       return;
     }
     setBusy(true);
     setError('');
     try {
       await connectGoogleMail(id, fromEnv ? '' : clientSecret.trim());
-      if (id) {
-        try {
-          localStorage.setItem(GOOGLE_CLIENT_KEY, id);
-        } catch {
-          /* Storage is optional. */
-        }
-      }
+      rememberClientId(id);
       setClientSecret('');
       onDone();
     } catch (error) {
@@ -76,7 +84,7 @@ export function MailConnectForm({ onDone, onCancel }: { onDone: () => void; onCa
           <p className="m-0 text-xs leading-normal text-(--muted)">
             Cần OAuth Client ID loại <strong>Ứng dụng máy tính</strong> tạo trong Google Cloud Console (bật Gmail API,
             thêm email của bạn vào người dùng thử). Có thể đặt sẵn <code>GOOGLE_CLIENT_ID</code> và{' '}
-            <code>GOOGLE_CLIENT_SECRET</code> trong <code>.env</code>.
+            <code>GOOGLE_CLIENT_SECRET</code> trong <code>cli/configs/local.toml</code>.
           </p>
           <label htmlFor="mail-google-client-id">Client ID</label>
           <input

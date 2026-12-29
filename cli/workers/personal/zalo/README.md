@@ -36,11 +36,10 @@ Acceptance evidence goes to tests/native/zalo-acceptance.md (all rows currently 
 
 ## Running the prototype in development
 
-Install Node 18 or newer and run `npm install --prefix cli/workers/personal/zalo` from the
-project root, then start the desktop development build. Node must be on the service
-process PATH. The ignored `dist/adapter.js` is generated from `src/adapter.ts` by the
-desktop package's `build:zalo-worker` script. Packaged
-builds report that this connector is unavailable.
+From the CLI directory, run `npm ci`, `npm ci --prefix workers/personal/zalo`,
+and `npm run build:zalo-worker`. Start the debug CLI with `cargo run -- serve-http`.
+Node.js must be on its PATH. The build creates `dist/adapter.js` from
+`src/adapter.ts`. Release binaries report that the prototype is unavailable.
 
 The prototype caches collected conversations and text messages in the application's
 local SQLite store, scoped by the provider account ID; it never stores session cookies
@@ -67,14 +66,18 @@ the directory also restricts access to SQLite WAL/SHM files. On Windows the dire
 inherits its parent ACL; an explicit Windows ACL has not been implemented or verified.
 
 After connection it requests up to 500
-group memberships and fetches names in batches of 50. Selecting a group requests one
-page of up to 50 recent messages; only text messages are shown and history may be
-filtered or incomplete. At connection and on manual refresh the listener requests recent direct and group messages.
-Repeated cursors, timeouts and the 20-page limit stop each pass. The provider may return no earlier history.
+group memberships and fetches names in batches of 50. Selecting a group paginates its
+available cloud history in batches of up to 50, stopping when the provider reports no
+older messages or when the cursor fails to advance. At connection and on manual refresh
+the listener requests recent direct and group messages; repeated cursors and timeouts
+can leave that pass partial.
 
-The separate phone sync button requests the last 14 days for the active account through zca-js.
-The user may need to approve on the phone. Only personal messages with resolved identities and
-global ids are imported into the account's SQLite cache. Existing rows are preserved.
+The phone sync action asks the active account's phone for all history exposed by the
+provider, for direct and group conversations. The user may need to approve on the phone.
+Only messages with stable numeric global or client IDs are imported into that account's
+SQLite cache. Existing rows are preserved and duplicates are skipped. Provider partition
+errors, unresolved direct identities, or messages no longer available on the phone can
+leave the imported history partial.
 Recognized media are shown as labels. The phone transfer can include other conversations,
 which are discarded by the worker. No provider module is redistributed. The worker verifies
 the downloaded WebAssembly with a pinned SHA-256 digest before loading it. The postinstall

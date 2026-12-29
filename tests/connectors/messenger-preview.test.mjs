@@ -9,9 +9,9 @@ test('The list uses the open chat’s last message and time until its source cha
   assert.equal(last.preview, ':))');
   assert.equal(last.timestamp, 2);
   assert.equal(personalPreview(thread, null, last), last);
-  assert.equal(personalPreview({ ...thread, preview: 'new' }, chat, last), undefined);
-  assert.equal(personalPreview({ ...thread, id: '123' }, chat), undefined);
-  assert.equal(personalPreview(thread, { ...chat, pending: true }), undefined);
+  assert.equal(personalPreview({ ...thread, preview: 'new' }, chat, last), null);
+  assert.equal(personalPreview({ ...thread, id: '123' }, chat), null);
+  assert.equal(personalPreview(thread, { ...chat, pending: true }), null);
   chat.messages.push({ self: true, hasImage: true, text: '', at: 3 });
   assert.equal(personalPreview(thread, chat).preview, 'Bạn: [Ảnh]');
 });

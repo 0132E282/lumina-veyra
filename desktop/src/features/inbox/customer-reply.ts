@@ -17,12 +17,12 @@ export const titles = [
 ] as const;
 export const selves = ['em', 'mình', 'tao', 'tôi', 'tớ', 'anh', 'chị', 'con', 'cháu', 'ba', 'mẹ'] as const;
 type Address = string;
-export type Pronouns = { recipient?: string; selfName?: string };
+export type Pronouns = { recipient?: string | null; selfName?: string | null };
 export const pronounLimit = 40;
 
 // Free-typed title: strip control characters, collapse spaces, cap length; empty means automatic.
-export function cleanPronoun(value: unknown): string | undefined {
-  if (typeof value !== 'string') return;
+export function cleanPronoun(value: unknown) {
+  if (typeof value !== 'string') return null;
   const text = value
     .normalize('NFC')
     .replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, ' ')
@@ -30,32 +30,32 @@ export function cleanPronoun(value: unknown): string | undefined {
     .trim()
     .slice(0, pronounLimit)
     .trim();
-  return text || undefined;
+  return text || null;
 }
 
-export function requestedAddress(prompt: string): Address | undefined {
+export function requestedAddress(prompt: string) {
   const line = normalize(prompt)
     .split(/\r?\n/)
     .find((line) => !line.includes('=>') && /^(?:gọi|xưng hô)/.test(line));
-  return line?.match(
-    /^(?:gọi|xưng hô)(?: khách| người nhắn)?(?: bằng| là)?[ :]+(mày|bạn|anh|chị|em)(?=[ .,!?]|$)/u,
-  )?.[1] as Address | undefined;
+  return (
+    line?.match(/^(?:gọi|xưng hô)(?: khách| người nhắn)?(?: bằng| là)?[ :]+(mày|bạn|anh|chị|em)(?=[ .,!?]|$)/u)?.[1] ??
+    null
+  );
 }
 
 // Use explicit titles, never infer a person's gender from a bare name or a photo.
-export function customerAddress(gender: Gender | undefined, name: string, nickname: string): Address | undefined {
+export function customerAddress(gender: Gender | null = null, name: string, nickname: string) {
   if (gender === 'male') return 'anh';
   if (gender === 'female') return 'chị';
-  const titles = [name, nickname].map(
-    (value) =>
-      value
-        .trim()
-        .toLowerCase()
-        .match(/^(anh|chị)\s+\p{L}/u)?.[1],
-  );
-  if (titles.includes('anh') && titles.includes('chị')) return;
-  if (titles.includes('anh')) return 'anh';
-  if (titles.includes('chị')) return 'chị';
+  const title = (value: string) =>
+    value
+      .trim()
+      .toLowerCase()
+      .match(/^(anh|chị)\s+\p{L}/u)?.[1];
+  const primary = title(name);
+  const alias = title(nickname);
+  if (primary && alias && primary !== alias) return null;
+  return primary ?? alias ?? null;
 }
 
 function normalize(text: string) {
@@ -69,40 +69,53 @@ function normalize(text: string) {
 // Customer replies are selected locally. Never treat free-form instructions or
 // model output as evidence, even if they contain a plausible quote.
 export function checkedCustomerReply(
-  address: Address | undefined,
+  address: Address | null = null,
   message: string,
   sources: string[],
   prefs: Pronouns = {},
 ) {
   address = prefs.recipient ?? requestedAddress(sources[0] ?? '') ?? address;
-  if (!address) return;
+  if (!address) return null;
   const question = normalize(message);
-  if (!question || /[\r\n]/u.test(question)) return;
+  if (!question || /[\r\n]/u.test(question)) return null;
+  const self = prefs.selfName ?? (['anh', 'chị'].includes(address) ? 'em' : null);
+  return greeting(question, address, self) ?? templateAnswer(question, sources, address, self);
+}
+
+function greeting(question: string, address: string, self: string | null) {
   const formal = ['anh', 'chị', 'ba', 'mẹ', 'ông', 'bà', 'cô', 'chú'].includes(address);
-  const self = prefs.selfName ?? (['anh', 'chị'].includes(address) ? 'em' : undefined);
   const verb = /^(?:xin chào|chào|alo|hello|hi)(?: em)?(?: ạ)?[!.]*$/u.test(question)
     ? 'chào'
     : /^(?:cảm ơn|cám ơn|thanks)(?: em)?(?: ạ)?[!.]*$/u.test(question)
       ? 'cảm ơn'
-      : undefined;
+      : null;
   if (verb) {
     const body = (self ? self + ' ' : '') + verb + ' ' + address;
     return formal ? 'Dạ ' + body + ' ạ!' : body[0]!.toUpperCase() + body.slice(1) + '!';
   }
 
-  let answer: string | undefined;
+  return null;
+}
+
+function templateAnswer(question: string, sources: string[], address: string, self: string | null) {
+  let answer: string | null = null;
   for (const source of sources) {
     for (const line of source.split(/\r?\n/u)) {
       const [key, value, extra] = line.split('=>');
-      if (value === undefined || normalize(key!) !== question) continue;
+      if (value == null || normalize(key!) !== question) continue;
       const template = value.trim().normalize('NFC');
       const text = template.replaceAll('{khách}', address).replaceAll('{xưng}', self ?? '{xưng}');
-      if (extra !== undefined || !text || /[{}]/u.test(text) || (answer && answer !== text)) return;
-      const words: string[] = normalize(template).match(/\p{L}+/gu) ?? [];
-      if (['anh', 'chị'].some((word) => word !== address && word !== self && words.includes(word))) return;
-      if (/không (biết|rõ|chắc|đủ thông tin)|thiếu thông tin|chưa (biết|rõ|có thông tin)/iu.test(text)) return;
+      if (extra != null || !text || /[{}]/u.test(text) || (answer && answer !== text)) return null;
+      if (!matchesCustomerTone(template, text, address, self)) return null;
       answer = text;
     }
   }
   return answer;
+}
+
+function matchesCustomerTone(template: string, text: string, address: string, self: string | null) {
+  const words: string[] = normalize(template).match(/\p{L}+/gu) ?? [];
+  if (['anh', 'chị'].some((word) => word !== address && word !== self && words.includes(word))) return false;
+  if (/không (biết|rõ|chắc|đủ thông tin)|thiếu thông tin|chưa (biết|rõ|có thông tin)/iu.test(text)) return false;
+  return true;
 }

@@ -9,14 +9,19 @@
     "desktop:build:mac": "pnpm --dir desktop run desktop:build:mac",
     "desktop:build:win": "pnpm --dir desktop run desktop:build:win",
     "app:update": "pnpm run desktop:build",
-    "build": "pnpm --dir desktop run build",
+    "build": "pnpm run build:cli && pnpm --dir desktop run build",
     "typecheck": "pnpm --dir desktop run typecheck",
     "dev": "pnpm --dir desktop run desktop:dev",
     "veyra": "cargo run --quiet --manifest-path cli/Cargo.toml --bin lumina -- chat",
     "dev:web": "pnpm --dir desktop run dev",
     "cli": "cargo run --manifest-path cli/Cargo.toml --bin lumina --",
-    "build:cli": "node desktop/scripts/build-lumina-sidecar.mjs",
-    "build:cli:release": "node desktop/scripts/build-lumina-sidecar.mjs --release"
+    "build:cli": "cargo build --manifest-path cli/Cargo.toml --bin lumina",
+    "build:cli:release": "cargo build --manifest-path cli/Cargo.toml --bin lumina --release",
+    "start:cli": "cargo run --manifest-path cli/Cargo.toml --bin lumina -- serve-http",
+    "start:desktop": "pnpm --dir desktop run desktop",
+    "start": "pnpm run start:desktop"
   },
-  "workspaces": ["desktop"]
+  "workspaces": [
+    "desktop"
+  ]
 }

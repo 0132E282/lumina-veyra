@@ -85,23 +85,26 @@ const isUnusedProject = (project: VideoProject) =>
   !project.characterDescription &&
   !project.settingDescription;
 
+function sceneProgress(scenes: SceneClip[]) {
+  const made = scenes.filter((scene) => scene.video).length;
+  return `${scenes.length} video${made ? ` (${made} đã tạo)` : ''}`;
+}
+
 function projectProgress(project: VideoProject): string {
-  const made = project.scenes?.filter((scene) => scene.video).length ?? 0;
   const parts: string[] = [];
-  if (project.scenes?.length) parts.push(`${project.scenes.length} video${made ? ` (${made} đã tạo)` : ''}`);
+  if (project.scenes?.length) parts.push(sceneProgress(project.scenes));
   if (project.script) parts.push('kịch bản');
   if (project.characterDescription || project.referenceAssets?.some((asset) => asset.role === 'character'))
     parts.push('nhân vật');
   if (project.settingDescription || project.referenceAssets?.some((asset) => asset.role === 'setting'))
     parts.push('bối cảnh');
-  if (parts.length) return parts.join(' · ');
-  return project.brief ? 'Brief đã lưu' : 'Chưa có yêu cầu';
+  return parts.join(' · ') || (project.brief ? 'Brief đã lưu' : 'Chưa có yêu cầu');
 }
 
 const VOICES = [{ value: 'Linh', label: 'Linh (tiếng Việt)' }];
 /** Giọng lồng tiếng đang dùng: mặc định Linh, "off" là tắt. */
-const activeVoice = (project: VideoProject): string | undefined =>
-  project.voice === 'off' ? undefined : project.voice || VOICES[0]!.value;
+const activeVoice = (project: VideoProject): string =>
+  project.voice === 'off' ? '' : project.voice || VOICES[0]!.value;
 
 function makeProject(title = 'Project video mới'): VideoProject {
   const now = Date.now();
@@ -129,7 +132,7 @@ function MainApp() {
   const [activeProject, setActiveProject] = useState<VideoProject | null>(null);
   const activeProjectRef = useRef<VideoProject | null>(null);
   const projectSaveQueue = useRef<Promise<void>>(Promise.resolve());
-  const [aiStart, setAIStart] = useState<AIStart>();
+  const [aiStart, setAIStart] = useState<AIStart | null>(null);
   const [screen, setScreen] = useState<Screen>('inbox');
   // Bấm thẻ thông báo tin mới: về màn hộp thư; hộp thư tự chọn đúng hội thoại.
   useEffect(() => {
@@ -170,12 +173,9 @@ function MainApp() {
   }
 
   function persistProject(project: VideoProject): Promise<void> {
-    const write = projectSaveQueue.current.catch(() => undefined).then(() => saveProject(project));
-    projectSaveQueue.current = write.then(
-      () => undefined,
-      () => undefined,
-    );
-    return write.then(() => undefined);
+    const write = projectSaveQueue.current.then(() => saveProject(project));
+    projectSaveQueue.current = write.catch(() => {});
+    return write;
   }
 
   useEffect(() => {
@@ -266,6 +266,9 @@ function MainApp() {
     const currentProject = activeProjectRef.current;
     if (!currentProject) return;
     const updatedProject = { ...currentProject, ...changes, updatedAt: Date.now() };
+    for (const field of ['audience', 'style', 'font', 'voice'] as const) {
+      if (changes[field] === '') delete updatedProject[field];
+    }
     activeProjectRef.current = updatedProject;
     setActiveProject(updatedProject);
     setSaveState('saving');
@@ -323,15 +326,7 @@ function MainApp() {
           </span>
           <Icon name="chevron" />
         </button>
-        <span className="flex h-8 flex-none items-center gap-1.5 rounded-lg border border-(--line) bg-white px-2.5 py-[5px] text-[13px] whitespace-nowrap text-[#1d2433] @max-[700px]:gap-0 @max-[700px]:p-2 @max-[700px]:text-[0px]">
-          <span
-            className={
-              'size-[9px] rounded-full ' +
-              (saveState === 'saving' ? 'bg-[#bd8b45]' : saveState === 'error' ? 'bg-(--danger)' : 'bg-[#25a45b]')
-            }
-          />
-          {saveState === 'saving' ? 'Đang lưu…' : saveState === 'error' ? 'Chưa lưu được' : 'Đã lưu'}
-        </span>
+        {renderProjectStatus(saveState)}
       </div>
       <div className="flex flex-none flex-nowrap items-center gap-2">
         <button
@@ -350,6 +345,104 @@ function MainApp() {
       </div>
     </header>
   ) : null;
+
+  function renderVideoScreen() {
+    return !storageReady ? (
+      <section className={loadingState} aria-live="polite">
+        <span className="size-[21px] animate-spin rounded-full border-2 border-[#dfe4dc] border-t-[#546c58] [animation-duration:.8s]" />
+        <p>Đang mở projects trên thiết bị…</p>
+      </section>
+    ) : screen === 'projects' ? (
+      <ProjectList
+        projects={visibleProjects}
+        total={projects.length}
+        search={search}
+        onSearch={setSearch}
+        onNew={createNewProject}
+        onOpen={openProject}
+        onDelete={deleteProject}
+      />
+    ) : activeProject ? (
+      <>
+        <ProjectWorkspace topbar={workspaceTopbar} project={activeProject} onUpdate={updateProject} />
+        {exportOpen ? <ExportDialog project={activeProject} onClose={() => setExportOpen(false)} /> : null}
+      </>
+    ) : (
+      <section className={loadingState}>
+        <p>Không tìm thấy project này.</p>
+        <button
+          className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-(--blue) bg-(--blue) px-5 text-base leading-tight font-[650] text-white hover:bg-(--blue-dark) dark:bg-(--blue-dark)"
+          onClick={() => setScreen('projects')}
+          type="button"
+        >
+          Về projects
+        </button>
+      </section>
+    );
+  }
+  const screens = {
+    inbox: () => null,
+    ai: () => <AIWorkspace initial={aiStart} consume={() => setAIStart(null)} />,
+    shopping: () => <StickerMarket api={zaloStickerShop} />,
+    system: () => <SystemPage />,
+    schedule: () => <CalendarPage onGoContent={() => setScreen('content')} />,
+    content: () => <PublishingWorkspace onOpenService={openService} />,
+    settings: () => <SettingsPage initialZalo={settingsZalo} onOpenService={openService} />,
+    projects: renderVideoScreen,
+    workspace: renderVideoScreen,
+  };
+
+  function renderAppAlerts() {
+    return (
+      <>
+        {serviceError ? (
+          <div role="alert" className={storageAlert}>
+            {serviceError}
+          </div>
+        ) : null}
+        {storageError ? (
+          <div className={storageAlert} role="alert">
+            <span>{storageError}</span>
+            <button
+              type="button"
+              className="cursor-pointer border-0 bg-transparent text-[15px] text-inherit"
+              onClick={() => setStorageError(null)}
+              aria-label="Đóng thông báo"
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
+      </>
+    );
+  }
+
+  function renderProjectToast() {
+    return toast ? (
+      <div
+        className="fixed bottom-5 left-1/2 z-10 flex min-h-10 -translate-x-1/2 items-center gap-3.5 rounded-lg border border-[#d7ded5] bg-white py-0 pr-[11px] pl-[13px] text-[8px] text-[#414941] shadow-[0_8px_28px_rgba(25,35,28,.13)] max-[560px]:right-[7px] max-[560px]:left-[7px] max-[560px]:translate-x-0 max-[560px]:justify-between max-[560px]:gap-1.5 max-[560px]:text-[7px] max-[560px]:[&>span]:flex-1"
+        role="status"
+      >
+        <span>{toast}</span>
+        {deletedProject ? (
+          <button type="button" className={toastButton} onClick={undoDelete}>
+            Hoàn tác
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="cursor-pointer border-0 bg-transparent text-[15px] font-normal text-[#8b928a]"
+          onClick={() => {
+            setToast(null);
+            setDeletedProject(null);
+          }}
+          aria-label="Đóng"
+        >
+          ×
+        </button>
+      </div>
+    ) : null;
+  }
 
   return (
     <OpenAIChat.Provider
@@ -395,13 +488,7 @@ function MainApp() {
               }
         }
       >
-        {screen === 'ai' ||
-        screen === 'settings' ||
-        screen === 'inbox' ||
-        screen === 'content' ||
-        screen === 'schedule' ||
-        screen === 'system' ||
-        screen === 'shopping' ? null : screen !== 'workspace' || !activeProject || !storageReady ? (
+        {screen === 'projects' || (screen === 'workspace' && (!activeProject || !storageReady)) ? (
           <header
             className={
               topbarBase + ' h-[60px] min-h-[60px] gap-3.5 px-5 max-[900px]:flex-wrap max-[900px]:px-3 max-[900px]:py-2'
@@ -419,24 +506,7 @@ function MainApp() {
           </header>
         ) : null}
 
-        {serviceError ? (
-          <div role="alert" className={storageAlert}>
-            {serviceError}
-          </div>
-        ) : null}
-        {storageError ? (
-          <div className={storageAlert} role="alert">
-            <span>{storageError}</span>
-            <button
-              type="button"
-              className="cursor-pointer border-0 bg-transparent text-[15px] text-inherit"
-              onClick={() => setStorageError(null)}
-              aria-label="Đóng thông báo"
-            >
-              ×
-            </button>
-          </div>
-        ) : null}
+        {renderAppAlerts()}
         <Suspense
           fallback={
             <section className={loadingState} role="status">
@@ -447,7 +517,7 @@ function MainApp() {
           <main
             className="box-border h-screen min-h-0 w-full bg-white p-0 max-[920px]:h-auto max-[920px]:min-h-screen dark:bg-(--base) dark:text-(--ink)"
             hidden={screen !== 'inbox'}
-            style={screen !== 'inbox' ? { display: 'none' } : undefined}
+            {...(screen !== 'inbox' && { style: { display: 'none' } })}
           >
             <ZaloInbox
               visible={screen === 'inbox'}
@@ -457,75 +527,9 @@ function MainApp() {
               }}
             />
           </main>
-          {screen === 'inbox' ? null : screen === 'ai' ? (
-            <AIWorkspace initial={aiStart} consume={setAIStart} />
-          ) : screen === 'shopping' ? (
-            <StickerMarket api={zaloStickerShop} />
-          ) : screen === 'system' ? (
-            <SystemPage />
-          ) : screen === 'schedule' ? (
-            <CalendarPage onGoContent={() => setScreen('content')} />
-          ) : screen === 'content' ? (
-            <PublishingWorkspace onOpenService={openService} />
-          ) : screen === 'settings' ? (
-            <SettingsPage initialZalo={settingsZalo} onOpenService={openService} />
-          ) : !storageReady ? (
-            <section className={loadingState} aria-live="polite">
-              <span className="size-[21px] animate-spin rounded-full border-2 border-[#dfe4dc] border-t-[#546c58] [animation-duration:.8s]" />
-              <p>Đang mở projects trên thiết bị…</p>
-            </section>
-          ) : screen === 'projects' ? (
-            <ProjectList
-              projects={visibleProjects}
-              total={projects.length}
-              search={search}
-              onSearch={setSearch}
-              onNew={createNewProject}
-              onOpen={openProject}
-              onDelete={deleteProject}
-            />
-          ) : activeProject ? (
-            <>
-              <ProjectWorkspace topbar={workspaceTopbar} project={activeProject} onUpdate={updateProject} />
-              {exportOpen ? <ExportDialog project={activeProject} onClose={() => setExportOpen(false)} /> : null}
-            </>
-          ) : (
-            <section className={loadingState}>
-              <p>Không tìm thấy project này.</p>
-              <button
-                className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-(--blue) bg-(--blue) px-5 text-base leading-tight font-[650] text-white hover:bg-(--blue-dark) dark:bg-(--blue-dark)"
-                onClick={() => setScreen('projects')}
-                type="button"
-              >
-                Về projects
-              </button>
-            </section>
-          )}
+          {screens[screen]()}
         </Suspense>
-        {toast ? (
-          <div
-            className="fixed bottom-5 left-1/2 z-10 flex min-h-10 -translate-x-1/2 items-center gap-3.5 rounded-lg border border-[#d7ded5] bg-white py-0 pr-[11px] pl-[13px] text-[8px] text-[#414941] shadow-[0_8px_28px_rgba(25,35,28,.13)] max-[560px]:right-[7px] max-[560px]:left-[7px] max-[560px]:translate-x-0 max-[560px]:justify-between max-[560px]:gap-1.5 max-[560px]:text-[7px] max-[560px]:[&>span]:flex-1"
-            role="status"
-          >
-            <span>{toast}</span>
-            {deletedProject ? (
-              <button type="button" className={toastButton} onClick={undoDelete}>
-                Hoàn tác
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="cursor-pointer border-0 bg-transparent text-[15px] font-normal text-[#8b928a]"
-              onClick={() => {
-                setToast(null);
-                setDeletedProject(null);
-              }}
-              aria-label="Đóng"
-            >
-              ×
-            </button>
-          </div>
-        ) : null}
+        {renderProjectToast()}
       </AppLayout>
       <ChatDock />
     </OpenAIChat.Provider>
@@ -554,6 +558,20 @@ const ENGINE_LABEL: Record<VideoEngine, string> = {
   api: 'API video (Google/OpenAI)',
 };
 const ROLE_NAMES: Record<ReferenceRole, string> = { character: 'Nhân vật', setting: 'Bối cảnh', activity: 'Hoạt động' };
+
+function renderProjectStatus(saveState: string) {
+  return (
+    <span className="flex h-8 flex-none items-center gap-1.5 rounded-lg border border-(--line) bg-white px-2.5 py-[5px] text-[13px] whitespace-nowrap text-[#1d2433] @max-[700px]:gap-0 @max-[700px]:p-2 @max-[700px]:text-[0px]">
+      <span
+        className={
+          'size-[9px] rounded-full ' +
+          (saveState === 'saving' ? 'bg-[#bd8b45]' : saveState === 'error' ? 'bg-(--danger)' : 'bg-[#25a45b]')
+        }
+      />
+      {saveState === 'saving' ? 'Đang lưu…' : saveState === 'error' ? 'Chưa lưu được' : 'Đã lưu'}
+    </span>
+  );
+}
 
 function ProjectMenu({ title, onOpen, onDelete }: { title: string; onOpen: () => void; onDelete: () => void }) {
   const [open, setOpen] = useState(false);
@@ -777,6 +795,25 @@ function ProjectPlaceholder({ ratio, image }: { ratio: AspectRatio; image?: Blob
   );
 }
 
+function enabledAgent(remotion: RemotionProviders, preferred: VideoEngine): 'claude' | 'codex' | null {
+  if (!remotion.node) return null;
+  if (remotion.codex && (preferred !== 'claude' || !remotion.claude)) return 'codex';
+  return remotion.claude ? 'claude' : null;
+}
+
+function videoEngines(remotion: RemotionProviders, apiConfigured: boolean, preferredEngine: VideoEngine) {
+  const engines = [
+    ...(remotion.node && remotion.codex ? ['codex' as const] : []),
+    ...(remotion.node && remotion.claude ? ['claude' as const] : []),
+    ...(apiConfigured ? ['api' as const] : []),
+  ];
+  const engine: VideoEngine | null = engines.includes(preferredEngine) ? preferredEngine : (engines[0] ?? null);
+  const configured = engine !== null;
+  // "Tạo video cho các cảnh" of the Agent always goes through Remotion (an agent writes each scene, then it is rendered).
+  const remotionAgent = enabledAgent(remotion, preferredEngine);
+  return { engines, engine, configured, remotionAgent };
+}
+
 function ProjectWorkspace({
   topbar,
   project,
@@ -788,7 +825,7 @@ function ProjectWorkspace({
 }) {
   const assets = project.referenceAssets ?? [];
   const generator = useRef<VideoGenerator>({ ready: false, start: () => {} });
-  const drawer = useRef<(role: 'character' | 'setting') => Promise<string | void>>(async () => undefined);
+  const drawer = useRef<(role: 'character' | 'setting') => Promise<string>>(async () => '');
   const latestProject = useRef(project);
   latestProject.current = project;
   const [drawing, setDrawing] = useState<string | null>(null);
@@ -810,20 +847,7 @@ function ProjectWorkspace({
   const [sceneError, setSceneError] = useState<{ id: string; message: string } | null>(null);
   const [errorPopup, setErrorPopup] = useState<string | null>(null);
   // Remotion cần Node.js và ít nhất một agent (Claude hoặc Codex) đã cài trên máy.
-  const engines = [
-    ...(remotion.node && remotion.codex ? ['codex' as const] : []),
-    ...(remotion.node && remotion.claude ? ['claude' as const] : []),
-    ...(apiConfigured ? ['api' as const] : []),
-  ];
-  const engine: VideoEngine | null = engines.includes(preferredEngine) ? preferredEngine : (engines[0] ?? null);
-  const configured = engine !== null;
-  // "Tạo video cho các cảnh" of the Agent always goes through Remotion (an agent writes each scene, then it is rendered).
-  const remotionAgent: 'claude' | 'codex' | null =
-    remotion.node && remotion.codex && (preferredEngine !== 'claude' || !remotion.claude)
-      ? 'codex'
-      : remotion.node && remotion.claude
-        ? 'claude'
-        : null;
+  const { engines, engine, configured, remotionAgent } = videoEngines(remotion, apiConfigured, preferredEngine);
   const forcedAgent = useRef<'claude' | 'codex' | null>(null);
   function chooseEngine(next: VideoEngine) {
     setPreferredEngine(next);
@@ -871,11 +895,14 @@ function ProjectWorkspace({
   // Vẽ ảnh nhân vật/bối cảnh theo phong cách đã chọn (agent dựng một khung tĩnh, app chụp khung đó) và lưu làm ảnh tham chiếu cho mọi video.
   drawer.current = async (role) => {
     const current = latestProject.current;
-    if ((current.referenceAssets ?? []).some((asset) => asset.role === role)) return;
+    if ((current.referenceAssets ?? []).some((asset) => asset.role === role)) return '';
     const agent = forcedAgent.current ?? remotionAgent;
-    if (!agent) return;
-    const profile = role === 'character' ? current.characterDescription : current.settingDescription;
-    const name = role === 'character' ? 'nhân vật' : 'bối cảnh';
+    if (!agent) return '';
+    const roles = {
+      character: { profile: current.characterDescription, name: 'nhân vật' },
+      setting: { profile: current.settingDescription, name: 'bối cảnh' },
+    };
+    const { profile, name } = roles[role];
     setDrawing(`Đang vẽ ${name}`);
     try {
       const video = await generateRemotionVideo({
@@ -896,6 +923,7 @@ function ProjectWorkspace({
         data: blob,
       };
       await onUpdate({ referenceAssets: [...(latestProject.current.referenceAssets ?? []), asset] });
+      return '';
     } catch (failure) {
       return failure instanceof Error ? `Không vẽ được ${name}: ${failure.message}` : `Không vẽ được ${name}.`;
     } finally {
@@ -924,10 +952,36 @@ function ProjectWorkspace({
 
   async function clearVideos() {
     if (busyScene || batch) return;
-    const next = scenesRef.current.map((item) => ({ ...item, video: undefined }));
+    const next = scenesRef.current.map(({ video: _video, ...scene }) => scene);
     scenesRef.current = next;
     setSceneError(null);
     await onUpdate({ scenes: next });
+  }
+
+  async function renderScene(scene: SceneClip, description: string) {
+    const agent = forcedAgent.current ?? (engine === 'claude' || engine === 'codex' ? engine : null);
+    return agent
+      ? await generateRemotionVideo({
+          agent,
+          description,
+          aspectRatio: project.aspectRatio,
+          durationSeconds: scene.durationSeconds,
+          references: project.referenceAssets ?? [],
+          style: styleDirection(project.style),
+          ...(validFont(project.font) ? { font: project.font } : {}),
+          ...(scene.narration && activeVoice(project)
+            ? { narration: scene.narration, voice: activeVoice(project) }
+            : {}),
+          onPhase: setPhase,
+        })
+      : await generateMedia({
+          provider: videoProvider,
+          kind: 'video',
+          prompt: description,
+          aspectRatio: videoRatio(project.aspectRatio),
+          durationSeconds: scene.durationSeconds,
+          refs: pickRefs(assets),
+        });
   }
 
   async function generateScene(sceneId: string, inBatch = false): Promise<boolean> {
@@ -943,29 +997,7 @@ function ProjectWorkspace({
         characterDescription: project.characterDescription,
         settingDescription: project.settingDescription,
       });
-      const agent = forcedAgent.current ?? (engine === 'claude' || engine === 'codex' ? engine : null);
-      const video = agent
-        ? await generateRemotionVideo({
-            agent,
-            description,
-            aspectRatio: project.aspectRatio,
-            durationSeconds: scene.durationSeconds,
-            references: project.referenceAssets ?? [],
-            style: styleDirection(project.style),
-            ...(validFont(project.font) ? { font: project.font } : {}),
-            ...(scene.narration && activeVoice(project)
-              ? { narration: scene.narration, voice: activeVoice(project) }
-              : {}),
-            onPhase: setPhase,
-          })
-        : await generateMedia({
-            provider: videoProvider,
-            kind: 'video',
-            prompt: description,
-            aspectRatio: videoRatio(project.aspectRatio),
-            durationSeconds: scene.durationSeconds,
-            refs: pickRefs(assets),
-          });
+      const video = await renderScene(scene, description);
       const next = scenesRef.current.map((item) => (item.id === sceneId ? { ...item, video } : item));
       scenesRef.current = next;
       await onUpdate({ scenes: next });
@@ -979,6 +1011,19 @@ function ProjectWorkspace({
       setPhase(null);
       setBusyScene(null);
     }
+  }
+
+  function renderDrawingProgress() {
+    return drawing ? (
+      <p
+        role="status"
+        className="mx-3.5 mb-3 flex items-center gap-2 rounded-lg border border-(--line) bg-(--raised) px-3 py-2 text-xs text-(--muted)"
+      >
+        <span className={spinner} aria-hidden="true" />
+        {drawing}
+        {phase && phase !== 'finished' ? ` · ${REMOTION_PHASE_LABEL[phase]}` : ''}
+      </p>
+    ) : null;
   }
 
   return (
@@ -1014,53 +1059,16 @@ function ProjectWorkspace({
       {agentSlot && (showRefs || showStyles || drawing || !!project.scenes?.length)
         ? createPortal(
             <div className="border-t border-(--line) bg-white pt-3 dark:bg-(--surface)">
-              {drawing ? (
-                <p
-                  role="status"
-                  className="mx-3.5 mb-3 flex items-center gap-2 rounded-lg border border-(--line) bg-(--raised) px-3 py-2 text-xs text-(--muted)"
-                >
-                  <span className={spinner} aria-hidden="true" />
-                  {drawing}
-                  {phase && phase !== 'finished' ? ` · ${REMOTION_PHASE_LABEL[phase]}` : ''}
-                </p>
-              ) : null}
+              {renderDrawingProgress()}
               {showStyles ? (
                 <StyleGallery
                   value={project.style ?? ''}
                   onChange={(label) => {
-                    void onUpdate({ style: label || undefined });
+                    void onUpdate({ style: label });
                   }}
                 />
               ) : null}
-              {showRefs ? (
-                <details
-                  key={refsStage ? 'stage' : 'idle'}
-                  open={refsStage}
-                  className="group/refs mx-3.5 mb-3 rounded-lg border border-(--line) bg-(--surface)"
-                >
-                  <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5 text-[13px] font-semibold text-(--ink)">
-                    <span>
-                      Nhân vật và bối cảnh{' '}
-                      <span className="font-normal text-(--muted)">· {assets.length} ảnh tham chiếu</span>
-                    </span>
-                    <span
-                      className="text-xs text-(--muted) transition-transform group-open/refs:rotate-90"
-                      aria-hidden="true"
-                    >
-                      ›
-                    </span>
-                  </summary>
-                  <div className="-mx-0.5">
-                    <ReferenceImages
-                      project={project}
-                      onUpdate={onUpdate}
-                      {...(refsStage
-                        ? { initialRole: agentStage === 'Tạo bối cảnh' ? ('setting' as const) : ('character' as const) }
-                        : {})}
-                    />
-                  </div>
-                </details>
-              ) : null}
+              {showRefs ? renderReferenceAssets(refsStage, assets, project, onUpdate, agentStage) : null}
               {project.scenes?.length ? (
                 <VideoControls
                   scenes={project.scenes}
@@ -1080,18 +1088,18 @@ function ProjectWorkspace({
                   }}
                   style={project.style ?? ''}
                   onStyle={(value) => {
-                    void onUpdate({ style: value || undefined });
+                    void onUpdate({ style: value });
                   }}
                   font={project.font ?? ''}
                   onFont={(value) => {
-                    void onUpdate({ font: value || undefined });
+                    void onUpdate({ font: value });
                   }}
                   onClearVideos={() => {
                     void clearVideos();
                   }}
                   voice={project.voice ?? ''}
                   onVoice={(value) => {
-                    void onUpdate({ voice: value || undefined });
+                    void onUpdate({ voice: value });
                   }}
                 />
               ) : null}
@@ -1122,6 +1130,40 @@ function ProjectWorkspace({
         </div>
       ) : null}
     </main>
+  );
+}
+
+function renderReferenceAssets(
+  refsStage: boolean,
+  assets: ReferenceAsset[],
+  project: VideoProject,
+  onUpdate: (changes: Partial<VideoProject>) => Promise<void>,
+  agentStage: string,
+): ReactNode {
+  return (
+    <details
+      key={refsStage ? 'stage' : 'idle'}
+      open={refsStage}
+      className="group/refs mx-3.5 mb-3 rounded-lg border border-(--line) bg-(--surface)"
+    >
+      <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5 text-[13px] font-semibold text-(--ink)">
+        <span>
+          Nhân vật và bối cảnh <span className="font-normal text-(--muted)">· {assets.length} ảnh tham chiếu</span>
+        </span>
+        <span className="text-xs text-(--muted) transition-transform group-open/refs:rotate-90" aria-hidden="true">
+          ›
+        </span>
+      </summary>
+      <div className="-mx-0.5">
+        <ReferenceImages
+          project={project}
+          onUpdate={onUpdate}
+          {...(refsStage
+            ? { initialRole: agentStage === 'Tạo bối cảnh' ? ('setting' as const) : ('character' as const) }
+            : {})}
+        />
+      </div>
+    </details>
   );
 }
 
@@ -1165,60 +1207,17 @@ function VideoControls({
   onStopBatch: () => void;
   onClearVideos: () => void;
 }) {
+  const completed = scenes.filter((item) => item.video).length;
+  const pending = scenes.length - completed;
   return (
     <section
       className="mx-3.5 mb-3 rounded-lg border border-(--line) bg-(--surface) px-3 pt-2.5 pb-3"
       aria-label="Cài đặt video"
     >
       <h3 className="mx-0 mt-0 mb-2.5 text-[13px] font-semibold text-(--ink)">Cài đặt video</h3>
-      <label className="mb-2 flex flex-col gap-1 text-xs text-(--muted)">
-        Phong cách video
-        <Select
-          value={VIDEO_STYLES.some((item) => item.label === style) ? style : style ? '__custom' : ''}
-          onChange={(event) => onStyle(event.target.value === '__custom' ? style : event.target.value)}
-          disabled={!!busyScene}
-        >
-          <option value="">AI tự chọn</option>
-          {style && !VIDEO_STYLES.some((item) => item.label === style) ? (
-            <option value="__custom">{style}</option>
-          ) : null}
-          {VIDEO_STYLES.map((item) => (
-            <option key={item.id} value={item.label}>
-              {item.label}
-            </option>
-          ))}
-        </Select>
-      </label>
-      <label className="mb-2 flex flex-col gap-1 text-xs text-(--muted)">
-        Lồng tiếng
-        <Select
-          value={voice === 'off' ? 'off' : voice || VOICES[0]!.value}
-          onChange={(event) => onVoice(event.target.value)}
-          disabled={!!busyScene}
-        >
-          {VOICES.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label}
-            </option>
-          ))}
-          <option value="off">Tắt lồng tiếng</option>
-        </Select>
-      </label>
-      <label className="mb-2 flex flex-col gap-1 text-xs text-(--muted)">
-        Phông chữ
-        <Select
-          value={validFont(font) ? font : ''}
-          onChange={(event) => onFont(event.target.value)}
-          disabled={!!busyScene}
-        >
-          <option value="">AI chọn theo phong cách</option>
-          {VIDEO_FONTS.map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
-        </Select>
-      </label>
+      {renderVideoStyleField(style, onStyle, busyScene)}
+      {renderVideoVoiceField(voice, onVoice, busyScene)}
+      {renderVideoFontField(font, onFont, busyScene)}
       {engines.length > 1 && engine ? (
         <label className="mb-2 flex flex-col gap-1 text-xs text-(--muted)">
           Cách tạo video
@@ -1243,27 +1242,77 @@ function VideoControls({
         sceneError={sceneError}
         onStop={onStopBatch}
       />
-      {scenes.some((item) => !item.video) ? (
-        <BatchBar
-          pending={scenes.filter((item) => !item.video).length}
-          configured={configured}
-          batch={batch}
-          onStart={onGenerateAll}
-        />
+      {pending > 0 ? (
+        <BatchBar pending={pending} configured={configured} batch={batch} onStart={onGenerateAll} />
       ) : null}
-      {!configured && scenes.some((item) => !item.video) ? (
+      {!configured && pending > 0 ? (
         <p className="mx-0 my-2.5 rounded-[9px] border border-[#e6e4f5] bg-[#f7f6fd] px-2.5 py-[9px] text-[11px] leading-[1.45] text-[#655f82]">
           Cài Claude hoặc Codex cùng Node.js để dựng video bằng Remotion, hoặc nhập key OpenAI/Google trong Kết nối AI.
         </p>
       ) : null}
-      {scenes.some((item) => item.video) ? (
-        <ClearVideos
-          count={scenes.filter((item) => item.video).length}
-          disabled={!!busyScene || batch}
-          onClear={onClearVideos}
-        />
-      ) : null}
+      {completed > 0 ? <ClearVideos count={completed} disabled={!!busyScene || batch} onClear={onClearVideos} /> : null}
     </section>
+  );
+}
+
+function renderVideoFontField(font: string, onFont: (value: string) => void, busyScene: string | null) {
+  return (
+    <label className="mb-2 flex flex-col gap-1 text-xs text-(--muted)">
+      Phông chữ
+      <Select
+        value={validFont(font) ? font : ''}
+        onChange={(event) => onFont(event.target.value)}
+        disabled={!!busyScene}
+      >
+        <option value="">AI chọn theo phong cách</option>
+        {VIDEO_FONTS.map((item) => (
+          <option key={item} value={item}>
+            {item}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
+}
+
+function renderVideoVoiceField(voice: string, onVoice: (value: string) => void, busyScene: string | null) {
+  return (
+    <label className="mb-2 flex flex-col gap-1 text-xs text-(--muted)">
+      Lồng tiếng
+      <Select
+        value={voice === 'off' ? 'off' : voice || VOICES[0]!.value}
+        onChange={(event) => onVoice(event.target.value)}
+        disabled={!!busyScene}
+      >
+        {VOICES.map((item) => (
+          <option key={item.value} value={item.value}>
+            {item.label}
+          </option>
+        ))}
+        <option value="off">Tắt lồng tiếng</option>
+      </Select>
+    </label>
+  );
+}
+
+function renderVideoStyleField(style: string, onStyle: (value: string) => void, busyScene: string | null) {
+  return (
+    <label className="mb-2 flex flex-col gap-1 text-xs text-(--muted)">
+      Phong cách video
+      <Select
+        value={VIDEO_STYLES.some((item) => item.label === style) ? style : style ? '__custom' : ''}
+        onChange={(event) => onStyle(event.target.value === '__custom' ? style : event.target.value)}
+        disabled={!!busyScene}
+      >
+        <option value="">AI tự chọn</option>
+        {style && !VIDEO_STYLES.some((item) => item.label === style) ? <option value="__custom">{style}</option> : null}
+        {VIDEO_STYLES.map((item) => (
+          <option key={item.id} value={item.label}>
+            {item.label}
+          </option>
+        ))}
+      </Select>
+    </label>
   );
 }
 
@@ -1361,6 +1410,16 @@ const STEPS: { phase: RemotionPhase; label: string }[] = [
 ];
 
 /** Một dòng trạng thái tạo video; bấm "Chi tiết" mở popup tiến độ từng video. */
+function phaseLabel(phase: RemotionPhase | null, fallback: string) {
+  return phase && phase !== 'finished' ? REMOTION_PHASE_LABEL[phase] : fallback;
+}
+
+const STEP_APPEARANCE = {
+  done: { badge: 'bg-[#1f7a46] text-white', mark: '✓', text: 'text-(--ink)' },
+  doing: { badge: 'bg-(--blue) text-white', mark: '…', text: 'text-(--ink)' },
+  todo: { badge: 'border border-(--line)', mark: '', text: 'text-(--muted)' },
+};
+
 function ProgressLine({
   scenes,
   batch,
@@ -1389,10 +1448,10 @@ function ProgressLine({
   const running = batch || (busyScene !== null && phase !== null && phase !== 'finished');
   if (!running && !open) return null;
   const done = scenes.filter((item) => item.video).length;
-  const label = phase && phase !== 'finished' ? REMOTION_PHASE_LABEL[phase] : 'Đang tạo video…';
+  const label = phaseLabel(phase, 'Đang tạo video…');
   function state(scene: SceneClip): string {
     if (busyScene === scene.id) {
-      const step = phase && phase !== 'finished' ? REMOTION_PHASE_LABEL[phase] : 'Đang tạo…';
+      const step = phaseLabel(phase, 'Đang tạo…');
       return scene.video ? `Đang tạo lại · ${step}` : step;
     }
     if (scene.video) return 'Đã xong';
@@ -1498,22 +1557,16 @@ function ProgressLine({
                             return (
                               <li
                                 key={step.phase}
-                                className={
-                                  'flex items-center gap-2 ' + (status === 'todo' ? 'text-(--muted)' : 'text-(--ink)')
-                                }
+                                className={'flex items-center gap-2 ' + STEP_APPEARANCE[status].text}
                               >
                                 <span
                                   className={
                                     'inline-grid size-4 place-items-center rounded-full text-[10px] ' +
-                                    (status === 'done'
-                                      ? 'bg-[#1f7a46] text-white'
-                                      : status === 'doing'
-                                        ? 'bg-(--blue) text-white'
-                                        : 'border border-(--line)')
+                                    STEP_APPEARANCE[status].badge
                                   }
                                   aria-hidden="true"
                                 >
-                                  {status === 'done' ? '✓' : status === 'doing' ? '…' : ''}
+                                  {STEP_APPEARANCE[status].mark}
                                 </span>
                                 <span>{step.label}</span>
                                 {status === 'doing' ? <span className="ml-auto text-(--muted)">{elapsed}s</span> : null}
@@ -1621,7 +1674,7 @@ function BatchBar({
       type="button"
       className={bubbleAction + ' mx-0 mt-3 mb-4 block'}
       disabled={!configured}
-      title={configured ? undefined : 'Video cần key OpenAI hoặc Google trong Kết nối AI'}
+      {...(!configured && { title: 'Video cần key OpenAI hoặc Google trong Kết nối AI' })}
       onClick={() => setConfirming(true)}
     >
       Tạo tất cả video ({pending})
@@ -1670,7 +1723,7 @@ function SceneItem({
     } catch {
       /* clipboard unavailable */
     }
-    void invoke('open_gemini_window').catch(() => undefined);
+    void invoke('open_gemini_window').catch(() => {});
   }
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -1682,89 +1735,101 @@ function SceneItem({
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [scene.video]);
+  function renderScenePreview() {
+    return (
+      <div className="relative">
+        <div className="pointer-events-none absolute inset-x-2 top-2 z-1 flex items-start justify-between gap-1.5">
+          <strong className={tileText + ' overflow-hidden text-ellipsis whitespace-nowrap'} title={scene.title}>
+            {scene.title}
+          </strong>
+          <small className={tileText + ' shrink-0'}>{scene.durationSeconds}s</small>
+        </div>
+        {url ? (
+          <video className={sceneTile} src={url} controls preload="metadata" aria-label={`Video ${scene.title}`} />
+        ) : (
+          <button
+            type="button"
+            className="mt-0 flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[9px] border border-(--line) bg-(--raised) text-xs font-semibold text-(--muted) hover:enabled:border-[#a6a0d7] hover:enabled:bg-[#eeecfa] hover:enabled:text-[#585199] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7065c4] disabled:cursor-not-allowed disabled:opacity-70"
+            disabled={locked || !configured}
+            onClick={onGenerate}
+            aria-label={`${error ? 'Thử lại' : 'Tạo'} video ${scene.title}`}
+          >
+            {busy ? (
+              <>
+                <span className={spinner} aria-hidden="true" />
+                Đang tạo video…
+              </>
+            ) : error ? (
+              'Thử lại'
+            ) : (
+              'Tạo video'
+            )}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  function renderSceneActions() {
+    return (
+      <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1">
+        {showGemini ? (
+          <button
+            type="button"
+            className="cursor-pointer border-0 bg-transparent px-0 py-1 text-[11px] font-semibold text-(--blue) hover:underline"
+            onClick={() => {
+              void openGemini();
+            }}
+            title="Sao chép mô tả cảnh và mở website Gemini để tự tạo video"
+          >
+            {copied ? 'Đã chép mô tả ✓' : 'Mở Gemini'}
+          </button>
+        ) : null}
+        {url ? (
+          <button
+            type="button"
+            className="cursor-pointer border-0 bg-transparent px-0 py-1 text-[11px] font-semibold text-(--blue) hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+            disabled={locked || !configured}
+            onClick={onGenerate}
+            title="Tạo lại video này; video cũ được giữ cho đến khi video mới xong"
+          >
+            {busy ? 'Đang tạo lại…' : 'Tạo lại'}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="cursor-pointer border-0 bg-transparent px-0 py-1 text-[11px] font-semibold text-(--blue) hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={busy}
+          onClick={() => {
+            setDraft({
+              title: scene.title,
+              description: scene.description,
+              durationSeconds: scene.durationSeconds,
+              narration: scene.narration ?? '',
+            });
+            setEditing((value) => !value);
+          }}
+          aria-expanded={editing}
+        >
+          Chỉnh sửa
+        </button>
+        <button
+          type="button"
+          className="cursor-pointer border-0 bg-transparent ml-auto px-0 py-1 text-[11px] font-semibold text-[#b3261e] hover:underline dark:text-[#ff8a80] disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={busy}
+          onClick={() => setConfirmingDelete(true)}
+        >
+          Xóa
+        </button>
+      </div>
+    );
+  }
+
   return (
     <li className="flex min-w-0 flex-col gap-[5px] rounded-xl border border-(--line) bg-(--surface) p-1.5 shadow-[0_2px_8px_rgba(34,43,60,.04)] wrap-anywhere">
       <div className="min-w-0">
-        <div className="relative">
-          <div className="pointer-events-none absolute inset-x-2 top-2 z-1 flex items-start justify-between gap-1.5">
-            <strong className={tileText + ' overflow-hidden text-ellipsis whitespace-nowrap'} title={scene.title}>
-              {scene.title}
-            </strong>
-            <small className={tileText + ' shrink-0'}>{scene.durationSeconds}s</small>
-          </div>
-          {url ? (
-            <video className={sceneTile} src={url} controls preload="metadata" aria-label={`Video ${scene.title}`} />
-          ) : (
-            <button
-              type="button"
-              className="mt-0 flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[9px] border border-(--line) bg-(--raised) text-xs font-semibold text-(--muted) hover:enabled:border-[#a6a0d7] hover:enabled:bg-[#eeecfa] hover:enabled:text-[#585199] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7065c4] disabled:cursor-not-allowed disabled:opacity-70"
-              disabled={locked || !configured}
-              onClick={onGenerate}
-              aria-label={`${error ? 'Thử lại' : 'Tạo'} video ${scene.title}`}
-            >
-              {busy ? (
-                <>
-                  <span className={spinner} aria-hidden="true" />
-                  Đang tạo video…
-                </>
-              ) : error ? (
-                'Thử lại'
-              ) : (
-                'Tạo video'
-              )}
-            </button>
-          )}
-        </div>
-        <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1">
-          {showGemini ? (
-            <button
-              type="button"
-              className="cursor-pointer border-0 bg-transparent px-0 py-1 text-[11px] font-semibold text-(--blue) hover:underline"
-              onClick={() => {
-                void openGemini();
-              }}
-              title="Sao chép mô tả cảnh và mở website Gemini để tự tạo video"
-            >
-              {copied ? 'Đã chép mô tả ✓' : 'Mở Gemini'}
-            </button>
-          ) : null}
-          {url ? (
-            <button
-              type="button"
-              className="cursor-pointer border-0 bg-transparent px-0 py-1 text-[11px] font-semibold text-(--blue) hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
-              disabled={locked || !configured}
-              onClick={onGenerate}
-              title="Tạo lại video này; video cũ được giữ cho đến khi video mới xong"
-            >
-              {busy ? 'Đang tạo lại…' : 'Tạo lại'}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="cursor-pointer border-0 bg-transparent px-0 py-1 text-[11px] font-semibold text-(--blue) hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={busy}
-            onClick={() => {
-              setDraft({
-                title: scene.title,
-                description: scene.description,
-                durationSeconds: scene.durationSeconds,
-                narration: scene.narration ?? '',
-              });
-              setEditing((value) => !value);
-            }}
-            aria-expanded={editing}
-          >
-            Chỉnh sửa
-          </button>
-          <button
-            type="button"
-            className="cursor-pointer border-0 bg-transparent ml-auto px-0 py-1 text-[11px] font-semibold text-[#b3261e] hover:underline dark:text-[#ff8a80] disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={busy}
-            onClick={() => setConfirmingDelete(true)}
-          >
-            Xóa
-          </button>
-        </div>
+        {renderScenePreview()}
+        {renderSceneActions()}
         {error && !busy ? (
           <p role="alert" className="m-0 text-[11px] leading-[1.4] text-[#b3261e] dark:text-[#ff8a80]">
             {error}

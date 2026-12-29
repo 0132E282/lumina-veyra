@@ -44,13 +44,13 @@ export function removeFromList(ids: string[]) {
 }
 
 // Only the live event path calls this. Restoring cached history must not change unread state.
-let activeThread: string | undefined;
+let activeThread: string | null = null;
 export function receiveLocalMessage(id: string, timestamp: number) {
   if (shouldFlagUnread(prefStore.get()[id], timestamp, activeThread === id, document.hasFocus()))
     updatePref(id, { unread: true });
 }
 
-export function useActiveThread(id?: string) {
+export function useActiveThread(id?: string | null) {
   useLayoutEffect(() => {
     if (!id) return;
     activeThread = id;
@@ -64,7 +64,7 @@ export function useActiveThread(id?: string) {
     return () => {
       unsubscribe();
       window.removeEventListener('focus', read);
-      if (activeThread === id) activeThread = undefined;
+      if (activeThread === id) activeThread = null;
     };
   }, [id]);
 }

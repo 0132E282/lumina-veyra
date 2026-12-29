@@ -21,7 +21,7 @@ const anchors = [
   'Dưới phải',
 ];
 
-async function background(key: string, value?: Background | null) {
+async function background(key: string, update?: { value: Background | null }) {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open('veyra-chat-backgrounds', 1);
     req.onupgradeneeded = () => req.result.createObjectStore('accounts');
@@ -29,16 +29,17 @@ async function background(key: string, value?: Background | null) {
     req.onerror = () => reject(req.error);
   });
   try {
-    return await new Promise<Background | undefined>((resolve, reject) => {
-      const tx = db.transaction('accounts', value === undefined ? 'readonly' : 'readwrite');
+    return await new Promise<Background | null>((resolve, reject) => {
+      const tx = db.transaction('accounts', update ? 'readwrite' : 'readonly');
       const store = tx.objectStore('accounts');
-      const read = value === undefined ? store.get(key) : undefined;
-      if (value === null) store.delete(key);
-      else if (value !== undefined) store.put(value, key);
+      let read: IDBRequest | null = null;
+      if (!update) read = store.get(key);
+      else if (update.value === null) store.delete(key);
+      else store.put(update.value, key);
       tx.oncomplete = () => {
         const stored = read?.result;
         // Older versions stored the original image directly.
-        resolve(stored instanceof Blob ? { ...photoDefaults(stored), shade: 0 } : stored);
+        resolve(stored instanceof Blob ? { ...photoDefaults(stored), shade: 0 } : (stored ?? null));
       };
       tx.onabort = () => reject(tx.error);
     });
@@ -47,8 +48,8 @@ async function background(key: string, value?: Background | null) {
   }
 }
 
-function useBackground(key?: string) {
-  const [saved, setSaved] = useState<{ key: string; value?: Background }>();
+function useBackground(key?: string | null) {
+  const [saved, setSaved] = useState<{ key: string; value: Background | null } | null>(null);
   useEffect(() => {
     if (!key) return;
     let active = true;
@@ -70,7 +71,7 @@ function useBackground(key?: string) {
       window.removeEventListener(changed, update);
     };
   }, [key]);
-  return saved?.key === key ? saved?.value : undefined;
+  return saved && saved.key === key ? saved.value : null;
 }
 
 const layer = 'absolute inset-0 bg-cover bg-no-repeat';
@@ -94,7 +95,7 @@ export function WallpaperLayer({ value }: { value: Photo }) {
             backgroundImage: 'url("' + url + '")',
             backgroundPosition: anchor,
             inset: -blur * 2,
-            filter: blur ? 'blur(' + blur + 'px)' : undefined,
+            ...(blur && { filter: 'blur(' + blur + 'px)' }),
           }}
         />
       )}
@@ -103,7 +104,7 @@ export function WallpaperLayer({ value }: { value: Photo }) {
   );
 }
 
-export function useChatBackground(account?: string, thread?: string) {
+export function useChatBackground(account?: string | null, thread?: string | null) {
   return useBackground(chatScope(account, thread));
 }
 
@@ -123,10 +124,11 @@ export function BackgroundButton({ scope }: { scope: string }) {
 function Picker({ scope, close }: { scope: string; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const saved = useBackground(scope);
-  const [draft, setDraft] = useState<Background | null>();
+  const [draft, updateDraft] = useState<{ value: Background | null } | null>(null);
+  const setDraft = (value: Background | null) => updateDraft({ value });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const preview = (draft === undefined ? saved : draft) ?? colors[0];
+  const preview = (draft === null ? saved : draft.value) ?? colors[0];
   const photo = typeof preview === 'object' ? preview : null;
   useEffect(() => {
     dialog.current?.showModal();
@@ -149,11 +151,11 @@ function Picker({ scope, close }: { scope: string; close: () => void }) {
     }
   }
   async function save() {
-    if (draft === undefined) return;
+    if (draft === null) return;
     setBusy(true);
     try {
       await background(scope, draft);
-      window.dispatchEvent(new CustomEvent(changed, { detail: { key: scope, value: draft } }));
+      window.dispatchEvent(new CustomEvent(changed, { detail: { key: scope, value: draft.value } }));
       close();
     } catch {
       setError('Không lưu được hình nền trên máy.');
@@ -173,7 +175,7 @@ function Picker({ scope, close }: { scope: string; close: () => void }) {
       <h2 className="mx-0! mt-0! mb-4! text-xl!">Hình nền hội thoại</h2>
       <div
         className="relative isolate grid min-h-[184px] gap-[30px] overflow-hidden rounded-[14px] px-[18px] py-6 dark:text-[#162237]"
-        style={{ backgroundColor: typeof preview === 'string' ? preview : undefined }}
+        style={{ ...(typeof preview === 'string' && { backgroundColor: preview }) }}
       >
         {photo && <WallpaperLayer value={photo} />}
         <span className="relative self-center justify-self-start rounded-[10px] bg-white px-3.5 py-2.5 text-base text-[#162237] shadow-[0_2px_8px_#0002] dark:bg-white">
@@ -281,7 +283,7 @@ function Picker({ scope, close }: { scope: string; close: () => void }) {
         <button className={ui.btnSecondary + ' ' + action} onClick={close}>
           Hủy
         </button>
-        <button className={ui.btnPrimary + ' ' + action} disabled={busy || draft === undefined} onClick={save}>
+        <button className={ui.btnPrimary + ' ' + action} disabled={busy || draft === null} onClick={save}>
           Áp dụng
         </button>
       </div>

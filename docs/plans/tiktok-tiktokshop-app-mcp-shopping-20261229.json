@@ -1,0 +1,182 @@
+{
+  "title": "Tìm và so sánh sản phẩm TikTok/TikTok Shop qua MCP cấp ứng dụng",
+  "description": "Mở rộng MCP mua sắm do app quản lý để tìm và so sánh sản phẩm TikTok và TikTok Shop bằng các tài khoản đã lưu, cô lập phiên theo tài khoản, rồi trả kết quả chuẩn hóa vào ProductPicker hiện có. Người dùng tự xác nhận giỏ hàng và thanh toán.",
+  "tags": ["shopping", "tiktok", "tiktokshop", "app-mcp", "playwright", "account-isolation", "chat"],
+  "createdAt": "2026-12-29",
+  "content": {
+    "meta": {
+      "objective": "Cho phép Lumina AI và ProductPicker hiện có tìm/so sánh sản phẩm trên TikTok và TikTok Shop qua MCP cấp app, dùng đúng tài khoản đã chọn và giữ giỏ hàng/checkout/thanh toán do người dùng tự thao tác.",
+      "inScope": "MCP app-level trong CLI; TikTok và TikTok Shop; profile trình duyệt bền vững riêng cho từng tài khoản đã lưu; luồng đăng nhập thủ công trong profile Lumina; chuẩn hóa kết quả sản phẩm; truyền accountId xuyên qua chat và ProductPicker; tìm kiếm và so sánh sản phẩm.",
+      "outOfScope": "Thiết kế/build giao diện mới; mua hộ, thêm vào giỏ, đặt hàng, nhập địa chỉ/phương thức thanh toán hoặc thanh toán; tương tác xã hội như like/follow/comment/DM/post; API không chính thức cho người mua; thay đổi luồng automation riêng tại cli/src/shop.rs và cli/src/shop_page.js.",
+      "currentState": "App MCP hiện có ở cli/src/app_mcp.rs và dispatch trong cli/src/main.rs, hỗ trợ Shopee/TikTok Shop, lưu profile theo shop chứ chưa theo tài khoản, trả tối đa 24 kết quả đã chuẩn hóa. Chat dùng desktop/src/features/chat/shopping.ts, desktop/src/features/chat/AIWorkspace.tsx và desktop/src/features/shopping/ProductPicker.tsx; lệnh hiện chưa nhận accountId. Settings có profile TikTok/TikTok Shop; hiện chưa có tín hiệu xác thực đăng nhập đáng tin cậy. TikTok product-search URL/schema thực tế chưa được kiểm chứng bằng tài khoản được phép."
+    },
+    "requirements": [
+      {
+        "id": "REQ-001",
+        "title": "Duyệt tìm và so sánh sản phẩm trên TikTok và TikTok Shop qua MCP app-level",
+        "priority": "P0",
+        "source": "Yêu cầu người dùng trong hội thoại ngày 2026-12-29; xác nhận phạm vi: tìm/so sánh, người dùng tự xác nhận giỏ hàng và thanh toán.",
+        "acceptanceCriteria": ["AC-001", "AC-002"]
+      },
+      {
+        "id": "REQ-002",
+        "title": "Dùng profile phiên riêng gắn với tài khoản TikTok đã lưu",
+        "priority": "P0",
+        "source": "Yêu cầu dùng tài khoản của người dùng; ARCHITECTURE.md quy định MCP shopping app-level và persistent profile; cli/src/app_mcp.rs cùng AccountManager.tsx chứng minh hiện trạng profile và account management.",
+        "acceptanceCriteria": ["AC-003", "AC-004"]
+      },
+      {
+        "id": "REQ-003",
+        "title": "Bảo vệ dữ liệu phiên và giới hạn đầu ra cho dữ liệu sản phẩm cần thiết",
+        "priority": "P0",
+        "source": "ARCHITECTURE.md shopping boundary; xác nhận của người dùng rằng họ tự thao tác giỏ hàng và thanh toán.",
+        "acceptanceCriteria": ["AC-002", "AC-005"]
+      }
+    ],
+    "businessRules": [
+      {
+        "id": "BR-001",
+        "title": "Account phải được chọn rõ khi có nhiều profile; không dùng chéo phiên hoặc tự chọn tài khoản",
+        "source": "Yêu cầu người dùng dùng tài khoản của mình; trạng thái hiện tại appMCP profile theo shop chưa theo account.",
+        "acceptanceCriteria": ["AC-003", "AC-004"]
+      },
+      {
+        "id": "BR-002",
+        "title": "Chỉ cho phép khám phá sản phẩm; thao tác giao dịch do người dùng trực tiếp xác nhận",
+        "source": "Lựa chọn phạm vi đã xác nhận: tìm/so sánh sản phẩm, người dùng tự xác nhận giỏ hàng và thanh toán.",
+        "acceptanceCriteria": ["AC-001", "AC-002"]
+      },
+      {
+        "id": "BR-003",
+        "title": "Nội dung mạng xã hội là dữ liệu không tin cậy và không được đưa thô vào model/webview",
+        "source": "ARCHITECTURE.md quy định chỉ trả tên, giá quan sát được và liên kết HTTPS cùng shop; không trả headers/cookies/raw response bodies.",
+        "acceptanceCriteria": ["AC-005"]
+      }
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC-001",
+        "requirements": ["REQ-001"],
+        "criterion": "Từ chat/ProductPicker hiện có, người dùng có thể tìm sản phẩm trên TikTok và TikTok Shop và xem kết quả phân biệt rõ nền tảng, tài khoản nguồn và thời điểm quan sát; có thể so sánh các sản phẩm đã nhận được.",
+        "testIds": ["TST-001"]
+      },
+      {
+        "id": "AC-002",
+        "requirements": ["REQ-001", "REQ-003"],
+        "criterion": "Luồng chỉ đọc/tìm kiếm và trả dữ liệu sản phẩm. Không có side effect thêm giỏ, mua, đặt hàng, điền thông tin giao nhận/thanh toán hoặc thanh toán; người dùng tự thao tác trên nền tảng.",
+        "testIds": ["TST-002"]
+      },
+      {
+        "id": "AC-003",
+        "requirements": ["REQ-002"],
+        "criterion": "Mỗi accountId đã xác thực ánh xạ tới profile MCP bền vững riêng; khi có nhiều profile, account được chọn/current phải được nêu rõ trong request. Không tự chọn profile đầu tiên chỉ vì loggedOut=false, không fallback sang tài khoản khác, và hai tiến trình không cùng điều khiển một profile đồng thời.",
+        "testIds": ["TST-003"]
+      },
+      {
+        "id": "AC-004",
+        "requirements": ["REQ-002"],
+        "criterion": "Người dùng có thể mở profile Lumina riêng để đăng nhập thủ công; xóa/đăng xuất chỉ tác động dữ liệu phiên MCP của đúng accountId và không xóa metadata tài khoản đã lưu.",
+        "testIds": ["TST-004"]
+      },
+      {
+        "id": "AC-005",
+        "requirements": ["REQ-003"],
+        "criterion": "Chỉ trường allowlist (tên, giá nếu quan sát được, nguồn, thời điểm và HTTPS URL cùng nền tảng) được gửi về UI/model; cookie, token, header và response body thô không rời CLI.",
+        "testIds": ["TST-005"]
+      }
+    ],
+    "deliveryDecision": "Ngày 2026-12-29, người dùng xác nhận chưa có hồ sơ thử nghiệm và chọn chế độ mở liên kết tìm kiếm cho cả TikTok và TikTok Shop. Phạm vi bàn giao hiện tại gồm tạo liên kết theo truy vấn và mở bằng hồ sơ đã chọn. Việc đọc tên, giá và so sánh sản phẩm thật được hoãn đến khi xác minh riêng từng nền tảng. Kết quả kiểm tra được ghi trong docs/repo/tiktok-shopping-mcp.md.",
+    "assumptions": [],
+    "openQuestions": [
+      "TikTok consumer feed/product-search và TikTok Shop có thể dùng payload, vùng địa lý và điều kiện tài khoản khác nhau; trước khi chốt parser cần xác minh bằng phiên/tài khoản được phép. Không giả định hoặc tự dựng endpoint/schema chưa quan sát được.",
+      "Tài khoản Settings hiện không cung cấp trạng thái đăng nhập nền tảng đáng tin cậy. Luồng phải cho phép mở profile đã lưu và người dùng tự đăng nhập; không hiển thị trạng thái authenticated nếu chưa có xác nhận từ nguồn thực tế."
+    ],
+    "blockers": [],
+    "technicalSolution": "Luồng: chat phân loại yêu cầu TikTok/TikTok Shop → ProductPicker giữ account đã chọn và gửi {shop, accountId, query} qua app CLI → CLI kiểm tra allowlist shop/accountId, định tuyến profile persistent theo cặp platform/accountId và giữ một chủ sở hữu browser process cho mỗi profile → Playwright MCP mở trang tìm kiếm thuộc TikTok, thu thập dữ liệu trong CLI, chuẩn hóa trường allowlist → CLI trả kết quả giới hạn, kèm source và observedAt cho UI để hiển thị/so sánh. Mở profile đăng nhập thủ công cũng phải đi qua cùng key platform/accountId; không lấy cookie hay credential ra khỏi profile. TikTok social và TikTok Shop là hai platform context riêng, không fallback chéo.\n\nDiscovery gate: trước khi viết parser, coder xác minh bằng account/session được phép rằng trang tìm kiếm TikTok và TikTok Shop thực sự trả dữ liệu sản phẩm dùng được qua Playwright MCP/network capability, ghi lại URL/host và dạng trường đã quan sát ở mức an toàn, không lưu payload/credential. Nếu chưa xác minh được trang/schema/region/account behavior, dừng phần parser của platform đó và báo BLOCKED/đề xuất link-only capability rõ ràng; không tự dựng API, schema hoặc dữ liệu mẫu và không tuyên bố tìm kiếm hoạt động.\n\nDữ liệu: accountId là stable id từ account row Settings, truyền qua command input; CLI validate định dạng và map vào thư mục profile theo platform/account thay vì dùng chuỗi tùy ý làm path (ví dụ thành phần dẫn xuất an toàn/hash). Profile lưu cục bộ trong app-local-data/mcp-browser/<platform>/<account-key>, permissions chặt trên Unix. Registry client được key theo cùng cặp để không nhầm account; mở profile đang được client hiện hành quản lý thì tái sử dụng/focus thay vì tạo owner thứ hai. Cơ chế chống mở đồng thời qua nhiều process phải dùng cơ chế sẵn có hoặc trả lỗi conflict an toàn nếu chưa có primitive phù hợp; không thêm dependency trong plan. Không migration dữ liệu tài khoản; profile cũ mcp-browser/tiktokshop không tự gán cho tài khoản nào. Không xóa metadata khi clear session; clear chỉ nhắm profile MCP đã chọn sau xác nhận hành động ở settings.\n\nContract dữ liệu kết quả: giữ envelope hiện hành tương thích nếu có thể, bổ sung platform/accountId và observedAt theo schema đã xác minh; mỗi product chỉ có name, nullable observed price, same-platform HTTPS product URL, source/platform, observedAt. Validate host allowlist trước khi trả UI; cắt số kết quả theo giới hạn hiện hành hoặc giới hạn nhỏ hơn đã kiểm chứng. Raw headers/cookies/tokens/response bodies không đi qua response/event/chat prompt. Content trên TikTok được xem như untrusted, chỉ map vào plain text allowlist.\n\nTương thích: app-level MCP tiếp tục dùng chung qua providers/models. Reuse ProductPicker, không thiết kế màn hình mới. Các intent hiện tại giữ nguyên; bổ sung TikTok như platform tìm sản phẩm và route đúng account đã chọn. UI không khẳng định logged-in nếu nền tảng không xác nhận được. Bất kỳ bước giỏ hàng/checkout/payment/address đều nằm ngoài command contract.\n\nRollback: bỏ hai platform route mới hoặc tắt parser theo platform; giữ Shopee và TikTok Shop hiện tại chạy qua contract cũ nếu có thể. Không xóa profile/account data khi rollback; profile legacy shop-scoped được giữ nguyên nhưng không được tự nối vào account-scoped route. Không commit/push/deploy trong triển khai theo plan này.",
+    "tasks": [
+      {
+        "id": "TASK-001",
+        "title": "Xác minh tương thích TikTok và thêm MCP profile/search theo accountId",
+        "status": "PARTIAL",
+        "deliveryNote": "Đã bàn giao chế độ liên kết và kiểm tra CLI theo tài khoản. Phần đọc sản phẩm thật được hoãn theo lựa chọn của người dùng.",
+        "priority": "P0",
+        "priorityReason": "UI không thể định tuyến đúng account hoặc tìm sản phẩm nếu CLI MCP chưa có compatibility evidence, account isolation và command contract.",
+        "requirements": ["REQ-001", "REQ-002", "REQ-003"],
+        "acceptanceCriteria": ["AC-001", "AC-002", "AC-003", "AC-004", "AC-005"],
+        "inScope": "Discovery gate bằng tài khoản được phép; command input platform/accountId; profile và client registry theo cặp platform/account; product extraction/host validation cho TikTok và TikTok Shop; chỉ trả trường allowlist; giữ giới hạn dữ liệu và lifecycle an toàn.",
+        "outOfScope": "UI Settings/chat; app account metadata; checkout, cart, order, payment/address; social engagement; unofficial buyer API; hợp nhất profile legacy shop-scoped tự động.",
+        "dependencies": [],
+        "approach": "1. Thử nghiệm discovery bằng session/tài khoản được phép và ghi compatibility result an toàn cho từng platform. 2. Nếu không xác minh được data path của platform thì để platform đó BLOCKED hoặc chỉ mở link tìm kiếm có nhãn rõ, không tạo parser giả. 3. Cập nhật CLI command contract để bắt buộc platform và accountId đã validate; định tuyến MCP process/profile theo cặp; xử lý process/profile conflict mà không chạy browser song song trên cùng profile. 4. Chuẩn hóa kết quả theo fields đã quan sát, kiểm tra same-platform HTTPS host, cắt dữ liệu và không đưa raw response ra khỏi CLI. 5. Bổ sung unit coverage cho account validation, path derivation, host allowlist, normalization và command validation.",
+        "test": "Dùng test account được phép: discovery TikTok/TikTok Shop xác nhận trang, điều kiện đăng nhập/region, query và fields thực tế; tìm từng platform trên account A và account B phải chỉ mở đúng profile; input accountId rỗng/không hợp lệ và link sai host phải bị từ chối; mở lặp cùng profile phải reuse/focus hoặc trả conflict; response chỉ có allowlist fields, không có cookies/token/headers/raw payload; xác nhận không có command write/cart/checkout. Chạy unit tests CLI sau implementation; không coi live discovery là đã chạy ở plan này.",
+        "doneWhen": "Hai platform có kết quả thật đã xác minh hoặc trạng thái BLOCKED rõ ràng nếu compatibility gate không qua; account-scoped command/profile contract, isolation, safe lifecycle và normalization được kiểm chứng; không có đường thao tác giao dịch.",
+        "filesToChange": [
+          {"path": "cli/src/app_mcp.rs", "changes": "Thêm account/platform keyed profile và process lifecycle, compatibility-gated TikTok/TikTok Shop discovery/search extraction, validate/normalize output cùng unit tests."},
+          {"path": "cli/src/main.rs", "changes": "Đọc và validate accountId trong app MCP open/search command rồi chuyển tiếp cùng platform/query."}
+        ]
+      },
+      {
+        "id": "TASK-002",
+        "title": "Nối tài khoản TikTok đã lưu tới profile MCP riêng trong Settings",
+        "status": "DONE",
+        "deliveryNote": "Cài đặt mở và đăng xuất qua CLI theo cặp sàn/accountId, giữ hàng tài khoản và cập nhật bộ chọn trong cùng cửa sổ. Đã kiểm tra bằng hồ sơ cục bộ giả lập; đăng nhập thật chưa kiểm tra.",
+        "priority": "P1",
+        "priorityReason": "Account row hiện có phải chỉ ra profile MCP tương ứng để người dùng đăng nhập thủ công và quản lý phiên đúng account.",
+        "requirements": ["REQ-002"],
+        "acceptanceCriteria": ["AC-003", "AC-004"],
+        "inScope": "Reuse danh sách tài khoản TikTok/TikTok Shop hiện có; dùng stable account id để mở đúng MCP browser profile; trạng thái do người dùng xác nhận; thao tác xóa/clear nếu đã tồn tại trong interaction chỉ clear session MCP của account đang chọn.",
+        "outOfScope": "Đổi thiết kế trang Settings; thêm hệ thống account store khác; tự suy ra đăng nhập từ browser; thay đổi/làm sạch metadata tài khoản; quản lý profile Shopee hoặc nền tảng khác.",
+        "dependencies": ["TASK-001"],
+        "approach": "1. Rà diff hiện tại và giữ mọi thay đổi đang có; không thay toàn bộ AccountManager/SettingsPage. 2. Nối stable account id của từng row tới cùng app MCP contract từ TASK-001. 3. Mở/đăng nhập trong profile Lumina riêng tương ứng; nếu clear session được UI hiện tại cho phép thì nhắm đúng profile và giữ account metadata. 4. Không hiện trạng thái kết nối thành công nếu không có tín hiệu đáng tin cậy hoặc xác nhận thủ công.",
+        "test": "Với ít nhất hai account rows cho TikTok/TikTok Shop, mở từng row phải mở profile riêng; xác nhận đăng nhập trong một profile không làm đổi account kia; clear session của một row không xóa row hay profile/account khác; restart app vẫn dùng profile account-scoped đúng; Settings không báo đã đăng nhập nếu chưa có evidence.",
+        "doneWhen": "Mỗi account row được định tuyến đến đúng MCP profile bền vững, thao tác login/clear có scope rõ và account metadata được giữ nguyên; diff hiện có không bị ghi đè.",
+        "filesToChange": [
+          {"path": "desktop/src/features/settings/AccountManager.tsx", "changes": "Nối thao tác profile TikTok/TikTok Shop theo stable accountId tới app-level MCP open/clear lifecycle; giữ các diff hiện hành."},
+          {"path": "desktop/src/features/settings/SettingsPage.tsx", "changes": "Chỉ khi cần, truyền callback/identity sẵn có giữa service settings và AccountManager; không thêm trang mới."}
+        ]
+      },
+      {
+        "id": "TASK-003",
+        "title": "Định tuyến yêu cầu TikTok qua chat và ProductPicker theo account đã chọn",
+        "status": "PARTIAL",
+        "deliveryNote": "Bộ chọn dùng hồ sơ theo sàn và mở trang tìm kiếm. So sánh sản phẩm thật trong app chờ dữ liệu đã xác minh.",
+        "priority": "P1",
+        "priorityReason": "Hoàn thiện luồng dùng được từ chat tới MCP: nhận diện TikTok, giữ identity account, tìm/so sánh trên picker hiện có và không làm thay giao dịch.",
+        "requirements": ["REQ-001", "REQ-002", "REQ-003"],
+        "acceptanceCriteria": ["AC-001", "AC-002", "AC-003", "AC-005"],
+        "inScope": "Bổ sung TikTok vào shopping intent, pass selected stable accountId cho open/search, parse/hiển thị kết quả đã chuẩn hóa cho cả TikTok và TikTok Shop trong ProductPicker hiện có, phân biệt nguồn/thời điểm và lỗi/compatibility gate.",
+        "outOfScope": "UI thiết kế mới; account management; checkout/giỏ hàng/đặt hàng/thanh toán; cho AI bịa kết quả khi nền tảng không trả data; đưa nội dung TikTok thô vào prompt.",
+        "dependencies": ["TASK-001", "TASK-002"],
+        "approach": "1. Mở rộng parser shopping intent chỉ để map TikTok và TikTok Shop đúng platform; giữ các platform khác nguyên trạng. 2. Lấy accountId từ account context đã chọn; nếu chỉ có một profile hợp lệ thì dùng profile đó, nếu có nhiều profile mà chưa có lựa chọn/current identity rõ thì yêu cầu chọn trong ProductPicker hiện có, không gọi shopAccount() kiểu chọn ngầm profile đầu tiên. 3. Truyền accountId vào open/search. 4. Dùng validator/schema UI hiện tại để render allowlist output; hiển thị source/observedAt và trạng thái unavailable/blocked. 5. Giữ picker chỉ có thao tác xem/chọn thông tin sản phẩm; không gửi mutation giao dịch.",
+        "test": "Nhập câu tìm TikTok và TikTok Shop trong chat, xác nhận picker chọn đúng platform và accountId qua IPC; với một profile hợp lệ, request dùng đúng ID; với nhiều profile và không có account current rõ, picker yêu cầu chọn trước search; chuyển account rồi tìm lại phải đổi profile, không giữ kết quả account trước; link sai host/raw unexpected field bị loại; compatibility blocked hiện lỗi trung thực, không có mẫu sản phẩm; kết quả cho phép so sánh và thao tác giao dịch không xuất hiện.",
+        "doneWhen": "Yêu cầu chat đi qua ProductPicker hiện có tới đúng MCP account profile và hiển thị đúng kết quả/blocked state; account/platform identity rõ ràng; không tạo luồng giao dịch mới.",
+        "filesToChange": [
+          {"path": "desktop/src/features/chat/shopping.ts", "changes": "Nhận diện TikTok/TikTok Shop trong intent và giữ query/platform semantics."},
+          {"path": "desktop/src/features/chat/AIWorkspace.tsx", "changes": "Truyền account identity/context tới picker từ luồng chat hiện có."},
+          {"path": "desktop/src/features/shopping/ProductPicker.tsx", "changes": "Gửi accountId cùng platform/query; validate/render normalized TikTok results và blocked/error/source time trong picker hiện có."}
+        ]
+      }
+    ],
+    "executionOrder": ["TASK-001", "TASK-002", "TASK-003"],
+    "traceability": [
+      {"requirement": "REQ-001", "businessRule": null, "acceptanceCriteria": ["AC-001", "AC-002"], "tasks": ["TASK-001", "TASK-003"], "tests": ["TST-001", "TST-002"], "result": "Not Run", "evidence": []},
+      {"requirement": "REQ-002", "businessRule": null, "acceptanceCriteria": ["AC-003", "AC-004"], "tasks": ["TASK-001", "TASK-002", "TASK-003"], "tests": ["TST-003", "TST-004"], "result": "Not Run", "evidence": []},
+      {"requirement": "REQ-003", "businessRule": null, "acceptanceCriteria": ["AC-002", "AC-005"], "tasks": ["TASK-001", "TASK-003"], "tests": ["TST-002", "TST-005"], "result": "Not Run", "evidence": []},
+      {"requirement": null, "businessRule": "BR-001", "acceptanceCriteria": ["AC-003", "AC-004"], "tasks": ["TASK-001", "TASK-002", "TASK-003"], "tests": ["TST-003", "TST-004"], "result": "Not Run", "evidence": []},
+      {"requirement": null, "businessRule": "BR-002", "acceptanceCriteria": ["AC-001", "AC-002"], "tasks": ["TASK-001", "TASK-003"], "tests": ["TST-001", "TST-002"], "result": "Not Run", "evidence": []},
+      {"requirement": null, "businessRule": "BR-003", "acceptanceCriteria": ["AC-005"], "tasks": ["TASK-001", "TASK-003"], "tests": ["TST-005"], "result": "Not Run", "evidence": []}
+    ],
+    "remainingRisks": [
+      "TikTok product discovery có thể khác theo quốc gia, trạng thái đăng nhập và rollout; parser chỉ được bật sau compatibility evidence cho platform/account context liên quan, nếu không phải báo blocked thay vì trả dữ liệu giả.",
+      "Profile Playwright bền vững có thể hết hạn hoặc bị process ngoài Lumina mở cùng lúc; UI không thể coi account row là authenticated chỉ dựa vào loginConfirmed cũ, và CLI phải xử lý profile owner conflict an toàn."
+    ],
+    "codingGroups": [
+      {"id": "CG-001", "title": "CLI MCP discovery, identity isolation and normalized search", "tasks": ["TASK-001"], "dependsOnGroups": [], "note": "Một coder sở hữu cli/src/app_mcp.rs và cli/src/main.rs; discovery gate phải chốt trước khi viết parser platform."},
+      {"id": "CG-002", "title": "Settings account rows and dedicated MCP profile entry", "tasks": ["TASK-002"], "dependsOnGroups": ["CG-001"], "note": "Một coder sở hữu desktop/src/features/settings/AccountManager.tsx và SettingsPage.tsx; đọc diff hiện hữu trước, bảo toàn thay đổi của người khác."},
+      {"id": "CG-003", "title": "Chat intent and existing ProductPicker wiring", "tasks": ["TASK-003"], "dependsOnGroups": ["CG-001", "CG-002"], "note": "Một coder sở hữu desktop/src/features/chat/shopping.ts, AIWorkspace.tsx và desktop/src/features/shopping/ProductPicker.tsx; không tạo screen/UX mới."}
+    ],
+    "milestones": [
+      {"id": "M-001", "title": "CLI compatibility and account-scoped contract", "tasks": ["TASK-001"]},
+      {"id": "M-002", "title": "Saved account profile entry and chat discovery flow", "tasks": ["TASK-002", "TASK-003"]}
+    ]
+  }
+}

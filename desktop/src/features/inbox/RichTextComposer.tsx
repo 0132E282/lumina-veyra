@@ -123,7 +123,7 @@ export const RichTextComposer = forwardRef<
     document.execCommand(command);
     report();
   };
-  const staging = useStagedFiles(embedded ? undefined : onPasteFiles, 'rich');
+  const staging = useStagedFiles(embedded ? null : onPasteFiles, 'rich');
   const submitAll = () => {
     const sentFiles = staging.flush();
     if (canSend || !sentFiles) onSubmit();
@@ -133,89 +133,99 @@ export const RichTextComposer = forwardRef<
     submitAll();
   };
   const Shell = embedded ? 'div' : 'form';
+  function renderEditorActions() {
+    return (
+      <div className={composerStyle.row(!!hint)}>
+        <div
+          ref={editor}
+          className={editorStyle + ' ' + editorSize[variant] + (disabled ? ' text-[#98a2b3] cursor-not-allowed' : '')}
+          role="textbox"
+          aria-multiline="true"
+          aria-label={editorLabel}
+          aria-invalid={overLimit}
+          contentEditable={!disabled}
+          suppressContentEditableWarning
+          data-placeholder={placeholder}
+          onInput={report}
+          {...(initial && { onDrop: (event) => event.preventDefault() })}
+          onKeyDown={(event) => {
+            if (!embedded && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              submitAll();
+            }
+          }}
+          onPaste={(event) => {
+            const files = Array.from(event.clipboardData.files);
+            event.preventDefault();
+            if (files.length && onPasteFiles) {
+              if (embedded) onPasteFiles(files);
+              else staging.add(files);
+              return;
+            }
+            const text = event.clipboardData.getData('text/plain');
+            if (text) {
+              document.execCommand('insertText', false, text);
+              report();
+            }
+          }}
+        />
+        {!embedded && (
+          <button
+            type="submit"
+            className={composerStyle.send}
+            disabled={!canSend && !staging.staged.length}
+            aria-label={sending ? 'Đang gửi' : 'Gửi'}
+            title={sending ? 'Đang gửi…' : 'Gửi (Enter) · Shift+Enter xuống dòng'}
+          >
+            <Icon name="plane" size={22} />
+          </button>
+        )}
+      </div>
+    );
+  }
+  function renderFormatToolbar() {
+    return (
+      <div className={toolbarStyle[variant]}>
+        {toolbar}
+        {toolbar && <span className="mx-2 my-0 h-[18px] w-px bg-[#e4e7ec]" aria-hidden="true" />}
+        <div className="flex items-center gap-0.5" role="toolbar" aria-label="Định dạng chữ">
+          {FORMATS.map((item) => (
+            <button
+              type="button"
+              key={item.command}
+              data-rich-format
+              className={formatButton + formatColor[variant]}
+              aria-label={item.label}
+              title={item.label}
+              disabled={disabled}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => format(item.command)}
+            >
+              {item.content}
+            </button>
+          ))}
+          <button
+            type="button"
+            data-rich-format
+            className={formatButton + formatColor[variant]}
+            aria-label="Xóa định dạng"
+            title="Xóa định dạng"
+            disabled={disabled}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => format('removeFormat')}
+          >
+            <Icon name="close" size={13} />
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <Shell className={shellStyle[variant]} {...(embedded ? {} : { onSubmit: submit })}>
       <div className={composerStyle.box}>
-        <div className={toolbarStyle[variant]}>
-          {toolbar}
-          {toolbar && <span className="mx-2 my-0 h-[18px] w-px bg-[#e4e7ec]" aria-hidden="true" />}
-          <div className="flex items-center gap-0.5" role="toolbar" aria-label="Định dạng chữ">
-            {FORMATS.map((item) => (
-              <button
-                type="button"
-                key={item.command}
-                data-rich-format
-                className={formatButton + formatColor[variant]}
-                aria-label={item.label}
-                title={item.label}
-                disabled={disabled}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => format(item.command)}
-              >
-                {item.content}
-              </button>
-            ))}
-            <button
-              type="button"
-              data-rich-format
-              className={formatButton + formatColor[variant]}
-              aria-label="Xóa định dạng"
-              title="Xóa định dạng"
-              disabled={disabled}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => format('removeFormat')}
-            >
-              <Icon name="close" size={13} />
-            </button>
-          </div>
-        </div>
+        {renderFormatToolbar()}
         {!embedded && <StagedFilesBar files={staging.staged} onRemove={staging.remove} />}
-        <div className={composerStyle.row(!!hint)}>
-          <div
-            ref={editor}
-            className={editorStyle + ' ' + editorSize[variant] + (disabled ? ' text-[#98a2b3] cursor-not-allowed' : '')}
-            role="textbox"
-            aria-multiline="true"
-            aria-label={editorLabel}
-            aria-invalid={overLimit}
-            contentEditable={!disabled}
-            suppressContentEditableWarning
-            data-placeholder={placeholder}
-            onInput={report}
-            onDrop={initial ? (event) => event.preventDefault() : undefined}
-            onKeyDown={(event) => {
-              if (!embedded && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                submitAll();
-              }
-            }}
-            onPaste={(event) => {
-              const files = Array.from(event.clipboardData.files);
-              event.preventDefault();
-              if (files.length && onPasteFiles) {
-                if (embedded) onPasteFiles(files);
-                else staging.add(files);
-                return;
-              }
-              const text = event.clipboardData.getData('text/plain');
-              if (text) {
-                document.execCommand('insertText', false, text);
-                report();
-              }
-            }}
-          />
-          {!embedded && (
-            <button
-              type="submit"
-              className={composerStyle.send}
-              disabled={!canSend && !staging.staged.length}
-              aria-label={sending ? 'Đang gửi' : 'Gửi'}
-              title={sending ? 'Đang gửi…' : 'Gửi (Enter) · Shift+Enter xuống dòng'}
-            >
-              <Icon name="plane" size={22} />
-            </button>
-          )}
-        </div>
+        {renderEditorActions()}
         {hint && <span className={composerStyle.hint}>{hint}</span>}
       </div>
     </Shell>

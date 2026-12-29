@@ -54,7 +54,7 @@ pub async fn telegram_fetch_api(app: AppHandle) -> Result<Option<TelegramApi>, S
     }
     let (sender, mut receiver) = tokio::sync::mpsc::channel::<Option<TelegramApi>>(1);
     let found = sender.clone();
-    let url = format!("https://{HOST}/auth?to=apps").parse().map_err(|_| "Địa chỉ không hợp lệ.")?;
+    let url = lumina_desktop_config::TELEGRAM_LOGIN.parse().map_err(|_| "Địa chỉ không hợp lệ.")?;
     let window = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::External(url))
         .title("Lấy API Telegram · Lumina")
         .inner_size(900.0, 760.0)

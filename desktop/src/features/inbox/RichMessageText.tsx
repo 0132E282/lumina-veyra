@@ -32,47 +32,51 @@ function inline(text: string, mentions: string[], base: string): ReactNode[] {
   return text.split(INLINE).map((piece, index) => {
     const key = `${base}-${index}`;
     if (index % 2 === 0) return <Fragment key={key}>{withMentions(piece, mentions, key)}</Fragment>;
-    if (piece.startsWith('[')) {
-      const split = piece.indexOf('](');
-      const target = piece.slice(split + 2, -1);
-      return (
-        <a
-          key={key}
-          href={target}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={linkClass}
-          onClick={(event) => openExternalLink(event, target)}
-        >
-          {piece.slice(1, split)}
-        </a>
-      );
-    }
-    if (piece.startsWith('**')) return <strong key={key}>{inline(piece.slice(2, -2), mentions, key)}</strong>;
-    if (piece.startsWith('~~')) return <s key={key}>{inline(piece.slice(2, -2), mentions, key)}</s>;
-    if (piece.startsWith('`'))
-      return (
-        <code key={key} className={codeClass}>
-          {piece.slice(1, -1)}
-        </code>
-      );
-    if (piece.startsWith('*')) return <em key={key}>{inline(piece.slice(1, -1), mentions, key)}</em>;
-    const address = piece.replace(/[.,!?;:]+$/, '');
-    return (
-      <Fragment key={key}>
-        <a
-          href={address}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={linkClass}
-          onClick={(event) => openExternalLink(event, address)}
-        >
-          {address}
-        </a>
-        {piece.slice(address.length)}
-      </Fragment>
-    );
+    return inlineToken(piece, mentions, key);
   });
+}
+
+function inlineToken(piece: string, mentions: string[], key: string): ReactNode {
+  if (piece.startsWith('[')) {
+    const split = piece.indexOf('](');
+    const target = piece.slice(split + 2, -1);
+    return (
+      <a
+        key={key}
+        href={target}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={linkClass}
+        onClick={(event) => openExternalLink(event, target)}
+      >
+        {piece.slice(1, split)}
+      </a>
+    );
+  }
+  if (piece.startsWith('**')) return <strong key={key}>{inline(piece.slice(2, -2), mentions, key)}</strong>;
+  if (piece.startsWith('~~')) return <s key={key}>{inline(piece.slice(2, -2), mentions, key)}</s>;
+  if (piece.startsWith('`'))
+    return (
+      <code key={key} className={codeClass}>
+        {piece.slice(1, -1)}
+      </code>
+    );
+  if (piece.startsWith('*')) return <em key={key}>{inline(piece.slice(1, -1), mentions, key)}</em>;
+  const address = piece.replace(/[.,!?;:]+$/, '');
+  return (
+    <Fragment key={key}>
+      <a
+        href={address}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={linkClass}
+        onClick={(event) => openExternalLink(event, address)}
+      >
+        {address}
+      </a>
+      {piece.slice(address.length)}
+    </Fragment>
+  );
 }
 
 const TABLE_RULE = /^\s*\|?(\s*:?-{3,}:?\s*\|)+(\s*:?-{3,}:?\s*)?$/;
@@ -130,6 +134,65 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
   );
 }
 
+function markdownTable(lines: string[], index: number, mentions: string[]) {
+  const line = lines[index]!;
+  let end = index + 2;
+  while (end < lines.length && isRow(lines[end]!)) end += 1;
+  const head = cells(line);
+  const rows = lines.slice(index + 2, end);
+  const element = (
+    <span key={`t${index}`} className="my-1 block overflow-x-auto whitespace-normal">
+      <table className="border-collapse text-[0.92em]">
+        <thead>
+          <tr>
+            {head!.map((cell, at) => (
+              <th key={at} className={cellClass + ' font-semibold'}>
+                {inline(cell, mentions, `t${index}-h${at}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, line) => {
+            const fields = cells(row);
+            return (
+              <tr key={line}>
+                {head!.map((_, at) => (
+                  <td key={at} className={cellClass}>
+                    {inline(fields[at] ?? '', mentions, `t${index}-${line}-${at}`)}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </span>
+  );
+  return { end, element };
+}
+
+function markdownLine(lines: string[], index: number, mentions: string[]) {
+  const line = lines[index]!;
+  const heading = /^#{1,3} (.+)$/.exec(line);
+  const bullet = /^(\s*)[-*] (.+)$/.exec(line);
+  return bullet ? (
+    <span key={`l${index}`} className="flex gap-2" style={{ paddingLeft: bullet[1]!.length * 6 }}>
+      <span aria-hidden="true">•</span>
+      <span className="min-w-0 flex-1">{inline(bullet[2]!, mentions, `l${index}`)}</span>
+    </span>
+  ) : heading ? (
+    <strong key={`l${index}`} className="block text-base">
+      {inline(heading[1]!, mentions, `l${index}`)}
+    </strong>
+  ) : (
+    <Fragment key={`l${index}`}>
+      {inline(line, mentions, `l${index}`)}
+      {index < lines.length - 1 && !(lines[index + 1] ?? '').trimStart().startsWith('```') ? '\n' : ''}
+    </Fragment>
+  );
+}
+
 /** A message or embed text that carries light markdown, drawn like the service itself draws it. */
 export function RichMessageText({ text, mentions = [] }: { text: string; mentions?: string[] }) {
   const blocks: ReactNode[] = [];
@@ -152,57 +215,12 @@ export function RichMessageText({ text, mentions = [] }: { text: string; mention
     }
     // Bảng kiểu markdown: hàng tiêu đề, hàng gạch ---, rồi các hàng dữ liệu.
     if (isRow(line) && TABLE_RULE.test(lines[index + 1] ?? '')) {
-      let end = index + 2;
-      while (end < lines.length && isRow(lines[end]!)) end += 1;
-      const [head, ...rows] = [line, ...lines.slice(index + 2, end)].map(cells);
-      blocks.push(
-        <span key={`t${index}`} className="my-1 block overflow-x-auto whitespace-normal">
-          <table className="border-collapse text-[0.92em]">
-            <thead>
-              <tr>
-                {head!.map((cell, at) => (
-                  <th key={at} className={cellClass + ' font-semibold'}>
-                    {inline(cell, mentions, `t${index}-h${at}`)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, line) => (
-                <tr key={line}>
-                  {head!.map((_, at) => (
-                    <td key={at} className={cellClass}>
-                      {inline(row[at] ?? '', mentions, `t${index}-${line}-${at}`)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </span>,
-      );
-      index = end;
+      const table = markdownTable(lines, index, mentions);
+      blocks.push(table.element);
+      index = table.end;
       continue;
     }
-    const heading = /^#{1,3} (.+)$/.exec(line);
-    const bullet = /^(\s*)[-*] (.+)$/.exec(line);
-    blocks.push(
-      bullet ? (
-        <span key={`l${index}`} className="flex gap-2" style={{ paddingLeft: bullet[1]!.length * 6 }}>
-          <span aria-hidden="true">•</span>
-          <span className="min-w-0 flex-1">{inline(bullet[2]!, mentions, `l${index}`)}</span>
-        </span>
-      ) : heading ? (
-        <strong key={`l${index}`} className="block text-base">
-          {inline(heading[1]!, mentions, `l${index}`)}
-        </strong>
-      ) : (
-        <Fragment key={`l${index}`}>
-          {inline(line, mentions, `l${index}`)}
-          {index < lines.length - 1 && !(lines[index + 1] ?? '').trimStart().startsWith('```') ? '\n' : ''}
-        </Fragment>
-      ),
-    );
+    blocks.push(markdownLine(lines, index, mentions));
     index += 1;
   }
   return <>{blocks}</>;

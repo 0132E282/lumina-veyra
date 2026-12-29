@@ -89,7 +89,7 @@ async function collectSeo(page) {
       jsonLd: [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) =>
         s.textContent.trim().slice(0, 200),
       ),
-      imagesMissingAlt: [...document.querySelectorAll('img')].filter((i) => !i.hasAttribute('alt')).length,
+      imagesMissingAlt: document.querySelectorAll('img:not([alt])').length,
       totalLinks: document.querySelectorAll('a').length,
     }
   })

@@ -1,0 +1,11 @@
+[polling.discord]
+listMs = 60000
+openMs = 8000
+
+[polling.linkedin]
+listMs = 30000
+openMs = 10000
+
+[polling.messenger]
+listMs = 20000
+openMs = 8000

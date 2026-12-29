@@ -1,5 +1,5 @@
 // Soạn nháp hoặc soạn và gửi mail theo lịch.
-import { invoke } from '@/features/ai/cliBridge';
+import { invoke } from '@/shared/cliBridge';
 import type { Task } from '../work';
 import { ask, markSent, notify, report, stillOn, today } from './runtime';
 import type { Job } from './types';
@@ -39,7 +39,7 @@ export const mailAction: Action<'mail'> = {
     const accounts = ((await invoke<{ email: string }[]>('mail_accounts')) ?? []).map((item) => item.email);
     if (!accounts.length) throw new Error('Chưa kết nối tài khoản mail.');
     const from =
-      accounts.find((email) => intent.emails.includes(email)) ?? (accounts.length === 1 ? accounts[0] : undefined);
+      accounts.find((email) => intent.emails.includes(email)) ?? (accounts.length === 1 ? accounts[0] : null);
     const email = intent.emails.find((item) => item !== from);
     if (!from || !email) throw new Error('Ghi rõ email gửi và email nhận.');
     return { kind: 'mail', when: intent.when, from, email, send: intent.send, instruction };

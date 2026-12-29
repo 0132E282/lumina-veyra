@@ -1,6 +1,6 @@
 /** The list can prefix background rows with an account; permissions use the provider thread ID. */
-export function zaloPermissionThread(thread: { threadId: string; group: boolean } | null | undefined): string | undefined {
-  if (!thread || typeof thread.group !== 'boolean' || !/^\d{1,128}$/.test(thread.threadId)) return undefined;
+export function zaloPermissionThread(thread?: { threadId: string; group: boolean } | null) {
+  if (!thread || typeof thread.group !== 'boolean' || !/^\d{1,128}$/.test(thread.threadId)) return null;
   return `${thread.group ? 'group' : 'user'}:${thread.threadId}`;
 }
 
@@ -17,7 +17,7 @@ export function supportedZaloThread(account: string, thread: string, scope: stri
 }
 
 /** A conversation override exists only after its scoped write selection is saved. */
-export function threadGrant(store: Pick<Storage, 'getItem'>, scope: string | undefined): boolean {
+export function threadGrant(store: Pick<Storage, 'getItem'>, scope: string | null = null): boolean {
   if (!scope) return false;
   try {
     const pair: unknown = JSON.parse(scope);
@@ -114,20 +114,23 @@ export function zaloThreadDenials(
       if (store.getItem(blockPrefix + scope) === '1') return [target];
       const raw = store.getItem(configPrefix + scope);
       if (raw === null) return [];
-      const config = JSON.parse(raw);
-      if (config === null) return [];
-      if (typeof config !== 'object' || Array.isArray(config)) return [target];
-      const inherited =
-        !config.paused && (config.inherited === true || (!('model' in config) && config.auto === undefined));
-      if (inherited) return [];
-      return config.paused === true ||
-        config.auto !== true ||
-        typeof config.model !== 'string' ||
-        !availableModel(config.model)
-        ? [target]
-        : [];
+      return deniesThread(JSON.parse(raw), availableModel) ? [target] : [];
     } catch {
       return [target];
     }
   });
+}
+
+function deniesThread(config: unknown, availableModel: (id: string) => boolean) {
+  if (config === null) return false;
+  if (typeof config !== 'object' || Array.isArray(config)) return true;
+  const inherited =
+    !('paused' in config && config.paused) &&
+    (('inherited' in config && config.inherited === true) || (!('model' in config) && !('auto' in config)));
+  if (inherited) return false;
+  return (
+    ('paused' in config && config.paused === true) ||
+    !('auto' in config && config.auto === true) ||
+    !('model' in config && typeof config.model === 'string' && availableModel(config.model))
+  );
 }

@@ -15,69 +15,44 @@ pub const SAFE_DETAIL_KEYS: &[&str] = &["field", "limit"];
 /// (checked by `capability_matches_allowlist`) and the build.rs app manifest.
 pub const ENVELOPE_COMMANDS: &[&str] = &["app_ping"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ErrorCode {
-    InvalidInput,
-    NotFound,
-    AccountMismatch,
-    CapabilityUnavailable,
-    AuthRequired,
-    VaultLocked,
-    Conflict,
-    RateLimited,
-    Offline,
-    RemoteResultUnknown,
-    MediaMissing,
-    UnsupportedFormat,
-    DiskFull,
-    CancelPending,
-    SchemaIncompatible,
-    Internal,
+// Keep the serialized variants, their stable order and their public messages together.
+macro_rules! error_codes {
+    ($($variant:ident => $message:literal),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+        pub enum ErrorCode { $($variant),+ }
+
+        impl ErrorCode {
+            pub const ALL: [Self; 16] = [$(Self::$variant),+];
+
+            pub fn safe_message(self) -> &'static str {
+                const MESSAGES: [&str; ErrorCode::ALL.len()] = [$($message),+];
+                MESSAGES[self as usize]
+            }
+        }
+    };
+}
+
+error_codes! {
+    InvalidInput => "Yêu cầu không hợp lệ.",
+    NotFound => "Không tìm thấy tài nguyên.",
+    AccountMismatch => "Tài nguyên không thuộc tài khoản này.",
+    CapabilityUnavailable => "Tài khoản này chưa hỗ trợ thao tác.",
+    AuthRequired => "Cần kết nối lại tài khoản.",
+    VaultLocked => "Kho bí mật đang khóa.",
+    Conflict => "Dữ liệu đã thay đổi. Tải lại rồi thử lại.",
+    RateLimited => "Quá nhiều yêu cầu. Thử lại sau.",
+    Offline => "Không có kết nối mạng.",
+    RemoteResultUnknown => "Chưa rõ kết quả từ xa; cần đối soát.",
+    MediaMissing => "Không tìm thấy tệp media.",
+    UnsupportedFormat => "Định dạng chưa được hỗ trợ.",
+    DiskFull => "Ổ đĩa đã đầy.",
+    CancelPending => "Đang chờ hủy hoàn tất.",
+    SchemaIncompatible => "Phiên bản dữ liệu không tương thích.",
+    Internal => "Lỗi nội bộ. Thử lại sau.",
 }
 
 impl ErrorCode {
-    pub const ALL: [ErrorCode; 16] = [
-        ErrorCode::InvalidInput,
-        ErrorCode::NotFound,
-        ErrorCode::AccountMismatch,
-        ErrorCode::CapabilityUnavailable,
-        ErrorCode::AuthRequired,
-        ErrorCode::VaultLocked,
-        ErrorCode::Conflict,
-        ErrorCode::RateLimited,
-        ErrorCode::Offline,
-        ErrorCode::RemoteResultUnknown,
-        ErrorCode::MediaMissing,
-        ErrorCode::UnsupportedFormat,
-        ErrorCode::DiskFull,
-        ErrorCode::CancelPending,
-        ErrorCode::SchemaIncompatible,
-        ErrorCode::Internal,
-    ];
-
-    /// Fixed safe message: never built from user input, paths, tokens or provider text.
-    pub fn safe_message(self) -> &'static str {
-        match self {
-            ErrorCode::InvalidInput => "Yêu cầu không hợp lệ.",
-            ErrorCode::NotFound => "Không tìm thấy tài nguyên.",
-            ErrorCode::AccountMismatch => "Tài nguyên không thuộc tài khoản này.",
-            ErrorCode::CapabilityUnavailable => "Tài khoản này chưa hỗ trợ thao tác.",
-            ErrorCode::AuthRequired => "Cần kết nối lại tài khoản.",
-            ErrorCode::VaultLocked => "Kho bí mật đang khóa.",
-            ErrorCode::Conflict => "Dữ liệu đã thay đổi. Tải lại rồi thử lại.",
-            ErrorCode::RateLimited => "Quá nhiều yêu cầu. Thử lại sau.",
-            ErrorCode::Offline => "Không có kết nối mạng.",
-            ErrorCode::RemoteResultUnknown => "Chưa rõ kết quả từ xa; cần đối soát.",
-            ErrorCode::MediaMissing => "Không tìm thấy tệp media.",
-            ErrorCode::UnsupportedFormat => "Định dạng chưa được hỗ trợ.",
-            ErrorCode::DiskFull => "Ổ đĩa đã đầy.",
-            ErrorCode::CancelPending => "Đang chờ hủy hoàn tất.",
-            ErrorCode::SchemaIncompatible => "Phiên bản dữ liệu không tương thích.",
-            ErrorCode::Internal => "Lỗi nội bộ. Thử lại sau.",
-        }
-    }
-
     pub fn retryable(self) -> bool {
         matches!(self, ErrorCode::RateLimited | ErrorCode::Offline | ErrorCode::DiskFull)
     }

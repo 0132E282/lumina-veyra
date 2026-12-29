@@ -1,5 +1,5 @@
 import { Icon } from '@/components/Icon';
-import { invoke } from '@/features/ai/cliBridge';
+import { invoke } from '@/shared/cliBridge';
 import { messagingEnabled, setMessagingEnabled, useMessagingChanges } from '@/features/messenger/messaging-setting';
 import { personalSyncStatus, startPersonalSync, type PersonalSyncStatus } from '@/features/messenger/personalApi';
 import { Select } from '@/components/Select';
@@ -110,6 +110,14 @@ function AccountReadOnly({ account }: { account: string }) {
   );
 }
 
+function accountReplyHint(readOnly: boolean, write: boolean, defaultOn: boolean) {
+  if (readOnly) return 'Mặc định tài khoản chỉ đọc; các hội thoại được xác nhận riêng vẫn có thể cho phép AI nhắn tin.';
+  if (!write) return 'AI mặc định không tự gửi; quyền đã xác nhận riêng cho hội thoại được hỗ trợ vẫn có hiệu lực.';
+  return defaultOn
+    ? 'AI có thể tự trả lời tin mới trong hội thoại đang mở.'
+    : 'AI chỉ được gửi tin trong hội thoại bạn đã bật trả lời tự động.';
+}
+
 function AccountAIRules({ account, name }: { account: string; name: string }) {
   const { write, defaultOn } = useAccountAI(account);
   const readOnly = useAccountReadOnly(account);
@@ -172,15 +180,7 @@ function AccountAIRules({ account, name }: { account: string; name: string }) {
           Đã cho phép đọc và nhắn tin{consent ? ' lúc ' + new Date(consent).toLocaleString('vi-VN') : ''}.
         </p>
       )}
-      <p className={note}>
-        {readOnly
-          ? 'Mặc định tài khoản chỉ đọc; các hội thoại được xác nhận riêng vẫn có thể cho phép AI nhắn tin.'
-          : !write
-            ? 'AI mặc định không tự gửi; quyền đã xác nhận riêng cho hội thoại được hỗ trợ vẫn có hiệu lực.'
-            : defaultOn
-              ? 'AI có thể tự trả lời tin mới trong hội thoại đang mở.'
-              : 'AI chỉ được gửi tin trong hội thoại bạn đã bật trả lời tự động.'}
-      </p>
+      <p className={note}>{accountReplyHint(readOnly, write, defaultOn)}</p>
       {error && (
         <p className={alert} role="alert">
           {error}

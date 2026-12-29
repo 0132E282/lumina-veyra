@@ -6,15 +6,20 @@ import { ask, handled, markSent, matches, notify, read, report, SENT_KEY, stamp 
 import type { Job } from './types';
 import type { Action } from './types';
 
+function matchesWatch(row: Source, last: NonNullable<Source['last']>, job: Job<'watch'>) {
+  if (last.self || last.at <= job.since || (row.channel === 'mail') !== (job.channel === 'mail')) return false;
+  if (job.to && row.id !== job.to) return false;
+  if (job.from && !matches(`${row.name} ${row.info}`, job.from)) return false;
+  if (job.keyword && !matches(last.text, job.keyword)) return false;
+  return true;
+}
+
 async function run(task: Task, job: Job<'watch'>, _day: string, rows: Source[]) {
   let left = 5;
   const sent = read(SENT_KEY);
   for (const row of rows) {
     const last = row.last;
-    if (!last || last.self || last.at <= job.since || (row.channel === 'mail') !== (job.channel === 'mail')) continue;
-    if (job.to && row.id !== job.to) continue;
-    if (job.from && !matches(`${row.name} ${row.info}`, job.from)) continue;
-    if (job.keyword && !matches(last.text, job.keyword)) continue;
+    if (!last || !matchesWatch(row, last, job)) continue;
     const key = `${task.id}:${row.id}`;
     if (handled(sent[key], last) || !canRead(localStorage, row)) continue;
     markSent(key, stamp(last));

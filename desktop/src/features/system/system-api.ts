@@ -1,4 +1,4 @@
-import { requestLuminaCli } from '@/features/ai/luminaCli';
+import { requestLuminaCli } from '@/shared/luminaCli';
 
 /** Dữ liệu đọc trực tiếp từ hệ điều hành qua CLI cục bộ; không lưu, không gửi đi đâu. */
 export type Overview = {

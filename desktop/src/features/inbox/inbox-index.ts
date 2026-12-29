@@ -1,8 +1,9 @@
 export function lastOwn<T extends { self: boolean }>(messages: readonly T[]) {
   for (let index = messages.length - 1; index >= 0; index--) {
-    if (messages[index]?.self) return messages[index];
+    const message = messages[index];
+    if (message?.self) return message;
   }
-  return undefined;
+  return null;
 }
 
 export function countLabels(assigned: Record<string, string[]>) {

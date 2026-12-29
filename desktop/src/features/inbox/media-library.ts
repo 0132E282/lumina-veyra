@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 export { matchesWords } from '@/features/chat/ai-commands';
 
 export type SavedMedia = { id: string; account: string; file: File; words: string; gif: boolean };
-let database: Promise<IDBDatabase> | undefined;
+let database: Promise<IDBDatabase> | null = null;
 function open() {
   return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open('lumina-chat-media', 1);
@@ -56,13 +56,7 @@ export function useLibrary(account?: string) {
 }
 
 export async function importMedia(source: File | string, gif: boolean): Promise<File> {
-  let file: File;
-  if (typeof source === 'string') {
-    const match = /^data:image\/(png|jpeg|webp|gif);base64,(.+)$/.exec(source);
-    if (!match) throw Error();
-    const data = Uint8Array.from(atob(match[2]!), (character) => character.charCodeAt(0));
-    file = new File([data], 'chat.' + match[1], { type: 'image/' + match[1] });
-  } else file = source;
+  const file = typeof source === 'string' ? imageFromDataUrl(source) : source;
   if (
     file.size > 1048576 ||
     !file.size ||
@@ -71,10 +65,7 @@ export async function importMedia(source: File | string, gif: boolean): Promise<
     throw Error();
   const bitmap = await createImageBitmap(file);
   try {
-    if (gif) {
-      if (!/^GIF8[79]a/.test(await file.slice(0, 6).text())) throw Error();
-      return new File([file], 'lumina.gif', { type: 'image/gif' });
-    }
+    if (gif) return await gifFile(file);
     const canvas = document.createElement('canvas');
     const ratio = Math.min(1, 384 / Math.max(bitmap.width, bitmap.height));
     canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
@@ -86,4 +77,16 @@ export async function importMedia(source: File | string, gif: boolean): Promise<
   } finally {
     bitmap.close();
   }
+}
+
+function imageFromDataUrl(source: string) {
+  const match = /^data:image\/(png|jpeg|webp|gif);base64,(.+)$/.exec(source);
+  if (!match) throw Error();
+  const data = Uint8Array.from(atob(match[2]!), (character) => character.charCodeAt(0));
+  return new File([data], 'chat.' + match[1], { type: 'image/' + match[1] });
+}
+
+async function gifFile(file: File) {
+  if (!/^GIF8[79]a/.test(await file.slice(0, 6).text())) throw Error();
+  return new File([file], 'lumina.gif', { type: 'image/gif' });
 }

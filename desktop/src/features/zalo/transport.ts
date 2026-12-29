@@ -2,7 +2,7 @@ import type { NativeBridge } from '@/features/zalo/desktop-only.mjs';
 import { DESKTOP_REQUIRED, nativeAvailable } from '@/features/zalo/desktop-only.mjs';
 import { replayAttached } from '@/features/zalo/reattach.mjs';
 import type { JsonObject } from '@/shared/json';
-import { requestLuminaCli, pollLuminaEvents } from '@/features/ai/luminaCli';
+import { requestLuminaCli, pollLuminaEvents } from '@/shared/luminaCli';
 import { isTauri } from '@tauri-apps/api/core';
 
 const key = 'lumina-zalo-web-session';
@@ -45,10 +45,12 @@ async function webCall<T>(command: string, args?: JsonObject): Promise<T> {
   return result.data as T;
 }
 export function invoke<T = void>(command: string, args?: JsonObject): Promise<T> {
-  return desktop()
-    ? requestLuminaCli<T>('zalo_call', { command, args: args ?? {} })
-    : webCall<T>(command, args);
+  return desktop() ? requestLuminaCli<T>('zalo_call', { command, args: args ?? {} }) : webCall<T>(command, args);
 }
+function publishDesktopEvent(topic: string, event: unknown) {
+  eventListeners.get(topic)?.forEach((callback) => callback(event));
+}
+
 function subscribeDesktop(topic: string, listener: (value: unknown) => void) {
   const listeners = eventListeners.get(topic) ?? new Set();
   listeners.add(listener);
@@ -60,15 +62,15 @@ function subscribeDesktop(topic: string, listener: (value: unknown) => void) {
         try {
           const batch = await pollLuminaEvents(eventCursor);
           if (batch.lost) {
-            eventListeners.get('zalo-event')?.forEach((callback) => callback({ type: 'transport_error' }));
+            publishDesktopEvent('zalo-event', { type: 'transport_error' });
           }
           for (const item of batch.events) {
             eventCursor = Math.max(eventCursor, item.id);
-            eventListeners.get(item.topic)?.forEach((callback) => callback(item.event));
+            publishDesktopEvent(item.topic, item.event);
           }
           if (batch.events.length === 0) eventCursor = Math.max(eventCursor, batch.latest);
         } catch {
-          eventListeners.get('zalo-event')?.forEach((callback) => callback({ type: 'transport_error' }));
+          publishDesktopEvent('zalo-event', { type: 'transport_error' });
           await new Promise((resolve) => window.setTimeout(resolve, 1000));
         }
       }

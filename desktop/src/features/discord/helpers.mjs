@@ -10,7 +10,7 @@ export function attachmentLabel(attachment) {
 export function messageImage(message) {
   return (
     (message.attachments ?? []).find((attachment) => attachment.kind === 'image' && attachment.image)?.image ||
-    undefined
+    null
   );
 }
 
@@ -41,9 +41,9 @@ export function messageText(message) {
 
 /** Icon kind for a message with no text of its own. */
 export function messageKind(message) {
-  if ((message.text ?? '').trim()) return undefined;
+  if ((message.text ?? '').trim()) return null;
   const first = (message.attachments ?? []).find((attachment) => attachment.kind !== 'other');
-  return first ? first.kind : undefined;
+  return first ? first.kind : null;
 }
 
 /** Row title: a DM shows the person; a server channel shows the channel and its server. */
@@ -62,7 +62,7 @@ export function conversationPreview(conversation) {
 
 /** Preview of the newest message already read for a conversation ("Bạn: …" for your own); '' when none was read yet. */
 export function lastMessagePreview(messages) {
-  const last = messages?.length ? messages[messages.length - 1] : undefined;
+  const last = messages?.at(-1);
   if (!last) return '';
   const text =
     messageText(last).replace(/\s+/g, ' ').trim() ||

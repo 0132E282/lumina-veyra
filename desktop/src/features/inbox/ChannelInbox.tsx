@@ -75,6 +75,20 @@ const CHANNEL_LOGO: Record<string, string> = {
   discord: '/brand-icons/discord.svg',
   telegram: '/brand-icons/telegram.svg',
 };
+function typingNotice(value: string) {
+  const name = value.replace(/[.…\s]+$/, '');
+  return name ? name + '…' : '';
+}
+
+function threadRowClass(thread: ChannelThread, selecting: boolean) {
+  return (
+    (thread.space ? 'px-2 ' : '') +
+    (thread.depth ? 'ml-7 border-l-2 border-[#d0d5dd] pl-1 dark:border-(--line) ' : '') +
+    'group/thread relative dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)' +
+    (selecting ? ' cursor-pointer [&>button]:pl-10' : '')
+  );
+}
+
 export function ChannelInbox({
   filters,
   controller,
@@ -155,17 +169,22 @@ export function ChannelInbox({
   // One pass: account scope, hidden/label, folder, unread and group filters; each thread's pref id is computed once.
   const visible = useMemo(() => {
     const listed: ChannelThread[] = [];
-    for (const thread of threads) {
-      if (accountId && thread.accountId !== accountId) continue;
+    function inSelectedSpace(thread: ChannelThread) {
+      if (accountId && thread.accountId !== accountId) return false;
       // A server's channels list only inside the server, except under "Được tag", which gathers the tagged ones from every server.
-      if (spaceId ? thread.space !== spaceId : thread.space && !mentionOnly) continue;
-      if (mentionOnly && !thread.mentioned) continue;
+      if (spaceId ? thread.space !== spaceId : thread.space && !mentionOnly) return false;
+      if (mentionOnly && !thread.mentioned) return false;
+      if (groupOnly && !thread.group) return false;
+      return true;
+    }
+    for (const thread of threads) {
+      if (!inSelectedSpace(thread)) continue;
       const id = threadPrefId(thread);
       const pref = prefs?.[id];
       if (isHiddenThread(pref, thread.timestamp) || (matchesLabel && !matchesLabel(id))) continue;
       if (strangerTab && !!thread.stranger !== (tab === 'strangers')) continue;
       if (unread && !isUnreadThread(thread, pref)) continue;
-      if (groupOnly && !thread.group) continue;
+
       listed.push(thread);
     }
     return spaceId ? listed : listed.sort(compareThreads(prefs));
@@ -190,7 +209,7 @@ export function ChannelInbox({
     () => new Map(threads.map((thread) => [messageKey(thread.accountId, thread.id), thread])),
     [threads],
   );
-  const current = selected ? threadsByKey.get(messageKey(selected.accountId, selected.threadId)) : undefined;
+  const current = selected ? threadsByKey.get(messageKey(selected.accountId, selected.threadId)) : null;
   // Opening a conversation closes the sign-in card so it never hides that conversation's messages.
   useEffect(() => {
     if (current && connectPanel) onDismissConnect?.();
@@ -217,9 +236,7 @@ export function ChannelInbox({
         : conversation,
     [conversation, unsent, current],
   );
-  const typingLine = (controller.typing?.[key] ?? '').replace(/[.…\s]+$/, '')
-    ? `${(controller.typing?.[key] ?? '').replace(/[.…\s]+$/, '')}…`
-    : '';
+  const typingLine = typingNotice(controller.typing?.[key] ?? '');
   useThreadAgentContext({
     channel: controller.channel,
     accountId: current?.accountId,
@@ -242,18 +259,19 @@ export function ChannelInbox({
   const ownerId = current?.accountId || accountId;
   const backgroundId = ownerId
     ? chatAccount(controller.channel, ownerId, accountsById.get(ownerId)?.backgroundId)
-    : undefined;
+    : null;
   function focusComposer() {
     requestAnimationFrame(() => input.current?.focus());
   }
   function startVoiceCall() {
     if (current) void controller.call?.start(current.accountId, current.id, 'voice');
   }
-  const profile: Profile | undefined =
-    current &&
-    (controller.channel === 'messenger' ||
-      (controller.channel === 'linkedin' && !group) ||
-      (controller.channel === 'discord' && group))
+  const profile = currentProfile();
+  function currentProfile(): Profile | null {
+    return current &&
+      (controller.channel === 'messenger' ||
+        (controller.channel === 'linkedin' && !group) ||
+        (controller.channel === 'discord' && group))
       ? {
           network:
             controller.channel === 'linkedin' ? 'LinkedIn' : controller.channel === 'discord' ? 'Discord' : 'Facebook',
@@ -261,10 +279,11 @@ export function ChannelInbox({
           name: current.name,
           image: current.avatar,
           group,
-          onChat: sendable && !group ? focusComposer : undefined,
-          onCall: !group && controller.call?.canCall(current.accountId) ? startVoiceCall : undefined,
+          ...(sendable && !group && { onChat: focusComposer }),
+          ...(!group && controller.call?.canCall(current.accountId) && { onCall: startVoiceCall }),
         }
-      : undefined;
+      : null;
+  }
   const peers = useMemo(
     () =>
       new Map(
@@ -285,26 +304,26 @@ export function ChannelInbox({
     return found;
   }, [conversation]);
   function groupMemberProfile(message: ChannelMessage, network: Profile['network']): Profile {
-    const peer = message.senderId && isPersonalAccountId(current?.accountId) ? peers.get(message.senderId) : undefined;
+    const peer = message.senderId && isPersonalAccountId(current?.accountId) ? peers.get(message.senderId) : null;
     return {
       network,
       name: peer?.name || message.sender || 'Thành viên',
       image: peer?.avatar ?? senderAvatars.get(message.senderId || `name:${message.sender}`),
       memberOf: current?.name,
-      onCall:
-        peer && controller.call?.canCall(peer.accountId)
-          ? () => {
-              void controller.call?.start(peer.accountId, peer.id, 'voice');
-            }
-          : undefined,
-      onChat: peer ? () => openThreadChat(peer) : undefined,
+      ...(peer &&
+        controller.call?.canCall(peer.accountId) && {
+          onCall: () => {
+            void controller.call?.start(peer.accountId, peer.id, 'voice');
+          },
+        }),
+      ...(peer && { onChat: () => openThreadChat(peer) }),
     };
   }
   const network = profile?.network;
   // Members are the people seen writing in this chat; a sender the page gave no id for is told apart by name.
   // Rebuilt only when the conversation, peers or controller change, not on every keystroke in the composer.
   const groupMembers = useMemo(() => {
-    if (!network || !group) return undefined;
+    if (!network || !group) return;
     const members = new Map<string, Profile>();
     for (const message of conversation)
       if (!message.self && (message.senderId || message.sender))
@@ -319,7 +338,9 @@ export function ChannelInbox({
     if (header.current) panelRef.current?.onHeight(header.current.offsetHeight);
   });
   function syncPanelWithCurrent() {
-    panelRef.current?.onCurrent(current ? { thread: current, messages: conversation, profile } : null);
+    panelRef.current?.onCurrent(
+      current ? { thread: current, messages: conversation, ...(profile && { profile }) } : null,
+    );
     return () => panelRef.current?.onCurrent(null);
   }
   useEffect(syncPanelWithCurrent, [current, conversation]);
@@ -346,7 +367,7 @@ export function ChannelInbox({
     const problems: string[] = [];
     try {
       for (const file of list) {
-        let finish: ((ok: boolean) => void) | undefined;
+        let finish: ((ok: boolean) => void) | null = null;
         try {
           await inspectFile(file);
           finish = fileStatus.track(selected.accountId + ':' + selected.threadId, file);
@@ -388,18 +409,23 @@ export function ChannelInbox({
     return () => setActive?.(false);
   }, [setActive]);
   const accountName = (id: string) => accountsById.get(id)?.name || id;
-  async function submit() {
+  function outgoingMessage() {
     // A message the service can answer natively is answered with its own reply (no "↪ …" text); otherwise the quote is part of the text.
-    const replyTo = quote.reply
-      ? conversation.find((message) => message.id === quote.reply!.id)?.replyToken
-      : undefined;
+    const replyTo = quote.reply ? conversation.find((message) => message.id === quote.reply!.id)?.replyToken : null;
     const text = controller.richText ? richValue.text : replyTo ? draft : quote.text;
-    const html = controller.richText ? richValue.html : undefined;
+    const html = controller.richText ? richValue.html : '';
     const size = new TextEncoder().encode(text).length;
+    return { replyTo, text, html, size };
+  }
+  async function submit() {
+    const { replyTo, text, html, size } = outgoingMessage();
     if (!selected || !(controller.richText ? text : draft).trim() || size > 10000 || sending || !sendable) return;
     setSending(true);
     try {
-      if (await controller.send(selected.accountId, selected.threadId, text, html, undefined, replyTo)) {
+      const sent = replyTo
+        ? await controller.send(selected.accountId, selected.threadId, text, html, false, replyTo)
+        : await controller.send(selected.accountId, selected.threadId, text, html);
+      if (sent) {
         quote.cancel();
         if (controller.richText) rich.current?.clear();
         else setDrafts((previous) => (previous[key] === draft ? { ...previous, [key]: '' } : previous));
@@ -408,8 +434,25 @@ export function ChannelInbox({
       setSending(false);
     }
   }
-  const empty =
-    accounts.length === 0 ? (
+  function emptyListText() {
+    const listState = accountId && accountsById.get(accountId)?.listState;
+    if (listState === 'loading') return 'Đang tải hội thoại…';
+    if (listState === 'error') return 'Không tải được hội thoại. Hãy kiểm tra kết nối Messenger và thử lại.';
+    if (!accounts.length) return `Thêm tài khoản ${controller.label} để bắt đầu.`;
+    if (unread) return 'Không có hội thoại chưa đọc.';
+    return tab === 'strangers' && controller.strangerTab ? 'Chưa có tin nhắn người lạ.' : 'Chưa có hội thoại.';
+  }
+  function composerPlaceholder(placeholder: string) {
+    if (!current) return 'Chọn hội thoại để nhập tin nhắn';
+    return sendable ? placeholder : 'Không thể gửi trong hội thoại này';
+  }
+  function composerHint(size: number) {
+    if (size > 10000) return 'Tin nhắn vượt giới hạn 10.000 byte.';
+    return !sendable && current ? (composeHint ?? null) : null;
+  }
+  const empty = conversationEmpty();
+  function conversationEmpty() {
+    return accounts.length === 0 ? (
       <ConversationEmpty
         icon={CHANNEL_LOGO[controller.channel]}
         title={`Chưa kết nối ${controller.label}`}
@@ -439,78 +482,523 @@ export function ChannelInbox({
         }
         action={controller.restoreForm?.(selected!.accountId)}
       />
-    ) : undefined;
-  return (
-    <>
+    ) : null;
+  }
+  function renderConnectionStatus() {
+    return (
+      <span className="min-w-[70px] flex-1 text-[#667085] dark:text-(--muted)" role="status">
+        {status === 'connecting' || connecting
+          ? 'Đang kết nối…'
+          : status === 'error'
+            ? 'Có lỗi'
+            : status === 'connected'
+              ? `${visible.length} hội thoại`
+              : 'Chưa kết nối'}
+      </span>
+    );
+  }
+  function rowOwner(thread: ChannelThread) {
+    return !accountId && accounts.length > 0
+      ? { name: accountName(thread.accountId), avatar: accountsById.get(thread.accountId)?.avatar }
+      : null;
+  }
+  function renderThreadList() {
+    return (
+      <nav
+        ref={listRef}
+        aria-label={`Hội thoại ${controller.label}`}
+        {...(controller.channel === 'discord' && { tabIndex: 0 })}
+        className={
+          'min-h-0 overflow-y-auto dark:bg-(--base) dark:text-(--ink)' +
+          (controller.channel === 'discord'
+            ? ' flex-1 max-[920px]:max-h-[50dvh] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--blue)'
+            : '')
+        }
+      >
+        {visible.length === 0 && (
+          <p
+            className={listNote}
+            {...(accountId && accountsById.get(accountId)?.listState === 'error' && { role: 'alert' })}
+          >
+            {emptyListText()}
+          </p>
+        )}
+        {visible.map((thread, position) => {
+          const id = threadPrefId(thread),
+            pref = prefs?.[id];
+          const active = selected?.threadId === thread.id && selected.accountId === thread.accountId;
+          const owner = rowOwner(thread);
+          const sectionTitle =
+            spaceId && thread.section && thread.section !== visible[position - 1]?.section ? thread.section : '';
+          return (
+            <Fragment key={`${thread.accountId}:${thread.id}`}>
+              {sectionTitle && (
+                <p className="m-0 px-4 pt-4 pb-1 text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-(--muted)">
+                  {sectionTitle}
+                </p>
+              )}
+              <div
+                className={threadRowClass(thread, selecting)}
+                {...(selecting && {
+                  onClickCapture: (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    toggleChecked(id);
+                  },
+                })}
+                onContextMenu={(event) => {
+                  if (!onPref) return;
+                  event.preventDefault();
+                  menu.open(id, { bottom: event.clientY, right: event.clientX + 190 });
+                }}
+              >
+                {selecting && (
+                  <input
+                    type="checkbox"
+                    className="pointer-events-none absolute top-1/2 left-3.5 z-[1] m-0 size-4 -translate-y-1/2 accent-[#175cd3]"
+                    checked={checked.has(id)}
+                    onChange={() => {}}
+                    aria-label={`Chọn ${thread.name}`}
+                  />
+                )}
+                <ChannelThreadItem
+                  showSpace={!spaceId}
+                  thread={thread}
+                  pinned={pref?.pinned}
+                  scope={chatScope(
+                    chatAccount(controller.channel, thread.accountId, accountsById.get(thread.accountId)?.backgroundId),
+                    thread.id,
+                  )}
+                  owner={owner}
+                  {...(!accountId && accounts.length > 1 && { channelLabel: accountName(thread.accountId) })}
+                  selected={active}
+                  unread={isUnreadThread(thread, pref)}
+                  {...(onPref && {
+                    onMarkRead: () => {
+                      onPref(id, { unread: false, readAt: Date.now() });
+                      controller.markSeen?.(thread.accountId, thread.id);
+                    },
+                  })}
+                  onClick={() => {
+                    setComposeOpen(false);
+                    openThreadChat(thread);
+                  }}
+                />
+                {onPref && !selecting && (
+                  <ThreadMoreButton
+                    expanded={menu.openId === id}
+                    onClick={(event) => menu.toggle(id, event.currentTarget.getBoundingClientRect())}
+                  />
+                )}
+                {onPref && menu.openId === id && (
+                  <ThreadMenu
+                    id={id}
+                    pref={{ ...pref, unread: isUnreadThread(thread, pref) }}
+                    menu={menu}
+                    onPref={(key, patch) => {
+                      if (patch.unread === false) {
+                        onPref(key, { ...patch, readAt: Date.now() });
+                        controller.markSeen?.(thread.accountId, thread.id);
+                      } else onPref(key, patch);
+                    }}
+                    onHidden={() => {
+                      if (active) setSelected(null);
+                    }}
+                    onManageLabels={onManageLabels}
+                  />
+                )}
+              </div>
+            </Fragment>
+          );
+        })}
+      </nav>
+    );
+  }
+  function renderConversationHistory() {
+    return controller.channel === 'mail' && current && !empty ? (
+      <MailReader
+        thread={current}
+        messages={conversation}
+        accountName={accountName(current.accountId)}
+        onReply={() => (controller.richText ? rich.current?.focus() : input.current?.focus())}
+      />
+    ) : (
+      <ConversationChatArea
+        tail={selected && fileStatus.view(selected.accountId + ':' + selected.threadId)}
+        {...(backgroundId && { backgroundId: backgroundId })}
+        backgroundThread={current?.id}
+        {...(controller.channel === 'messenger' &&
+          current &&
+          isPersonalAccountId(current.accountId) && {
+            reactionScope: {
+              channel: 'messenger',
+              account: current.accountId,
+              threadId: current.id,
+              group: false,
+            },
+          })}
+        messages={shownConversation}
+        resetKey={key}
+        empty={empty}
+        showSenderNames={showNames}
+        isMedia={(message) => !!message.image && !message.text.trim()}
+        renderAvatar={(message) =>
+          profile ? (
+            <ProfileAvatar profile={senderProfile(message)} />
+          ) : (
+            <ConversationAvatar
+              name={message.sender || current?.name || ''}
+              {...(!group && { image: current?.avatar })}
+            />
+          )
+        }
+        renderBody={(message: ChannelMessage) => {
+          const download = current && controller.fileDownload?.(current.accountId, current.id, message);
+          return (
+            <ChannelMessageBody
+              message={message}
+              brightText={controller.channel === 'discord'}
+              textFileCards={controller.channel !== 'mail'}
+              {...(download && {
+                onDownloadFile: async () => {
+                  const path = await download();
+                  showChatNotice(`Đã tải về: ${path}`);
+                },
+              })}
+            />
+          );
+        }}
+        canReply={!!sendable && !controller.richText}
+        onReply={quote.start}
+        downloadOf={(message) => {
+          if (message.image) return () => saveImage(message.image as string);
+          const save = current && controller.fileDownload?.(current.accountId, current.id, message);
+          return save
+            ? () =>
+                save().then(
+                  (path) => showChatNotice(`Đã tải về: ${path}`),
+                  (error: unknown) => showChatNotice(error instanceof Error ? error.message : 'Không tải được tệp.'),
+                )
+            : null;
+        }}
+        copyOf={messageCopy}
+        reactionsOf={(message) =>
+          current && controller.react && message.id && !message.delivery
+            ? {
+                emoji: QUICK_REACTIONS,
+                pick: (emoji) => {
+                  void controller.react?.(current.accountId, current.id, message.id, emoji);
+                },
+              }
+            : null
+        }
+        ownActionsOf={(message) => {
+          const recaller = controller.recall;
+          if (
+            recaller &&
+            message.self &&
+            current &&
+            !message.delivery &&
+            !message.recalled &&
+            message.reactionToken &&
+            recaller.canRecall(current.accountId, current.id, message)
+          ) {
+            const { accountId, id } = current;
+            const token = message.reactionToken;
+            return {
+              recallNote: recaller.note,
+              recall: () =>
+                void recaller.run(accountId, id, message).then((error) => {
+                  if (error) showChatNotice(error);
+                  else setUnsent((old) => new Set(old).add(unsentKey(accountId, id, token)));
+                }),
+            };
+          }
+          if (
+            !message.self ||
+            !current ||
+            message.delivery ||
+            message.recalled ||
+            !controller.editMessage ||
+            !controller.deleteMessage
+          )
+            return null;
+          const { accountId, id } = current;
+          return {
+            edit: () => setEditing({ accountId, threadId: id, messageId: message.id, text: message.text }),
+            recallNote: 'Tin sẽ bị xóa với mọi người trên Discord.',
+            recall: () =>
+              void controller.deleteMessage?.(accountId, id, message.id).then((done) => {
+                if (done === false) showChatNotice('Không thu hồi được. Thử lại sau.');
+              }),
+          };
+        }}
+        typeLabel={(message) =>
+          message.html
+            ? 'Email'
+            : message.kind === 'image'
+              ? 'Ảnh'
+              : message.kind === 'file'
+                ? 'Tệp'
+                : 'Tin nhắn văn bản'
+        }
+      />
+    );
+  }
+  function renderComposer() {
+    return controller.richText ? (
+      <RichTextComposer
+        key={key}
+        ref={rich}
+        placeholder={composerPlaceholder('Trả lời…')}
+        hint={composerHint(richBytes)}
+        disabled={!current || !sendable}
+        canSend={!!current && !!sendable && !sending && !!richValue.text && richBytes <= 10000}
+        sending={sending}
+        overLimit={richBytes > 10000}
+        onChange={setRichValue}
+        onSubmit={() => void submit()}
+        {...(canAttach && { onPasteFiles: (files) => void sendFiles(files) })}
+        toolbar={
+          <ChatInputTools
+            disabled={!current || !sendable}
+            attachDisabled={!canAttach}
+            attachTitle={controller.sendFile ? 'Gửi tệp' : 'Kênh này chưa hỗ trợ gửi tệp'}
+            onInsert={insertText}
+            onAttach={() => fileInput.current?.click()}
+          />
+        }
+      />
+    ) : (
+      <ConversationChatInput
+        aiContext={makeVeyraThreadContext({
+          channel: controller.channel,
+          accountId: current?.accountId,
+          threadId: current?.id,
+          name: current?.name,
+          messages: conversation,
+        })}
+        media={() => conversation.flatMap((message) => (message.image ? [message.image] : []))}
+        {...(backgroundId && { accountKey: backgroundId })}
+        threadKey={current?.id}
+        draft={draft}
+        onDraftChange={(value) => setDrafts((previous) => ({ ...previous, [key]: value }))}
+        onSubmit={() => void submit()}
+        inputRef={input}
+        inputId={`channel-input-${controller.channel}`}
+        hintId={`channel-hint-${controller.channel}`}
+        placeholder={composerPlaceholder('Nhập tin nhắn…')}
+        hint={composerHint(bytes)}
+        disabled={!current || !sendable}
+        canSend={!!current && !!sendable && !sending && !!draft.trim() && bytes <= 10000}
+        sending={sending}
+        overLimit={bytes > 10000}
+        maxLength={10000}
+        reply={quote.reply}
+        onCancelReply={quote.cancel}
+        {...(canAttach && { onPasteFiles: (files) => void sendFiles(files) })}
+        toolbar={
+          <ChatInputTools
+            disabled={!current || !sendable}
+            attachDisabled={!canAttach}
+            attachTitle={controller.sendFile ? 'Gửi tệp' : 'Kênh này chưa hỗ trợ gửi tệp'}
+            onInsert={insertText}
+            onAttach={() => fileInput.current?.click()}
+          />
+        }
+      />
+    );
+  }
+  function renderThreadActions() {
+    return selecting ? (
+      <BulkBar
+        {...(current && { activeId: threadPrefId(current) })}
+        onCloseActive={() => setSelected(null)}
+        profiles={visible.map((thread) => ({ ...thread, id: threadPrefId(thread) }))}
+        checked={checked}
+        onChange={setChecked}
+        onDone={stopSelecting}
+      />
+    ) : filters ? (
+      <ThreadFilters
+        filters={filters}
+        plain={!!spaceId}
+        empty={!visible.length}
+        select={() => setSelecting(true)}
+        unreadIds={visible.filter((thread) => isUnreadThread(thread, prefs?.[threadPrefId(thread)])).map(threadPrefId)}
+      />
+    ) : (
+      <div className="m-0 border-b border-[#e6eaf1] bg-[#f8fafc] px-3.5 py-[9px] text-xs leading-[1.45] text-[#475467] dark:border-(--line) dark:bg-(--raised) dark:text-(--ink)">
+        <div className="flex flex-wrap items-center gap-2">
+          {renderConnectionStatus()}
+          {controller.ComposeForm && (
+            <button
+              type="button"
+              className={`${syncBtn} mr-2.5 disabled:opacity-50`}
+              disabled={accounts.length === 0}
+              onClick={() => setComposeOpen(true)}
+            >
+              Soạn thư
+            </button>
+          )}
+          {onPref && (
+            <button
+              type="button"
+              className={syncBtn}
+              disabled={visible.length === 0}
+              onClick={() => setSelecting(true)}
+            >
+              Chọn
+            </button>
+          )}
+          {controller.channel !== 'messenger' && (
+            <button
+              type="button"
+              className={syncBtn}
+              disabled={status === 'connecting' || accounts.length === 0}
+              onClick={() => void controller.refresh()}
+            >
+              Làm mới
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+  function renderSelectedConversation() {
+    return (
+      <>
+        <ConversationChatHeader
+          prefs={prefs}
+          onPref={onPref}
+          {...(backgroundId && { backgroundId: backgroundId })}
+          {...(!(controller.channel === 'mail') && {
+            aiAccounts: accounts.flatMap((item) => {
+              const id = chatAccount(controller.channel, item.id, item.backgroundId);
+              return id ? [{ id, name: item.name || item.id }] : [];
+            }),
+          })}
+          {...(current && controller.channel !== 'mail' && { labelKey: threadPrefId(current) })}
+          manageLabels={onManageLabels}
+          {...(current &&
+            backgroundId && {
+              replySettings: {
+                thread: current.id,
+                messages: conversation,
+                blocked: !sendable || sending || uploading || !!draft || !!quote.reply,
+                draft: (text) => setDrafts((prev) => (prev[key] ? prev : { ...prev, [key]: text })),
+                send: (text) => controller.send(current.accountId, current.id, text, '', true),
+              },
+            })}
+          headerRef={header}
+          thread={current}
+          {...(profile && { profile: profile })}
+          subtitle={current ? `${controller.label} · ${accountName(current.accountId)}` : controller.label}
+          {...(current &&
+            controller.channel === 'messenger' && {
+              onPopout: () => {
+                setMainOpenChat(null);
+                openPopupChat({
+                  key: `messenger:${current.accountId}:${current.id}`,
+                  channel: 'messenger',
+                  name: current.name,
+                  avatar: current.avatar,
+                  threadId: current.id,
+                  accountId: current.accountId,
+                  group,
+                });
+                setSelected(null);
+              },
+            })}
+          open={!!panel?.open}
+          onToggle={panel?.onToggle}
+          {...(current &&
+            controller.call?.canCall(current.accountId) && {
+              onCall: (kind) => {
+                void controller.call?.start(current.accountId, current.id, kind);
+              },
+            })}
+        />
+        {renderConversationHistory()}
+        <ChannelMessageEditDialog
+          editing={editing}
+          onChange={setEditing}
+          onClose={() => setEditing(null)}
+          editMessage={controller.editMessage}
+        />
+        {jumpedFrom && (
+          <div
+            className="flex items-center justify-between gap-3 border-t border-[#e4e7ec] bg-white px-6 py-2 text-sm dark:border-(--line) dark:bg-(--surface)"
+            role="status"
+          >
+            <span>Bạn đang xem một tin được trả lời.</span>
+            <button
+              type="button"
+              className={`${ui.btnPrimary} min-h-9! px-3.5! text-sm!`}
+              onClick={() => {
+                const row = document.querySelector(`[data-bubble-row][data-message-id="${CSS.escape(jumpedFrom)}"]`);
+                if (row) {
+                  row.scrollIntoView({ block: 'center' });
+                  flashRow(row);
+                }
+                setJumpedFrom(null);
+              }}
+            >
+              Quay lại tin trả lời
+            </button>
+          </div>
+        )}
+        {typingLine && (
+          <div
+            className="flex items-center gap-2 px-6 py-1 text-xs text-[#667085] dark:text-(--muted)"
+            role="status"
+            aria-live="polite"
+          >
+            <span className="flex gap-0.5" aria-hidden="true">
+              {[0, 150, 300].map((delay) => (
+                <i
+                  key={delay}
+                  className="size-1.5 animate-bounce rounded-full bg-current"
+                  style={{ animationDelay: `${delay}ms` }}
+                />
+              ))}
+            </span>
+            <span>{typingLine}</span>
+          </div>
+        )}
+        {renderComposer()}
+        {fileError && (
+          <div role="alert">
+            {fileError}{' '}
+            <button type="button" onClick={() => setFileError('')}>
+              Đóng
+            </button>
+          </div>
+        )}
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          accept={CHAT_ACCEPT}
+          hidden
+          aria-label="Chọn tệp để gửi"
+          onChange={(event) => {
+            const picked = Array.from(event.target.files ?? []);
+            event.target.value = '';
+            if (picked.length) void sendFiles(picked);
+          }}
+        />
+      </>
+    );
+  }
+  function renderListPane() {
+    return (
       <aside
         className="relative flex min-h-0 min-w-0 flex-col border-r border-[#e4e7ec] bg-white dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)"
         aria-label="Danh sách hội thoại"
       >
         {searchSlot}
-        {selecting ? (
-          <BulkBar
-            activeId={current ? threadPrefId(current) : undefined}
-            onCloseActive={() => setSelected(null)}
-            profiles={visible.map((thread) => ({ ...thread, id: threadPrefId(thread) }))}
-            checked={checked}
-            onChange={setChecked}
-            onDone={stopSelecting}
-          />
-        ) : filters ? (
-          <ThreadFilters
-            filters={filters}
-            plain={!!spaceId}
-            empty={!visible.length}
-            select={() => setSelecting(true)}
-            unreadIds={visible
-              .filter((thread) => isUnreadThread(thread, prefs?.[threadPrefId(thread)]))
-              .map(threadPrefId)}
-          />
-        ) : (
-          <div className="m-0 border-b border-[#e6eaf1] bg-[#f8fafc] px-3.5 py-[9px] text-xs leading-[1.45] text-[#475467] dark:border-(--line) dark:bg-(--raised) dark:text-(--ink)">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-[70px] flex-1 text-[#667085] dark:text-(--muted)" role="status">
-                {status === 'connecting' || connecting
-                  ? 'Đang kết nối…'
-                  : status === 'error'
-                    ? 'Có lỗi'
-                    : status === 'connected'
-                      ? `${visible.length} hội thoại`
-                      : 'Chưa kết nối'}
-              </span>
-              {controller.ComposeForm && (
-                <button
-                  type="button"
-                  className={`${syncBtn} mr-2.5 disabled:opacity-50`}
-                  disabled={accounts.length === 0}
-                  onClick={() => setComposeOpen(true)}
-                >
-                  Soạn thư
-                </button>
-              )}
-              {onPref && (
-                <button
-                  type="button"
-                  className={syncBtn}
-                  disabled={visible.length === 0}
-                  onClick={() => setSelecting(true)}
-                >
-                  Chọn
-                </button>
-              )}
-              {controller.channel !== 'messenger' && (
-                <button
-                  type="button"
-                  className={syncBtn}
-                  disabled={status === 'connecting' || accounts.length === 0}
-                  onClick={() => void controller.refresh()}
-                >
-                  Làm mới
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+        {renderThreadActions()}
         {filters && (connecting || status === 'connecting') && (
           <p className={listNote} role="status">
             Đang kết nối…
@@ -521,141 +1009,12 @@ export function ChannelInbox({
             {error}
           </p>
         )}
-        <nav
-          ref={listRef}
-          aria-label={`Hội thoại ${controller.label}`}
-          tabIndex={controller.channel === 'discord' ? 0 : undefined}
-          className={
-            'min-h-0 overflow-y-auto dark:bg-(--base) dark:text-(--ink)' +
-            (controller.channel === 'discord'
-              ? ' flex-1 max-[920px]:max-h-[50dvh] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--blue)'
-              : '')
-          }
-        >
-          {visible.length === 0 && (
-            <p
-              className={listNote}
-              role={accountId && accountsById.get(accountId)?.listState === 'error' ? 'alert' : undefined}
-            >
-              {accountId && accountsById.get(accountId)?.listState === 'loading'
-                ? 'Đang tải hội thoại…'
-                : accountId && accountsById.get(accountId)?.listState === 'error'
-                  ? 'Không tải được hội thoại. Hãy kiểm tra kết nối Messenger và thử lại.'
-                  : accounts.length
-                    ? unread
-                      ? 'Không có hội thoại chưa đọc.'
-                      : tab === 'strangers' && controller.strangerTab
-                        ? 'Chưa có tin nhắn người lạ.'
-                        : 'Chưa có hội thoại.'
-                    : `Thêm tài khoản ${controller.label} để bắt đầu.`}
-            </p>
-          )}
-          {visible.map((thread, position) => {
-            const id = threadPrefId(thread),
-              pref = prefs?.[id];
-            const active = selected?.threadId === thread.id && selected.accountId === thread.accountId;
-            const owner =
-              !accountId && accounts.length > 0
-                ? { name: accountName(thread.accountId), avatar: accountsById.get(thread.accountId)?.avatar }
-                : null;
-            const sectionTitle =
-              spaceId && thread.section && thread.section !== visible[position - 1]?.section ? thread.section : '';
-            return (
-              <Fragment key={`${thread.accountId}:${thread.id}`}>
-                {sectionTitle && (
-                  <p className="m-0 px-4 pt-4 pb-1 text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-(--muted)">
-                    {sectionTitle}
-                  </p>
-                )}
-                <div
-                  className={
-                    (thread.space ? 'px-2 ' : '') +
-                    (thread.depth ? 'ml-7 border-l-2 border-[#d0d5dd] pl-1 dark:border-(--line) ' : '') +
-                    'group/thread relative dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)' +
-                    (selecting ? ' cursor-pointer [&>button]:pl-10' : '')
-                  }
-                  onClickCapture={
-                    selecting
-                      ? (event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          toggleChecked(id);
-                        }
-                      : undefined
-                  }
-                  onContextMenu={(event) => {
-                    if (!onPref) return;
-                    event.preventDefault();
-                    menu.open(id, { bottom: event.clientY, right: event.clientX + 190 });
-                  }}
-                >
-                  {selecting && (
-                    <input
-                      type="checkbox"
-                      className="pointer-events-none absolute top-1/2 left-3.5 z-[1] m-0 size-4 -translate-y-1/2 accent-[#175cd3]"
-                      checked={checked.has(id)}
-                      onChange={() => {}}
-                      aria-label={`Chọn ${thread.name}`}
-                    />
-                  )}
-                  <ChannelThreadItem
-                    showSpace={!spaceId}
-                    thread={thread}
-                    pinned={pref?.pinned}
-                    scope={chatScope(
-                      chatAccount(
-                        controller.channel,
-                        thread.accountId,
-                        accountsById.get(thread.accountId)?.backgroundId,
-                      ),
-                      thread.id,
-                    )}
-                    owner={owner}
-                    channelLabel={!accountId && accounts.length > 1 ? accountName(thread.accountId) : undefined}
-                    selected={active}
-                    unread={isUnreadThread(thread, pref)}
-                    onMarkRead={
-                      onPref
-                        ? () => {
-                            onPref(id, { unread: false, readAt: Date.now() });
-                            controller.markSeen?.(thread.accountId, thread.id);
-                          }
-                        : undefined
-                    }
-                    onClick={() => {
-                      setComposeOpen(false);
-                      openThreadChat(thread);
-                    }}
-                  />
-                  {onPref && !selecting && (
-                    <ThreadMoreButton
-                      expanded={menu.openId === id}
-                      onClick={(event) => menu.toggle(id, event.currentTarget.getBoundingClientRect())}
-                    />
-                  )}
-                  {onPref && menu.openId === id && (
-                    <ThreadMenu
-                      id={id}
-                      pref={{ ...pref, unread: isUnreadThread(thread, pref) }}
-                      menu={menu}
-                      onPref={(key, patch) => {
-                        if (patch.unread === false) {
-                          onPref(key, { ...patch, readAt: Date.now() });
-                          controller.markSeen?.(thread.accountId, thread.id);
-                        } else onPref(key, patch);
-                      }}
-                      onHidden={() => {
-                        if (active) setSelected(null);
-                      }}
-                      onManageLabels={onManageLabels}
-                    />
-                  )}
-                </div>
-              </Fragment>
-            );
-          })}
-        </nav>
+        {renderThreadList()}
       </aside>
+    );
+  }
+  function renderConversationPane() {
+    return (
       <div
         data-inbox-main
         className="@container relative flex min-h-0 min-w-0 flex-col border-r border-[#e6eaf1] bg-[#eaedf0] max-[920px]:min-h-[450px] dark:bg-(--base) dark:text-(--ink)"
@@ -689,359 +1048,24 @@ export function ChannelInbox({
               accountId={accountId}
               onDone={closeCompose}
               onCancel={closeCompose}
-              onAddAccount={
-                onAddAccount
-                  ? () => {
-                      closeCompose();
-                      onAddAccount();
-                    }
-                  : undefined
-              }
+              {...(onAddAccount && {
+                onAddAccount: () => {
+                  closeCompose();
+                  onAddAccount();
+                },
+              })}
             />
           </section>
         ) : (
-          <>
-            <ConversationChatHeader
-              prefs={prefs}
-              onPref={onPref}
-              backgroundId={backgroundId}
-              aiAccounts={
-                controller.channel === 'mail'
-                  ? undefined
-                  : accounts.flatMap((item) => {
-                      const id = chatAccount(controller.channel, item.id, item.backgroundId);
-                      return id ? [{ id, name: item.name || item.id }] : [];
-                    })
-              }
-              labelKey={current && controller.channel !== 'mail' ? threadPrefId(current) : undefined}
-              manageLabels={onManageLabels}
-              replySettings={
-                current && backgroundId
-                  ? {
-                      thread: current.id,
-                      messages: conversation,
-                      blocked: !sendable || sending || uploading || !!draft || !!quote.reply,
-                      draft: (text) => setDrafts((prev) => (prev[key] ? prev : { ...prev, [key]: text })),
-                      send: (text) => controller.send(current.accountId, current.id, text, undefined, true),
-                    }
-                  : undefined
-              }
-              headerRef={header}
-              thread={current}
-              profile={profile}
-              subtitle={current ? `${controller.label} · ${accountName(current.accountId)}` : controller.label}
-              onPopout={
-                current && controller.channel === 'messenger'
-                  ? () => {
-                      setMainOpenChat(null);
-                      openPopupChat({
-                        key: `messenger:${current.accountId}:${current.id}`,
-                        channel: 'messenger',
-                        name: current.name,
-                        avatar: current.avatar,
-                        threadId: current.id,
-                        accountId: current.accountId,
-                        group,
-                      });
-                      setSelected(null);
-                    }
-                  : undefined
-              }
-              open={!!panel?.open}
-              onToggle={panel?.onToggle}
-              onCall={
-                current && controller.call?.canCall(current.accountId)
-                  ? (kind) => {
-                      void controller.call?.start(current.accountId, current.id, kind);
-                    }
-                  : undefined
-              }
-            />
-            {controller.channel === 'mail' && current && !empty ? (
-              <MailReader
-                thread={current}
-                messages={conversation}
-                accountName={accountName(current.accountId)}
-                onReply={() => (controller.richText ? rich.current?.focus() : input.current?.focus())}
-              />
-            ) : (
-              <ConversationChatArea
-                tail={selected && fileStatus.view(selected.accountId + ':' + selected.threadId)}
-                backgroundId={backgroundId}
-                backgroundThread={current?.id}
-                reactionScope={
-                  controller.channel === 'messenger' && current && isPersonalAccountId(current.accountId)
-                    ? { channel: 'messenger', account: current.accountId, threadId: current.id, group: false }
-                    : undefined
-                }
-                messages={shownConversation}
-                resetKey={key}
-                empty={empty}
-                showSenderNames={showNames}
-                isMedia={(message) => !!message.image && !message.text.trim()}
-                renderAvatar={(message) =>
-                  profile ? (
-                    <ProfileAvatar profile={senderProfile(message)} />
-                  ) : (
-                    <ConversationAvatar
-                      name={message.sender || current?.name || ''}
-                      image={group ? undefined : current?.avatar}
-                    />
-                  )
-                }
-                renderBody={(message: ChannelMessage) => {
-                  const download = current && controller.fileDownload?.(current.accountId, current.id, message);
-                  return (
-                    <ChannelMessageBody
-                      message={message}
-                      brightText={controller.channel === 'discord'}
-                      textFileCards={controller.channel !== 'mail'}
-                      onDownloadFile={
-                        download
-                          ? async () => {
-                              const path = await download();
-                              showChatNotice(`Đã tải về: ${path}`);
-                            }
-                          : undefined
-                      }
-                    />
-                  );
-                }}
-                canReply={!!sendable && !controller.richText}
-                onReply={quote.start}
-                downloadOf={(message) => {
-                  if (message.image) return () => saveImage(message.image as string);
-                  const save = current && controller.fileDownload?.(current.accountId, current.id, message);
-                  return save
-                    ? () =>
-                        save().then(
-                          (path) => showChatNotice(`Đã tải về: ${path}`),
-                          (error: unknown) =>
-                            showChatNotice(error instanceof Error ? error.message : 'Không tải được tệp.'),
-                        )
-                    : null;
-                }}
-                copyOf={messageCopy}
-                reactionsOf={(message) =>
-                  current && controller.react && message.id && !message.delivery
-                    ? {
-                        emoji: QUICK_REACTIONS,
-                        pick: (emoji) => {
-                          void controller.react?.(current.accountId, current.id, message.id, emoji);
-                        },
-                      }
-                    : null
-                }
-                ownActionsOf={(message) => {
-                  const recaller = controller.recall;
-                  if (
-                    recaller &&
-                    message.self &&
-                    current &&
-                    !message.delivery &&
-                    !message.recalled &&
-                    message.reactionToken &&
-                    recaller.canRecall(current.accountId, current.id, message)
-                  ) {
-                    const { accountId, id } = current;
-                    const token = message.reactionToken;
-                    return {
-                      recallNote: recaller.note,
-                      recall: () =>
-                        void recaller.run(accountId, id, message).then((error) => {
-                          if (error) showChatNotice(error);
-                          else setUnsent((old) => new Set(old).add(unsentKey(accountId, id, token)));
-                        }),
-                    };
-                  }
-                  if (
-                    !message.self ||
-                    !current ||
-                    message.delivery ||
-                    message.recalled ||
-                    !controller.editMessage ||
-                    !controller.deleteMessage
-                  )
-                    return null;
-                  const { accountId, id } = current;
-                  return {
-                    edit: () => setEditing({ accountId, threadId: id, messageId: message.id, text: message.text }),
-                    recallNote: 'Tin sẽ bị xóa với mọi người trên Discord.',
-                    recall: () =>
-                      void controller.deleteMessage?.(accountId, id, message.id).then((done) => {
-                        if (done === false) showChatNotice('Không thu hồi được. Thử lại sau.');
-                      }),
-                  };
-                }}
-                typeLabel={(message) =>
-                  message.html
-                    ? 'Email'
-                    : message.kind === 'image'
-                      ? 'Ảnh'
-                      : message.kind === 'file'
-                        ? 'Tệp'
-                        : 'Tin nhắn văn bản'
-                }
-              />
-            )}
-            <ChannelMessageEditDialog
-              editing={editing}
-              onChange={setEditing}
-              onClose={() => setEditing(null)}
-              editMessage={controller.editMessage}
-            />
-            {jumpedFrom && (
-              <div
-                className="flex items-center justify-between gap-3 border-t border-[#e4e7ec] bg-white px-6 py-2 text-sm dark:border-(--line) dark:bg-(--surface)"
-                role="status"
-              >
-                <span>Bạn đang xem một tin được trả lời.</span>
-                <button
-                  type="button"
-                  className={`${ui.btnPrimary} min-h-9! px-3.5! text-sm!`}
-                  onClick={() => {
-                    const row = document.querySelector(
-                      `[data-bubble-row][data-message-id="${CSS.escape(jumpedFrom)}"]`,
-                    );
-                    if (row) {
-                      row.scrollIntoView({ block: 'center' });
-                      flashRow(row);
-                    }
-                    setJumpedFrom(null);
-                  }}
-                >
-                  Quay lại tin trả lời
-                </button>
-              </div>
-            )}
-            {typingLine && (
-              <div
-                className="flex items-center gap-2 px-6 py-1 text-xs text-[#667085] dark:text-(--muted)"
-                role="status"
-                aria-live="polite"
-              >
-                <span className="flex gap-0.5" aria-hidden="true">
-                  {[0, 150, 300].map((delay) => (
-                    <i
-                      key={delay}
-                      className="size-1.5 animate-bounce rounded-full bg-current"
-                      style={{ animationDelay: `${delay}ms` }}
-                    />
-                  ))}
-                </span>
-                <span>{typingLine}</span>
-              </div>
-            )}
-            {controller.richText ? (
-              <RichTextComposer
-                key={key}
-                ref={rich}
-                placeholder={
-                  !current
-                    ? 'Chọn hội thoại để nhập tin nhắn'
-                    : sendable
-                      ? 'Trả lời…'
-                      : 'Không thể gửi trong hội thoại này'
-                }
-                hint={
-                  richBytes > 10000
-                    ? 'Tin nhắn vượt giới hạn 10.000 byte.'
-                    : !sendable && current
-                      ? (composeHint ?? null)
-                      : null
-                }
-                disabled={!current || !sendable}
-                canSend={!!current && !!sendable && !sending && !!richValue.text && richBytes <= 10000}
-                sending={sending}
-                overLimit={richBytes > 10000}
-                onChange={setRichValue}
-                onSubmit={() => void submit()}
-                onPasteFiles={canAttach ? (files) => void sendFiles(files) : undefined}
-                toolbar={
-                  <ChatInputTools
-                    disabled={!current || !sendable}
-                    attachDisabled={!canAttach}
-                    attachTitle={controller.sendFile ? 'Gửi tệp' : 'Kênh này chưa hỗ trợ gửi tệp'}
-                    onInsert={insertText}
-                    onAttach={() => fileInput.current?.click()}
-                  />
-                }
-              />
-            ) : (
-              <ConversationChatInput
-                aiContext={makeVeyraThreadContext({
-                  channel: controller.channel,
-                  accountId: current?.accountId,
-                  threadId: current?.id,
-                  name: current?.name,
-                  messages: conversation,
-                })}
-                media={() => conversation.map((message) => message.image)}
-                accountKey={backgroundId}
-                threadKey={current?.id}
-                draft={draft}
-                onDraftChange={(value) => setDrafts((previous) => ({ ...previous, [key]: value }))}
-                onSubmit={() => void submit()}
-                inputRef={input}
-                inputId={`channel-input-${controller.channel}`}
-                hintId={`channel-hint-${controller.channel}`}
-                placeholder={
-                  !current
-                    ? 'Chọn hội thoại để nhập tin nhắn'
-                    : sendable
-                      ? 'Nhập tin nhắn…'
-                      : 'Không thể gửi trong hội thoại này'
-                }
-                hint={
-                  bytes > 10000
-                    ? 'Tin nhắn vượt giới hạn 10.000 byte.'
-                    : !sendable && current
-                      ? (composeHint ?? null)
-                      : null
-                }
-                disabled={!current || !sendable}
-                canSend={!!current && !!sendable && !sending && !!draft.trim() && bytes <= 10000}
-                sending={sending}
-                overLimit={bytes > 10000}
-                maxLength={10000}
-                reply={quote.reply}
-                onCancelReply={quote.cancel}
-                onPasteFiles={canAttach ? (files) => void sendFiles(files) : undefined}
-                toolbar={
-                  <ChatInputTools
-                    disabled={!current || !sendable}
-                    attachDisabled={!canAttach}
-                    attachTitle={controller.sendFile ? 'Gửi tệp' : 'Kênh này chưa hỗ trợ gửi tệp'}
-                    onInsert={insertText}
-                    onAttach={() => fileInput.current?.click()}
-                  />
-                }
-              />
-            )}
-            {fileError && (
-              <div role="alert">
-                {fileError}{' '}
-                <button type="button" onClick={() => setFileError('')}>
-                  Đóng
-                </button>
-              </div>
-            )}
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              accept={CHAT_ACCEPT}
-              hidden
-              aria-label="Chọn tệp để gửi"
-              onChange={(event) => {
-                const picked = Array.from(event.target.files ?? []);
-                event.target.value = '';
-                if (picked.length) void sendFiles(picked);
-              }}
-            />
-          </>
+          renderSelectedConversation()
         )}
       </div>
+    );
+  }
+  return (
+    <>
+      {renderListPane()}
+      {renderConversationPane()}
     </>
   );
 }

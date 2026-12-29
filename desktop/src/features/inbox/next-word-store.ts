@@ -7,11 +7,11 @@ const SETTING_KEY = 'lumina.nextword.enabled.v1';
 const EVENT = 'lumina-nextword';
 
 let model: NextWordModel | null = null;
-let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 function storage(): Storage | null {
   try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
+    return !('localStorage' in globalThis) ? null : localStorage;
   } catch {
     return null;
   }
@@ -34,8 +34,8 @@ function load(): NextWordModel {
 }
 
 function save() {
-  clearTimeout(saveTimer);
-  saveTimer = undefined;
+  if (saveTimer != null) clearTimeout(saveTimer);
+  saveTimer = null;
   if (!model) return;
   try {
     storage()?.setItem(DATA_KEY, JSON.stringify({ bi: model.bi, uni: model.uni }));
@@ -70,7 +70,7 @@ export function useNextWordEnabled() {
 export function learnSentText(text: string) {
   if (!nextWordEnabled()) return;
   if (learn(load(), text)) {
-    clearTimeout(saveTimer);
+    if (saveTimer != null) clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 1500);
   }
 }
@@ -82,8 +82,8 @@ export function suggestNextWord(textBeforeCaret: string): string | null {
 
 export function clearNextWordData() {
   model = emptyModel();
-  clearTimeout(saveTimer);
-  saveTimer = undefined;
+  if (saveTimer != null) clearTimeout(saveTimer);
+  saveTimer = null;
   storage()?.removeItem(DATA_KEY);
   window.dispatchEvent(new Event(EVENT));
 }

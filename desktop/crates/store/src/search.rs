@@ -23,6 +23,18 @@ pub struct SearchHit {
     pub snippet: String,
 }
 
+fn hidden_element_end(markup: &str) -> Option<usize> {
+    for tag in ["script", "style"] {
+        if markup.starts_with(&format!("<{tag}")) {
+            let closing = markup.find(&format!("</{tag}"));
+            return Some(
+                closing.and_then(|offset| markup[offset..].find('>').map(|end| offset + end + 1)).unwrap_or(markup.len()),
+            );
+        }
+    }
+    None
+}
+
 /// Removes tags and script/style bodies. Not a sanitizer for display (see safe-content.ts); it only
 /// keeps markup out of the index.
 pub fn strip_markup(input: &str) -> String {
@@ -32,19 +44,8 @@ pub fn strip_markup(input: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'<' {
-            let mut skipped = false;
-            for tag in ["script", "style"] {
-                if lower[i..].starts_with(&format!("<{tag}")) {
-                    let end = lower[i..].find(&format!("</{tag}")).map(|p| i + p);
-                    match end.and_then(|e| lower[e..].find('>').map(|g| e + g + 1)) {
-                        Some(next) => i = next,
-                        None => i = bytes.len(),
-                    }
-                    skipped = true;
-                    break;
-                }
-            }
-            if skipped {
+            if let Some(end) = hidden_element_end(&lower[i..]) {
+                i += end;
                 continue;
             }
             match input[i..].find('>') {

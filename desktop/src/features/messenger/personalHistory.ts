@@ -25,10 +25,7 @@ export function mergeHistory(
     if (left > 0) covered.set(key, left - 1);
     else rows.push(message);
   }
-  const ordered = rows
-    .map((message, index) => ({ message, index }))
-    .sort((a, b) => a.message.at - b.message.at || a.index - b.index)
-    .map((item) => item.message);
+  const ordered = rows.sort((a, b) => a.at - b.at);
   return ordered.length > limit ? ordered.slice(ordered.length - limit) : ordered;
 }
 

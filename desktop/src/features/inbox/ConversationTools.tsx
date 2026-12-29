@@ -3,9 +3,9 @@ import { createContext, useRef, useState, type ReactNode, type RefObject } from 
 type Target = HTMLDivElement | null;
 export const NoteEditor = createContext<RefObject<(() => void) | null> | null>(null);
 export const QuickTarget = createContext<Target>(null);
-export const RegisterQuick = createContext<((node: Target) => void) | undefined>(undefined);
+export const RegisterQuick = createContext<((node: Target) => void) | null>(null);
 export const ToolTarget = createContext<Target>(null);
-export const RegisterTools = createContext<((node: Target) => void) | undefined>(undefined);
+export const RegisterTools = createContext<((node: Target) => void) | null>(null);
 
 export function ConversationTools({ children }: { children: ReactNode }) {
   const editor = useRef<(() => void) | null>(null);

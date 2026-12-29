@@ -1,6 +1,6 @@
 import type { MediaAsset, Timeline } from '@/features/editor/timelineModel.ts';
 import { isTauri } from '@tauri-apps/api/core';
-import { downloadLuminaBlob, requestLuminaCli, uploadLuminaBlob } from '@/features/ai/luminaCli';
+import { downloadLuminaBlob, requestLuminaCli, uploadLuminaBlob } from '@/shared/luminaCli';
 
 export type AspectRatio = '9:16' | '4:5' | '16:9' | '4:3' | '1:1';
 
@@ -160,7 +160,7 @@ const generationOf = (projectId: string) => generations.get(projectId) ?? 0;
 let diskQueue: Promise<unknown> = Promise.resolve();
 const inQueue = <T>(task: () => Promise<T>): Promise<T> => {
   const run = diskQueue.then(task, task);
-  diskQueue = run.catch(() => undefined);
+  diskQueue = run.catch(() => {});
   return run;
 };
 
@@ -185,7 +185,6 @@ async function packBlobs(projectId: string, value: unknown, keep: Set<string>): 
   if (typeof value === 'object' && value !== null) {
     const entries = await Promise.all(
       Object.entries(value)
-        .filter(([, item]) => item !== undefined)
         .map(async ([key, item]) => [key, await packBlobs(projectId, item, keep)] as const),
     );
     return Object.fromEntries(entries);
@@ -198,7 +197,7 @@ async function unpackBlobs(projectId: string, value: unknown): Promise<unknown> 
     const name = value[BLOB_MARKER];
     // Thiếu một tệp (bị xóa tay, ổ đĩa lỗi): bỏ riêng tệp đó, không làm mất cả project.
     const bytes = await downloadLuminaBlob(projectId, name).catch(() => null);
-    if (!bytes) return undefined;
+    if (!bytes) return null;
     const blob = value.name
       ? new File([bytes], value.name, { type: value.type })
       : new Blob([bytes], { type: value.type });

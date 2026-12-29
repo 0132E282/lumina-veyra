@@ -31,7 +31,7 @@ export function useThreadAgentContext({
   useAgentContext({
     id: context?.id ?? `inbox:${channel}:none`,
     title: context?.title ?? 'Hộp thư',
-    scope: popup && !disabled ? undefined : popup ? 'inactive-chat-popup' : 'inbox',
+    ...((!popup || disabled) && { scope: popup ? 'inactive-chat-popup' : 'inbox' }),
     priority: popup && !disabled ? 2 : disabled ? -1 : 1,
     actions:
       threadId && onUseReply

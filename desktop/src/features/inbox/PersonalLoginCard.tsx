@@ -1,5 +1,5 @@
 import { ui } from '@/components/ui';
-import { invoke, listen } from '@/features/ai/cliBridge';
+import { invoke, listen } from '@/shared/cliBridge';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 type Service = 'messenger' | 'discord';
@@ -81,14 +81,12 @@ export function PersonalLoginCard({ service, onClose }: { service: Service; onCl
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const status =
-    phase === 'connected'
-      ? `Đã kết nối ${config.label}.`
-      : phase === 'opening'
-        ? 'Đang mở cửa sổ đăng nhập…'
-        : phase === 'waiting'
-          ? 'Đang chờ đăng nhập…'
-          : 'Chưa đăng nhập được.';
+  const status = {
+    connected: `Đã kết nối ${config.label}.`,
+    opening: 'Đang mở cửa sổ đăng nhập…',
+    waiting: 'Đang chờ đăng nhập…',
+    error: 'Chưa đăng nhập được.',
+  }[phase];
   return (
     <section
       className="relative mx-auto my-auto flex w-[min(460px,calc(100%-32px))] flex-col rounded-2xl border border-[#e4e7ec] bg-white p-6 text-center shadow-sm dark:border-[#344054] dark:bg-[#1d2939] [&_h2]:mx-8! [&_h2]:mt-1! [&_h2]:mb-3! [&_h2]:text-[22px]! [&_h2]:leading-[1.35]"

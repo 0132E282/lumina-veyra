@@ -71,16 +71,13 @@ const defaultSort = (tab: TabId): SortState => ({ key: tab === 'cpu' ? 'cpu' : '
 function Tabs({ tab, onChange }: { tab: TabId; onChange: (tabId: TabId) => void }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const onKey = (event: React.KeyboardEvent, index: number) => {
-    const next =
-      event.key === 'ArrowRight'
-        ? (index + 1) % TABS.length
-        : event.key === 'ArrowLeft'
-          ? (index + TABS.length - 1) % TABS.length
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? TABS.length - 1
-              : -1;
+    const positions: Record<string, number> = {
+      ArrowRight: (index + 1) % TABS.length,
+      ArrowLeft: (index + TABS.length - 1) % TABS.length,
+      Home: 0,
+      End: TABS.length - 1,
+    };
+    const next = Object.hasOwn(positions, event.key) ? positions[event.key]! : -1;
     if (next < 0) return;
     event.preventDefault();
     const target = TABS[next];
@@ -152,37 +149,7 @@ function GroupRow({
   const shown = group.items.slice(0, 100);
   return (
     <li className="rounded-xl border border-(--line) px-3.5 py-3">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <input
-          className={checkbox}
-          ref={box}
-          type="checkbox"
-          id={`g-${group.id}`}
-          checked={group.items.length > 0 && count === group.items.length}
-          disabled={group.items.length === 0}
-          onChange={onToggleGroup}
-          aria-label={`Chọn tất cả: ${group.label}`}
-        />
-        <label htmlFor={`g-${group.id}`} className="flex flex-[1_1_200px] cursor-pointer items-center gap-2">
-          <strong>{group.label}</strong>
-          <span className={badge(group.risk)}>
-            {group.permanent ? 'Xóa hẳn' : group.risk === 'safe' ? 'An toàn' : 'Cẩn thận'}
-          </span>
-        </label>
-        <span className="text-[13px] text-(--muted) tabular-nums">
-          {formatBytes(group.bytes)} · {group.files.toLocaleString('vi-VN')} tệp · {group.items.length} mục
-        </span>
-        <button
-          type="button"
-          className={sys.link}
-          aria-expanded={open}
-          aria-controls={`gi-${group.id}`}
-          onClick={() => setOpen(!open)}
-          disabled={group.items.length === 0}
-        >
-          {open ? 'Ẩn' : 'Chi tiết'}
-        </button>
-      </div>
+      {renderGroupSummary(box, group, count, onToggleGroup, open, setOpen)}
       <p className={sys.muted + ' mt-1.5 pl-6.5'}>{group.description}</p>
       {GROUP_WARN[group.id] && group.items.length > 0 ? (
         <p className={sys.warn} role="note">
@@ -247,6 +214,63 @@ const GROUP_WARN: Record<string, string> = {
   trash: 'Xóa hẳn mọi thứ đã chọn trong Thùng rác, không thể khôi phục.',
 };
 
+function renderGroupSummary(
+  box: React.RefObject<HTMLInputElement | null>,
+  group: CleanupGroup,
+  count: number,
+  onToggleGroup: () => void,
+  open: boolean,
+  setOpen: (expanded: boolean) => void,
+) {
+  return (
+    <div className="flex flex-wrap items-center gap-2.5">
+      <input
+        className={checkbox}
+        ref={box}
+        type="checkbox"
+        id={`g-${group.id}`}
+        checked={group.items.length > 0 && count === group.items.length}
+        disabled={group.items.length === 0}
+        onChange={onToggleGroup}
+        aria-label={`Chọn tất cả: ${group.label}`}
+      />
+      <label htmlFor={`g-${group.id}`} className="flex flex-[1_1_200px] cursor-pointer items-center gap-2">
+        <strong>{group.label}</strong>
+        <span className={badge(group.risk)}>
+          {group.permanent ? 'Xóa hẳn' : group.risk === 'safe' ? 'An toàn' : 'Cẩn thận'}
+        </span>
+      </label>
+      <span className="text-[13px] text-(--muted) tabular-nums">
+        {formatBytes(group.bytes)} · {group.files.toLocaleString('vi-VN')} tệp · {group.items.length} mục
+      </span>
+      <button
+        type="button"
+        className={sys.link}
+        aria-expanded={open}
+        aria-controls={`gi-${group.id}`}
+        onClick={() => setOpen(!open)}
+        disabled={group.items.length === 0}
+      >
+        {open ? 'Ẩn' : 'Chi tiết'}
+      </button>
+    </div>
+  );
+}
+
+function selectedCleanup(groups: CleanupGroup[], selected: Set<string>) {
+  const rows: { group: CleanupGroup; items: CleanupGroup['items'] }[] = [];
+  let hasPermanent = false;
+  let total = 0;
+  for (const group of groups) {
+    const items = group.items.filter((item) => selected.has(item.id));
+    if (!items.length) continue;
+    hasPermanent ||= group.permanent;
+    total += items.reduce((sum, item) => sum + item.bytes, 0);
+    rows.push({ group, items });
+  }
+  return { rows, hasPermanent, total };
+}
+
 function ConfirmDialog({
   groups,
   selected,
@@ -263,14 +287,7 @@ function ConfirmDialog({
   useEffect(() => {
     ref.current?.showModal();
   }, []);
-  const rows = groups
-    .map((group) => ({ group, items: group.items.filter((item) => selected.has(item.id)) }))
-    .filter((record) => record.items.length > 0);
-  const hasPermanent = rows.some((record) => record.group.permanent);
-  const total = rows.reduce(
-    (seconds, record) => seconds + record.items.reduce((value, item) => value + item.bytes, 0),
-    0,
-  );
+  const { rows, hasPermanent, total } = selectedCleanup(groups, selected);
   return (
     <dialog
       ref={ref}
@@ -340,7 +357,7 @@ function ConfirmDialog({
   );
 }
 
-const pct = (count: number | null | undefined) => (typeof count === 'number' ? `${count.toFixed(0)}%` : '?');
+const pct = (count?: number | null) => (typeof count === 'number' ? `${count.toFixed(0)}%` : '?');
 const procLines = (data: Overview) =>
   data.processes
     .slice(0, 15)
@@ -443,8 +460,8 @@ function Cleanup({ supported, active, diskText }: { supported: boolean; active: 
     }
   };
 
-  return (
-    <section className={sys.card} aria-labelledby="sys-clean">
+  function renderCleanupHeader() {
+    return (
       <div className={cardHead}>
         <div>
           <h2 className={sys.cardH2} id="sys-clean">
@@ -465,91 +482,115 @@ function Cleanup({ supported, active, diskText }: { supported: boolean; active: 
           {busy === 'scan' ? 'Đang quét…' : scan ? 'Quét lại' : 'Quét'}
         </button>
       </div>
+    );
+  }
+
+  function renderCleanupSelection() {
+    return (
+      <>
+        {scan ? (
+          <>
+            <ul className="m-0 mt-3.5 grid list-none gap-2.5 p-0">
+              {scan.groups.map((group) => (
+                <GroupRow
+                  key={group.id}
+                  group={group}
+                  selected={selected}
+                  onToggleGroup={() => toggleGroup(group)}
+                  onToggleItem={toggleItem}
+                />
+              ))}
+            </ul>
+            <div className="mt-3.5 flex items-center justify-between gap-3 text-[14px]">
+              <span aria-live="polite">
+                Đã chọn {chosen.length} mục · {formatBytes(chosenBytes)}
+              </span>
+              <button
+                type="button"
+                className={ui.btnPrimary + ' gap-1.5! ' + dangerBtn}
+                disabled={chosen.length === 0 || busy !== null}
+                onClick={() => setConfirm(true)}
+              >
+                <Icon name="trash" size={16} /> Dọn đã chọn
+              </button>
+            </div>
+          </>
+        ) : null}
+        {confirm && scan ? (
+          <ConfirmDialog
+            groups={scan.groups}
+            selected={selected}
+            onCancel={() => setConfirm(false)}
+            onConfirm={(flag) => void run(flag)}
+          />
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <section className={sys.card} aria-labelledby="sys-clean">
+      {renderCleanupHeader()}
       {!supported ? <p className={sys.muted}>Dọn rác chưa hỗ trợ trên hệ điều hành này (hiện chỉ macOS).</p> : null}
       {error ? (
         <p className={sys.alert} role="alert">
           {error}
         </p>
       ) : null}
-      <div aria-live="polite" className="mt-2 empty:hidden">
-        {busy === 'scan' ? (
-          <p className={sys.muted} role="status">
-            Đang quét, có thể mất vài chục giây…
-          </p>
-        ) : null}
-        {busy === 'run' ? (
-          <p className={sys.muted} role="status">
-            Đang dọn, vui lòng không đóng ứng dụng…
-          </p>
-        ) : null}
-      </div>
-      {report ? (
-        <div
-          className={
-            'mt-3 rounded-[10px] border px-3 py-2.5 text-[13px] leading-normal [&_p]:mt-2 [&_p]:mb-1 [&_ul]:m-0 [&_ul]:pl-4.5 ' +
-            (report.failed.length ? 'border-[#d99100]' : 'border-(--line)')
-          }
-          role="status"
-        >
-          <strong>Đã dọn {report.done.length} mục.</strong>{' '}
-          {report.movedToTrashBytes
-            ? `${formatBytes(report.movedToTrashBytes)} đã chuyển vào Thùng rác (cần đổ Thùng rác để giải phóng ổ đĩa). `
-            : ''}
-          {report.deletedBytes ? `${formatBytes(report.deletedBytes)} đã xóa hẳn. ` : ''}
-          Dung lượng theo ước tính của lần quét.
-          {report.failed.length ? (
-            <>
-              <p>
-                <strong>{report.failed.length} mục không dọn được:</strong>
-              </p>
-              <ul>
-                {report.failed.map((file) => (
-                  <li key={file.id}>
-                    <b>{file.name}</b>: {file.error}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-        </div>
-      ) : null}
-      {scan ? (
+      {renderCleanupStatus(busy)}
+      {report ? renderCleanupResults(report) : null}
+      {renderCleanupSelection()}
+    </section>
+  );
+}
+
+function renderCleanupResults(report: RunReport) {
+  return (
+    <div
+      className={
+        'mt-3 rounded-[10px] border px-3 py-2.5 text-[13px] leading-normal [&_p]:mt-2 [&_p]:mb-1 [&_ul]:m-0 [&_ul]:pl-4.5 ' +
+        (report.failed.length ? 'border-[#d99100]' : 'border-(--line)')
+      }
+      role="status"
+    >
+      <strong>Đã dọn {report.done.length} mục.</strong>{' '}
+      {report.movedToTrashBytes
+        ? `${formatBytes(report.movedToTrashBytes)} đã chuyển vào Thùng rác (cần đổ Thùng rác để giải phóng ổ đĩa). `
+        : ''}
+      {report.deletedBytes ? `${formatBytes(report.deletedBytes)} đã xóa hẳn. ` : ''}
+      Dung lượng theo ước tính của lần quét.
+      {report.failed.length ? (
         <>
-          <ul className="m-0 mt-3.5 grid list-none gap-2.5 p-0">
-            {scan.groups.map((group) => (
-              <GroupRow
-                key={group.id}
-                group={group}
-                selected={selected}
-                onToggleGroup={() => toggleGroup(group)}
-                onToggleItem={toggleItem}
-              />
+          <p>
+            <strong>{report.failed.length} mục không dọn được:</strong>
+          </p>
+          <ul>
+            {report.failed.map((file) => (
+              <li key={file.id}>
+                <b>{file.name}</b>: {file.error}
+              </li>
             ))}
           </ul>
-          <div className="mt-3.5 flex items-center justify-between gap-3 text-[14px]">
-            <span aria-live="polite">
-              Đã chọn {chosen.length} mục · {formatBytes(chosenBytes)}
-            </span>
-            <button
-              type="button"
-              className={ui.btnPrimary + ' gap-1.5! ' + dangerBtn}
-              disabled={chosen.length === 0 || busy !== null}
-              onClick={() => setConfirm(true)}
-            >
-              <Icon name="trash" size={16} /> Dọn đã chọn
-            </button>
-          </div>
         </>
       ) : null}
-      {confirm && scan ? (
-        <ConfirmDialog
-          groups={scan.groups}
-          selected={selected}
-          onCancel={() => setConfirm(false)}
-          onConfirm={(flag) => void run(flag)}
-        />
+    </div>
+  );
+}
+
+function renderCleanupStatus(busy: string | null) {
+  return (
+    <div aria-live="polite" className="mt-2 empty:hidden">
+      {busy === 'scan' ? (
+        <p className={sys.muted} role="status">
+          Đang quét, có thể mất vài chục giây…
+        </p>
       ) : null}
-    </section>
+      {busy === 'run' ? (
+        <p className={sys.muted} role="status">
+          Đang dọn, vui lòng không đóng ứng dụng…
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -633,11 +674,12 @@ export function SystemPage() {
     summary: () => systemSummary(tab, data),
   });
 
-  const loading = data ? null : error ? null : (
-    <p className={sys.muted} role="status">
-      Đang đọc thông tin máy…
-    </p>
-  );
+  const loading =
+    data || error ? null : (
+      <p className={sys.muted} role="status">
+        Đang đọc thông tin máy…
+      </p>
+    );
   const processes = data ? (
     <section className={sys.card} aria-labelledby="sys-proc">
       <div className={cardHead}>
@@ -664,6 +706,45 @@ export function SystemPage() {
     </section>
   ) : null;
 
+  function renderSystemTabs() {
+    return !desktop ? (
+      <p className={sys.alert} role="alert">
+        Công cụ này chỉ chạy trong ứng dụng desktop, không dùng được trên trình duyệt.
+      </p>
+    ) : (
+      <>
+        <Tabs tab={tab} onChange={setTab} />
+        {error ? (
+          <p className={sys.alert} role="alert">
+            {error}
+          </p>
+        ) : null}
+        {renderCpuPanel(tab, data, loading, processes)}
+        {renderMemoryPanel(tab, data, history, loading, processes)}
+        <Panel id="veyra" tab={tab}>
+          <StoragePanel active={tab === 'veyra'} />
+        </Panel>
+        <Panel id="disk" tab={tab}>
+          {data ? (
+            <DiskPanel
+              data={data}
+              onOpenCleanup={() =>
+                document.getElementById('sys-clean')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+            />
+          ) : (
+            loading
+          )}
+          <Cleanup
+            supported={data?.cleanupSupported ?? false}
+            active={tab === 'disk'}
+            diskText={systemSummary('disk', data)}
+          />
+        </Panel>
+      </>
+    );
+  }
+
   return (
     <main
       className={
@@ -678,48 +759,31 @@ export function SystemPage() {
           gửi đi đâu.
         </p>
       </header>
-      {!desktop ? (
-        <p className={sys.alert} role="alert">
-          Công cụ này chỉ chạy trong ứng dụng desktop, không dùng được trên trình duyệt.
-        </p>
-      ) : (
-        <>
-          <Tabs tab={tab} onChange={setTab} />
-          {error ? (
-            <p className={sys.alert} role="alert">
-              {error}
-            </p>
-          ) : null}
-          <Panel id="cpu" tab={tab}>
-            {data ? <CpuPanel data={data} /> : loading}
-            {tab === 'cpu' ? processes : null}
-          </Panel>
-          <Panel id="memory" tab={tab}>
-            {data ? <MemorySummary data={data} history={history} /> : loading}
-            {tab === 'memory' ? processes : null}
-          </Panel>
-          <Panel id="veyra" tab={tab}>
-            <StoragePanel active={tab === 'veyra'} />
-          </Panel>
-          <Panel id="disk" tab={tab}>
-            {data ? (
-              <DiskPanel
-                data={data}
-                onOpenCleanup={() =>
-                  document.getElementById('sys-clean')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                }
-              />
-            ) : (
-              loading
-            )}
-            <Cleanup
-              supported={data?.cleanupSupported ?? false}
-              active={tab === 'disk'}
-              diskText={systemSummary('disk', data)}
-            />
-          </Panel>
-        </>
-      )}
+      {renderSystemTabs()}
     </main>
+  );
+}
+
+function renderMemoryPanel(
+  tab: TabId,
+  data: Overview | null,
+  history: number[],
+  loading: React.ReactNode,
+  processes: React.ReactNode,
+) {
+  return (
+    <Panel id="memory" tab={tab}>
+      {data ? <MemorySummary data={data} history={history} /> : loading}
+      {tab === 'memory' ? processes : null}
+    </Panel>
+  );
+}
+
+function renderCpuPanel(tab: TabId, data: Overview | null, loading: React.ReactNode, processes: React.ReactNode) {
+  return (
+    <Panel id="cpu" tab={tab}>
+      {data ? <CpuPanel data={data} /> : loading}
+      {tab === 'cpu' ? processes : null}
+    </Panel>
   );
 }

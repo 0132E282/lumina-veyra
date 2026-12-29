@@ -1,0 +1,17 @@
+[package]
+name = "lumina-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fs2.workspace = true
+lumina-accounts.workspace = true
+lumina-common.workspace = true
+lumina-config.workspace = true
+lumina-protocol.workspace = true
+lumina-providers.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

@@ -128,7 +128,7 @@ export function ChannelOrderItem({ id, name, previous, next, dragging, move, tri
             draggable
             aria-label={`Sắp xếp ${name}`}
             aria-expanded={menu}
-            aria-controls={menu ? menuId : undefined}
+            {...(menu && { 'aria-controls': menuId })}
             aria-keyshortcuts="ArrowUp ArrowDown"
             title="Kéo để sắp xếp; dùng phím mũi tên hoặc bấm để di chuyển"
             className="grid size-7 cursor-grab place-items-center rounded-md border-0 bg-transparent text-[#667085] hover:bg-(--raised) focus-visible:outline-2 focus-visible:outline-(--blue) dark:text-(--muted)"

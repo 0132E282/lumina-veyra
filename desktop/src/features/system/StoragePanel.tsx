@@ -32,6 +32,39 @@ export function StoragePanel({ active }: { active: boolean }) {
     if (active) load();
   }, [active, load]);
   const total = storage?.entries.reduce((sum, entry) => sum + entry.bytes, 0) ?? 0;
+  function renderFolderUsage() {
+    return (
+      <>
+        {storage && (
+          <ul className="m-0 grid list-none gap-2.5 p-0 text-[14px]">
+            {storage.entries.map((entry) => {
+              const [label, kind] = Object.hasOwn(FOLDERS, entry.name) ? FOLDERS[entry.name]! : [entry.name, 'Khác'];
+              const share = total ? Math.round((entry.bytes / total) * 100) : 0;
+              return (
+                <li key={entry.name} className="grid gap-1">
+                  <span className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      <strong>{label}</strong>{' '}
+                      <small className="text-(--muted)">
+                        {kind}
+                        {entry.name && ` · ${entry.name}/`} · {entry.files.toLocaleString('vi-VN')} tệp
+                      </small>
+                    </span>
+                    <span className="tabular-nums">{formatBytes(entry.bytes)}</span>
+                  </span>
+                  <span className="block h-1.5 overflow-hidden rounded-full bg-(--blue-soft)">
+                    <span className="block h-full rounded-full bg-(--blue)" style={{ width: share + '%' }} />
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {storage?.partial && <p className={sys.muted}>Quá nhiều tệp nên mới đếm một phần.</p>}
+      </>
+    );
+  }
+
   return (
     <section className={sys.card} aria-labelledby="sys-veyra">
       <h2 className={sys.cardH2} id="sys-veyra">
@@ -44,32 +77,7 @@ export function StoragePanel({ active }: { active: boolean }) {
         </p>
       )}
       {!storage && loading && <p className={sys.muted}>Đang đếm…</p>}
-      {storage && (
-        <ul className="m-0 grid list-none gap-2.5 p-0 text-[14px]">
-          {storage.entries.map((entry) => {
-            const [label, kind] = FOLDERS[entry.name] ?? [entry.name, 'Khác'];
-            const share = total ? Math.round((entry.bytes / total) * 100) : 0;
-            return (
-              <li key={entry.name} className="grid gap-1">
-                <span className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="min-w-0 [overflow-wrap:anywhere]">
-                    <strong>{label}</strong>{' '}
-                    <small className="text-(--muted)">
-                      {kind}
-                      {entry.name && ` · ${entry.name}/`} · {entry.files.toLocaleString('vi-VN')} tệp
-                    </small>
-                  </span>
-                  <span className="tabular-nums">{formatBytes(entry.bytes)}</span>
-                </span>
-                <span className="block h-1.5 overflow-hidden rounded-full bg-(--blue-soft)">
-                  <span className="block h-full rounded-full bg-(--blue)" style={{ width: share + '%' }} />
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {storage?.partial && <p className={sys.muted}>Quá nhiều tệp nên mới đếm một phần.</p>}
+      {renderFolderUsage()}
       <button type="button" className={ui.btnSecondary + ' mt-3 self-start'} disabled={loading} onClick={load}>
         {loading ? 'Đang đếm…' : 'Đếm lại'}
       </button>

@@ -64,6 +64,21 @@ export function TelegramConnect({ mode = 'manage', onCancel }: { mode?: 'manage'
     setAnswer('');
     void authTelegram(prompt.slot, prompt.kind, value).catch(() => {});
   }
+  function renderEmptyAccounts() {
+    return (
+      !slots.length && (
+        <div className={ui.connectEmpty}>
+          <h2>Chưa có tài khoản Telegram</h2>
+          <p>
+            {isTauri()
+              ? 'Thêm tài khoản cá nhân hoặc bot để bắt đầu.'
+              : 'Mở ứng dụng desktop để quản lý tài khoản Telegram.'}
+          </p>
+        </div>
+      )
+    );
+  }
+
   if (mode === 'manage') {
     return (
       <div className="grid min-w-0 gap-4">
@@ -114,16 +129,7 @@ export function TelegramConnect({ mode = 'manage', onCancel }: { mode?: 'manage'
             </div>
           </article>
         ))}
-        {!slots.length && (
-          <div className={ui.connectEmpty}>
-            <h2>Chưa có tài khoản Telegram</h2>
-            <p>
-              {isTauri()
-                ? 'Thêm tài khoản cá nhân hoặc bot để bắt đầu.'
-                : 'Mở ứng dụng desktop để quản lý tài khoản Telegram.'}
-            </p>
-          </div>
-        )}
+        {renderEmptyAccounts()}
         {error && !addOpen && (
           <p role="alert" className={ui.settingsError}>
             {error}
@@ -156,8 +162,8 @@ export function TelegramConnect({ mode = 'manage', onCancel }: { mode?: 'manage'
       </div>
     );
   }
-  return (
-    <div className="grid min-w-0 gap-4">
+  function renderAccountLogin() {
+    return (
       <form
         className="grid min-w-0 gap-4"
         onSubmit={(event) => {
@@ -266,7 +272,12 @@ export function TelegramConnect({ mode = 'manage', onCancel }: { mode?: 'manage'
           </div>
         )}
       </form>
-      {prompt && (
+    );
+  }
+
+  function renderVerificationForm() {
+    return (
+      prompt && (
         <form
           className="grid min-w-0 gap-3 rounded-lg border border-(--line) bg-[#f9fafb] p-4 dark:bg-(--raised)"
           onSubmit={(event) => {
@@ -295,7 +306,14 @@ export function TelegramConnect({ mode = 'manage', onCancel }: { mode?: 'manage'
             </button>
           </div>
         </form>
-      )}
+      )
+    );
+  }
+
+  return (
+    <div className="grid min-w-0 gap-4">
+      {renderAccountLogin()}
+      {renderVerificationForm()}
       {busy && (
         <p role="status" className={note}>
           Đang kết nối… Đóng cửa sổ sẽ không dừng yêu cầu.

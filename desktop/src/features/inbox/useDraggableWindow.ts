@@ -134,7 +134,7 @@ export function useDraggableWindow(key: string) {
   };
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (!e.altKey || e.target !== e.currentTarget) return;
-    const step: number[] | undefined = {
+    const step = {
       ArrowLeft: [-KEY_STEP, 0],
       ArrowRight: [KEY_STEP, 0],
       ArrowUp: [0, -KEY_STEP],
@@ -150,7 +150,7 @@ export function useDraggableWindow(key: string) {
     ...(z ? { zIndex: z } : null),
   };
   return {
-    windowProps: { ref, style, onPointerDownCapture: raise, 'data-floating': floating || undefined },
+    windowProps: { ref, style, onPointerDownCapture: raise, ...(floating && { 'data-floating': floating }) },
     headerProps: {
       onPointerDown,
       onPointerMove,
@@ -163,7 +163,7 @@ export function useDraggableWindow(key: string) {
       onKeyDown,
       tabIndex: 0,
       'aria-label': 'Kéo để di chuyển cửa sổ, hoặc Alt+mũi tên',
-      'data-dragging': dragging || undefined,
+      ...(dragging && { 'data-dragging': dragging }),
     },
   };
 }

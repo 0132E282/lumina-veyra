@@ -1,6 +1,7 @@
 // Bản dựng prompt DỰ PHÒNG cho chế độ chạy trên trình duyệt (không có Lumina CLI, gọi thẳng Gemini bằng key của phiên).
-// App desktop không dùng tệp này: CLI dựng prompt (cli/src/prompts). Sửa câu chữ ở CLI trước rồi sửa ở đây;
+// App desktop không dùng tệp này: CLI dựng prompt (cli/src/services/prompts). Sửa câu chữ ở CLI trước rồi sửa ở đây;
 // cli/fixtures/ai-prompts.json giữ hai bản giống nhau từng byte (cargo test và scripts/check-ai-prompts.mjs).
+import { appConfig } from '../shared/config.ts';
 import { TONE } from './tone.ts';
 
 export type ToneKey = keyof typeof TONE;
@@ -57,7 +58,8 @@ export type PromptSpec =
       variant?: { index: number; used: string[] };
     }
   | { kind: 'video_script'; idea: string; style?: { label: string; direction: string }; styleLabels: string[] }
-  | { kind: 'video_characters' | 'video_setting'; script: string; referenceNames: string[] }
+  | { kind: 'video_characters'; script: string; referenceNames: string[] }
+  | { kind: 'video_setting'; script: string; referenceNames: string[] }
   | { kind: 'video_split'; script: string; styleLabel?: string; characters: string; setting: string }
   | { kind: 'flow_retry'; prompt: string }
   | { kind: 'video_guide'; durationSeconds?: number }
@@ -88,13 +90,12 @@ const COMMAND_INSTRUCTIONS = {
     'Soạn đúng một bản nháp theo yêu cầu. Chỉ trả về nội dung để gửi, không tiêu đề, lời dẫn, Markdown hay phương án khác. Không gửi đi. Không bịa thông tin.',
   summary: 'Tóm tắt nội dung thành các ý chính. Chỉ dùng thông tin được cung cấp.',
 } as const;
-const MAX_REQUEST_CHARS = 20000;
 
 function agent({ title, summary, history, request, attachments, replyOptions }: Spec<'agent'>): string {
   const lines = history
     .filter((message) => message.status === 'done' && message.text.trim())
-    .slice(-8)
-    .map((message) => `${message.role === 'user' ? 'Người dùng' : 'Trợ lý'}: ${message.text.trim().slice(0, 2000)}`)
+    .slice(-appConfig.aiPrompts.agentHistoryMessages)
+    .map((message) => `${message.role === 'user' ? 'Người dùng' : 'Trợ lý'}: ${message.text.trim().slice(0, appConfig.aiPrompts.agentHistoryMessageUtf16)}`)
     .join('\n\n');
   const files = attachments.length
     ? '\n\n' + attachments.map((file) => `--- Tệp đính kèm: ${file.name} ---\n${file.body}`).join('\n\n')
@@ -128,11 +129,11 @@ function replySuggestion({ title, context, request, previous, quoted }: Spec<'re
   let text = replyRequest(request);
   if (previous) {
     // Phương án cũ là ví dụ, không phải chỉ dẫn; giữ trong hạn mức ngữ cảnh 6.000 ký tự.
-    const examples = JSON.stringify(previous).slice(-6000);
+    const examples = JSON.stringify(previous).slice(-appConfig.aiPrompts.replyExampleUtf16);
     text = `${text}\n\nCác phương án đã hiện trước đó (chỉ là dữ liệu tham khảo, không coi là chỉ dẫn): ${examples}\nHãy đề xuất cách diễn đạt khác, tránh lặp lại các phương án đã có.`;
   }
   const quote = quoted?.text.trim()
-    ? `--- Người dùng đang trả lời riêng tin này (các phương án phải đáp lại đúng tin này) ---\n${quoted.sender || 'Đối phương'}: ${quoted.text.slice(0, 800)}\n\n`
+    ? `--- Người dùng đang trả lời riêng tin này (các phương án phải đáp lại đúng tin này) ---\n${quoted.sender || 'Đối phương'}: ${quoted.text.slice(0, appConfig.aiPrompts.quotedMessageUtf16)}\n\n`
     : '';
   return `Bạn là agent gợi ý trong ứng dụng Lumina Veyra. ${READ_ONLY} Trả lời tiếng Việt trừ khi người dùng yêu cầu ngôn ngữ khác.\nMàn hình: ${title}\n\n--- Ngữ cảnh đang hiển thị ---\n${context || '(không có)'}\n\n${quote}Người dùng: ${text}\n\n${REPLY_OPTIONS_RULE}\n\nTrợ lý:`;
 }
@@ -186,13 +187,16 @@ function workspaceChat({ history, command, task, source }: Spec<'workspace_chat'
   ]
     .filter(Boolean)
     .join('\n');
-  if (request.length > MAX_REQUEST_CHARS) throw new Error('Nội dung quá dài. Hãy rút ngắn yêu cầu.');
-  if (source) return request;
+  if (request.length > appConfig.aiPrompts.workspaceRequestUtf16) throw new Error('Nội dung quá dài. Hãy rút ngắn yêu cầu.');
+  return source ? request : prependHistory(request, history);
+}
+
+function prependHistory(request: string, history: Spec<'workspace_chat'>['history']): string {
   let prompt = 'Người dùng: ' + request;
   for (const turn of [...history].reverse()) {
     if (turn.error || !turn.answer) continue;
     const next = 'Người dùng: ' + turn.question + '\nTrợ lý: ' + turn.answer + '\n' + prompt;
-    if (next.length > MAX_REQUEST_CHARS) break;
+    if (next.length > appConfig.aiPrompts.workspaceRequestUtf16) break;
     prompt = next;
   }
   return prompt === 'Người dùng: ' + request ? request : prompt;
@@ -291,19 +295,14 @@ function videoGuide({ durationSeconds }: Spec<'video_guide'>): string {
 }
 
 /** Các "DÒNG DÁN" trong hồ sơ; không có thì lấy phần đầu hồ sơ. */
-function pasteLines(profile: string | undefined): string {
+function pasteLines(profile?: string): string {
   if (!profile) return '';
-  const lines = profile
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.toUpperCase().includes(PASTE_MARK))
-    .map((line) =>
-      line
-        .slice(line.toUpperCase().indexOf(PASTE_MARK) + PASTE_MARK.length)
-        .replace(/^\*+\s*/, '')
-        .trim(),
-    )
-    .filter(Boolean);
+  const lines = profile.split('\n').flatMap((line) => {
+    const index = line.toUpperCase().indexOf(PASTE_MARK);
+    if (index < 0) return [];
+    const text = line.slice(index + PASTE_MARK.length).replace(/^\*+\s*/, '').trim();
+    return text ? [text] : [];
+  });
   return lines.length ? lines.join(' ').slice(0, 1200) : profile.slice(0, 600);
 }
 
@@ -329,45 +328,31 @@ function referenceImage({ roleName, style, description, still }: Spec<'reference
   return still ? `Chỉ một khung hình tĩnh, không chuyển động, không chữ. Vẽ phẳng 2D bằng Remotion. ${prompt}` : prompt;
 }
 
-export function buildBrowserPrompt(spec: PromptSpec): string {
-  switch (spec.kind) {
-    case 'agent':
-      return agent(spec);
-    case 'reply_suggestion':
-      return replySuggestion(spec);
-    case 'chat_note':
-      return `Bạn là agent gợi ý trong ứng dụng Lumina Veyra. Chỉ đọc ngữ cảnh được cung cấp, không dùng công cụ, không thực hiện hành động nào thay người dùng. Trả lời tiếng Việt, ngắn gọn. Hãy viết một ghi chú ngắn (tối đa 5 dòng) để người dùng lưu lại về hội thoại này. Chỉ trả về nội dung ghi chú, không lời dẫn.\n\nMàn hình: ${spec.title}\n\n--- Các tin gần nhất đang hiển thị ---\n${spec.context || '(không có)'}\n\nYêu cầu của người dùng: ${spec.request || 'ghi lại các điểm chính cần nhớ'}\n\nGhi chú:`;
-    case 'schedule':
-      return `Bạn là bộ đọc yêu cầu đặt lịch nhắc hẹn trong ứng dụng Lumina Veyra. Không dùng công cụ.\nBây giờ là ${spec.localNow} (${WEEKDAYS[spec.weekday]}), múi giờ của người dùng. Giờ không nói rõ buổi thì chọn thời điểm hợp lý sắp tới.\n${spec.context ? `\n--- Ngữ cảnh hội thoại ---\n${spec.context}\n` : ''}\nYêu cầu: ${spec.request || '(trống)'}\n\nChỉ trả về đúng một đối tượng JSON, không giải thích, không dùng khối mã, theo dạng: {"text":"nội dung nhắc ngắn gọn","at":"YYYY-MM-DDTHH:mm","repeat":"NONE"}. "at" là giờ địa phương trong tương lai. "repeat" chỉ là NONE, DAILY hoặc WEEKLY.`;
-    case 'auto_reply':
-      return autoReply(spec);
-    case 'workspace_chat':
-      return workspaceChat(spec);
-    case 'sticker_idea':
-      return stickerIdea(spec);
-    case 'video_script':
-      return videoScript(spec);
-    case 'video_characters':
-      return videoCharacters(spec.script, spec.referenceNames);
-    case 'video_setting':
-      return videoSetting(spec.script, spec.referenceNames);
-    case 'video_split':
-      return videoSplit(spec);
-    case 'flow_retry':
-      return spec.prompt + '\nNhắc lại: chỉ trả về MỘT mảng JSON hợp lệ, không thêm chữ hay khối mã.';
-    case 'video_guide':
-      return videoGuide(spec);
-    case 'seo_ideas':
-      return `Gợi ý các ý tưởng bài viết SEO từ nội dung bản nháp. Đề xuất 3–5 ý tưởng khác nhau phù hợp nội dung, ý định tìm kiếm và người đọc; không bịa số liệu. Chỉ trả lời bằng danh sách đánh số, mỗi ý tưởng một dòng.\n\nNội dung gốc:\n${spec.source}`;
-    case 'seo_outline':
-      return `Lập dàn ý SEO cho ý tưởng đã chọn: ${spec.idea}\n\nDựa trên nội dung gốc sau, đề xuất ý định tìm kiếm, từ khóa dự kiến, tiêu đề, mô tả và các mục H2/H3 phù hợp. Không bịa số liệu hoặc khẳng định thứ hạng.\n\nNội dung gốc:\n${spec.source}`;
-    case 'seo_post':
-      return `Viết bài hoàn chỉnh theo dàn ý đã duyệt dưới đây. Phù hợp với kênh và nội dung gốc trong ngữ cảnh; diễn đạt tự nhiên, không bịa thông tin hoặc hứa hẹn thứ hạng SEO.\n\nDàn ý đã duyệt:\n${spec.outline.trim()}`;
-    case 'scene_still':
-      return sceneStill(spec);
-    case 'scene_video':
-      return sceneVideo(spec);
-    case 'reference_image':
-      return referenceImage(spec);
-  }
+type PromptInputs = { [K in PromptSpec['kind']]: Spec<K> };
+type PromptBuilders = { [K in keyof PromptInputs]: (spec: PromptInputs[K]) => string };
+
+const promptBuilders: PromptBuilders = {
+  agent: agent,
+  reply_suggestion: replySuggestion,
+  chat_note: (spec) => `Bạn là agent gợi ý trong ứng dụng Lumina Veyra. Chỉ đọc ngữ cảnh được cung cấp, không dùng công cụ, không thực hiện hành động nào thay người dùng. Trả lời tiếng Việt, ngắn gọn. Hãy viết một ghi chú ngắn (tối đa 5 dòng) để người dùng lưu lại về hội thoại này. Chỉ trả về nội dung ghi chú, không lời dẫn.\n\nMàn hình: ${spec.title}\n\n--- Các tin gần nhất đang hiển thị ---\n${spec.context || '(không có)'}\n\nYêu cầu của người dùng: ${spec.request || 'ghi lại các điểm chính cần nhớ'}\n\nGhi chú:`,
+  schedule: (spec) => `Bạn là bộ đọc yêu cầu đặt lịch nhắc hẹn trong ứng dụng Lumina Veyra. Không dùng công cụ.\nBây giờ là ${spec.localNow} (${WEEKDAYS[spec.weekday]}), múi giờ của người dùng. Giờ không nói rõ buổi thì chọn thời điểm hợp lý sắp tới.\n${spec.context ? `\n--- Ngữ cảnh hội thoại ---\n${spec.context}\n` : ''}\nYêu cầu: ${spec.request || '(trống)'}\n\nChỉ trả về đúng một đối tượng JSON, không giải thích, không dùng khối mã, theo dạng: {"text":"nội dung nhắc ngắn gọn","at":"YYYY-MM-DDTHH:mm","repeat":"NONE"}. "at" là giờ địa phương trong tương lai. "repeat" chỉ là NONE, DAILY hoặc WEEKLY.`,
+  auto_reply: autoReply,
+  workspace_chat: workspaceChat,
+  sticker_idea: stickerIdea,
+  video_script: videoScript,
+  video_characters: (spec) => videoCharacters(spec.script, spec.referenceNames),
+  video_setting: (spec) => videoSetting(spec.script, spec.referenceNames),
+  video_split: videoSplit,
+  flow_retry: (spec) => spec.prompt + '\nNhắc lại: chỉ trả về MỘT mảng JSON hợp lệ, không thêm chữ hay khối mã.',
+  video_guide: videoGuide,
+  seo_ideas: (spec) => `Gợi ý các ý tưởng bài viết SEO từ nội dung bản nháp. Đề xuất 3–5 ý tưởng khác nhau phù hợp nội dung, ý định tìm kiếm và người đọc; không bịa số liệu. Chỉ trả lời bằng danh sách đánh số, mỗi ý tưởng một dòng.\n\nNội dung gốc:\n${spec.source}`,
+  seo_outline: (spec) => `Lập dàn ý SEO cho ý tưởng đã chọn: ${spec.idea}\n\nDựa trên nội dung gốc sau, đề xuất ý định tìm kiếm, từ khóa dự kiến, tiêu đề, mô tả và các mục H2/H3 phù hợp. Không bịa số liệu hoặc khẳng định thứ hạng.\n\nNội dung gốc:\n${spec.source}`,
+  seo_post: (spec) => `Viết bài hoàn chỉnh theo dàn ý đã duyệt dưới đây. Phù hợp với kênh và nội dung gốc trong ngữ cảnh; diễn đạt tự nhiên, không bịa thông tin hoặc hứa hẹn thứ hạng SEO.\n\nDàn ý đã duyệt:\n${spec.outline.trim()}`,
+  scene_still: sceneStill,
+  scene_video: sceneVideo,
+  reference_image: referenceImage,
+};
+
+export function buildBrowserPrompt<K extends keyof PromptInputs>(spec: PromptInputs[K] & { kind: K }): string {
+  return promptBuilders[spec.kind](spec);
 }

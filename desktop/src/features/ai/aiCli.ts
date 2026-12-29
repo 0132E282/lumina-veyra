@@ -1,6 +1,6 @@
 import { createStore } from '@/store/createStore';
 import { isTauri } from '@tauri-apps/api/core';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
+import { requestLuminaCli } from '@/shared/luminaCli';
 
 export type ProviderId = 'claude' | 'codex' | 'anthropic' | 'openai' | 'google';
 
@@ -96,8 +96,7 @@ function isProviderStatus(value: unknown): value is ProviderStatus {
   const knownId = ['claude', 'codex', 'anthropic', 'openai', 'google'].includes(String(status.id));
   const account = status.account;
   const validAccount =
-    account === null ||
-    account === undefined ||
+    account == null ||
     (typeof account === 'object' &&
       account !== null &&
       !Array.isArray(account) &&
@@ -279,15 +278,17 @@ export function allModelOptions(
 }
 
 function pickDefaultModel(providers: ProviderStatus[], options: ModelOption[], current: string | null): string | null {
-  const usable = options.filter((option) => providerUsable(providers, option.provider));
-  if (current && usable.some((option) => option.id === current)) return current;
-  return (
-    (
-      usable.find((option) => option.id === 'claude:sonnet') ??
-      usable.find((option) => /sonnet/i.test(option.id)) ??
-      usable[0]
-    )?.id ?? null
-  );
+  let first: string | null = null;
+  let sonnet: string | null = null;
+  let preferred: string | null = null;
+  for (const option of options) {
+    if (!providerUsable(providers, option.provider)) continue;
+    if (current && option.id === current) return current;
+    first ??= option.id;
+    if (/sonnet/i.test(option.id)) sonnet ??= option.id;
+    if (option.id === 'claude:sonnet') preferred = option.id;
+  }
+  return preferred ?? sonnet ?? first;
 }
 
 let browserGoogleKey = '';
@@ -297,6 +298,27 @@ export function googleSessionId() {
 }
 export function getBrowserGoogleKey(): string {
   return browserGoogleKey;
+}
+
+async function installedProviderModels(providers: ProviderStatus[]) {
+  let openaiModels: string[] = [];
+  let anthropicModels: { id: string; name: string }[] = [];
+  let error: string | null = null;
+  if (providers.some((item) => item.id === 'openai' && item.installed)) {
+    try {
+      openaiModels = parseStrings(await requestLuminaCli('ai_openai_models', {}), 'model OpenAI');
+    } catch (reason) {
+      error = typeof reason === 'string' ? reason : null;
+    }
+  }
+  if (providers.some((item) => item.id === 'anthropic' && item.installed)) {
+    try {
+      anthropicModels = parseAnthropicModels(await requestLuminaCli('ai_anthropic_models', {}));
+    } catch (reason) {
+      error = typeof reason === 'string' ? reason : error;
+    }
+  }
+  return { openaiModels, anthropicModels, error };
 }
 
 export async function refreshProviders(): Promise<void> {
@@ -317,23 +339,7 @@ export async function refreshProviders(): Promise<void> {
     const secrets = parseSecretStatuses(await requestLuminaCli('secret_status', {}));
     const keyIds = Object.fromEntries(secrets.map((item) => [item.name, item.storedIds]));
     const secretSources = Object.fromEntries(secrets.map((item) => [item.name, item.source]));
-    let openaiModels: string[] = [];
-    let anthropicModels: { id: string; name: string }[] = [];
-    let error: string | null = null;
-    if (providers.some((item) => item.id === 'openai' && item.installed)) {
-      try {
-        openaiModels = parseStrings(await requestLuminaCli('ai_openai_models', {}), 'model OpenAI');
-      } catch (reason) {
-        error = typeof reason === 'string' ? reason : null;
-      }
-    }
-    if (providers.some((item) => item.id === 'anthropic' && item.installed)) {
-      try {
-        anthropicModels = parseAnthropicModels(await requestLuminaCli('ai_anthropic_models', {}));
-      } catch (reason) {
-        error = typeof reason === 'string' ? reason : error;
-      }
-    }
+    const { openaiModels, anthropicModels, error } = await installedProviderModels(providers);
     const model = pickDefaultModel(providers, allModelOptions(anthropicModels, openaiModels), aiStore.get().model);
     setState({
       providers,
@@ -436,13 +442,13 @@ export function providerIcon(provider: ProviderId): string {
       : '/brand-icons/openai.svg';
 }
 
-export function modelOption(id: string | null): ModelOption | undefined {
-  if (!id) return undefined;
+export function modelOption(id: string | null): ModelOption | null {
+  if (!id) return null;
   const cli = CLI_OPTIONS.find((option) => option.id === id);
   if (cli) return cli;
   const [prefix, ...rest] = id.split(':');
   const model = rest.join(':');
-  if (!model) return undefined;
+  if (!model) return null;
   if (prefix === 'anthropic')
     return {
       id,
@@ -452,10 +458,10 @@ export function modelOption(id: string | null): ModelOption | undefined {
       hint: 'API key',
     };
   if (prefix === 'openai') return { id, provider: 'openai', model, label: model, hint: 'API key' };
-  return undefined;
+  return null;
 }
 
-export function isModelReady(providers: ProviderStatus[], option: ModelOption | undefined): boolean {
+export function isModelReady(providers: ProviderStatus[], option: ModelOption | null): boolean {
   return !!option && providerUsable(providers, option.provider);
 }
 
@@ -495,7 +501,7 @@ export function pollChat(requestId: string): Promise<ChatPoll> {
 }
 export function cancelChat(requestId: string): Promise<void> {
   if (!isTauri()) return Promise.reject(new Error('Chat AI chỉ chạy trong ứng dụng desktop Lumina Veyra.'));
-  return requestLuminaCli('ai_cli_cancel', { jobId: requestId }).then(() => undefined);
+  return requestLuminaCli('ai_cli_cancel', { jobId: requestId }).then(() => {});
 }
 
 export function openConnectDialog() {

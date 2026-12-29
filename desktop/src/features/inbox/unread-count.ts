@@ -6,7 +6,7 @@ const ZALO_ID = /^[^|]+\|(user|group):/;
  * Does `text` tag the account? Zalo writes a tag as "@<name>"; Messenger only shows the plain name in its list preview (`plainName`).
  * An unknown or very short account name cannot be told apart, so it is never a tag.
  */
-export function mentionsAccount(text: string | undefined, name: string | null | undefined, plainName = false): boolean {
+export function mentionsAccount(text: string | null = null, name: string | null = null, plainName = false): boolean {
   const own = name?.trim().toLowerCase();
   if (!text || !own || own.length < 2) return false;
   return text.toLowerCase().includes(plainName ? own : '@' + own);
@@ -42,7 +42,7 @@ export function countZaloUnread(
 
 /** Live message arrival: should it flag the conversation unread? */
 export function shouldFlagUnread(
-  pref: ThreadPref | undefined,
+  pref: ThreadPref | null = null,
   timestamp: number,
   isActive: boolean,
   windowFocused: boolean,

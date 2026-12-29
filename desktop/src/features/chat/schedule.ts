@@ -26,9 +26,9 @@ const DAY_WORDS: Record<string, number> = {
   bay: 6,
 };
 
-function readTime(text: string, value: string): string | undefined {
+function readTime(text: string, value: string): string | null {
   const match = value.match(/\b(\d{1,2})\s*(?:h(?![a-z])|gio|:)\s*(\d{2})?(?!\d)/);
-  if (!match) return;
+  if (!match) return null;
   let hour = Number(match[1]);
   const minute = Number(match[2] ?? 0);
   // Chỉ xét buổi đứng ngay cạnh giờ, chữ có dấu: “tôi” khác “tối”.
@@ -38,7 +38,7 @@ function readTime(text: string, value: string): string | undefined {
   const period = spoken?.[2] ?? spoken?.[1];
   if (period === 'đêm' && hour === 12) hour = 0;
   else if ((period === 'chiều' || period === 'tối' || (period === 'đêm' && hour >= 6)) && hour < 12) hour += 12;
-  if (hour > 23 || minute > 59) return;
+  if (hour > 23 || minute > 59) return null;
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
@@ -52,23 +52,26 @@ function readDays(value: string): number[] {
 
 const addDays = (now: Date, days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
 
-function readDate(text: string, value: string, now: Date): Date | undefined {
+function exactDate(exact: RegExpMatchArray, now: Date): Date | null {
+  const [day, month] = [Number(exact[1]), Number(exact[2])];
+  let date = new Date(Number(exact[3] ?? now.getFullYear()), month - 1, day);
+  if (!exact[3] && date < addDays(now, 0)) date = new Date(now.getFullYear() + 1, month - 1, day);
+  if (date.getDate() === day && date.getMonth() === month - 1) return date;
+  return null;
+}
+
+function readDate(text: string, value: string, now: Date): Date | null {
   const exact = value.match(/(?<![\d/])(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?![\d/])/);
-  if (exact) {
-    const [day, month] = [Number(exact[1]), Number(exact[2])];
-    let date = new Date(Number(exact[3] ?? now.getFullYear()), month - 1, day);
-    if (!exact[3] && date < addDays(now, 0)) date = new Date(now.getFullYear() + 1, month - 1, day);
-    return date.getDate() === day && date.getMonth() === month - 1 ? date : undefined;
-  }
+  if (exact) return exactDate(exact, now);
   if (/(?<!\p{L})(ngày|sáng|trưa|chiều|tối) mai(?!\p{L})/u.test(text)) return addDays(now, 1);
   if (/(?<!\p{L})(hôm|sáng|trưa|chiều|tối) nay(?!\p{L})/u.test(text)) return addDays(now, 0);
   const [weekday] = readDays(value);
-  if (weekday === undefined) return;
+  if (weekday == null) return null;
   return addDays(now, (weekday - now.getDay() + 7) % 7);
 }
 
-/** undefined: câu thường, để AI trả lời. `error`: muốn lên lịch nhưng chưa làm được. */
-export function parseSchedule(input: string, now: Date): Plan | undefined {
+/** Câu thường, để AI trả lời. `error`: muốn lên lịch nhưng chưa làm được. */
+export function parseSchedule(input: string, now: Date): Plan | null {
   // Gõ nhanh hay ra “6 giời”, và “sáng hàng nhắn…” (thiếu chữ “ngày”).
   const text = input
     .normalize('NFC')
@@ -85,10 +88,17 @@ export function parseSchedule(input: string, now: Date): Plan | undefined {
     /(?<!\p{L})(hàng|hằng|mỗi|hang|moi) (ngày|sáng|trưa|chiều|tối|đêm|ngay|sang|trua|chieu|toi)(?!\p{L})/u.test(text);
   const weekly = /\b(hang|moi) tuan\b|\bmoi (thu|chu nhat)\b|\b(thu \w+|chu nhat) hang\b/.test(value);
   const monthly = /\b(hang|moi) (thang|nam)\b/.test(value);
-  if (!asked && !daily && !weekly) return;
+  if (!asked && !daily && !weekly) return null;
   if (monthly) return { error: 'Chưa hỗ trợ lịch hằng tháng hoặc hằng năm.' };
   const time = readTime(text, value);
-  if (!time) return asked ? { error: 'Hãy ghi giờ cụ thể, ví dụ “6h sáng”.' } : undefined;
+  if (!time) {
+    if (asked) return { error: 'Hãy ghi giờ cụ thể, ví dụ “6h sáng”.' };
+    return null;
+  }
+  return scheduledDate(time, text, value, now, daily, weekly);
+}
+
+function scheduledDate(time: string, text: string, value: string, now: Date, daily: boolean, weekly: boolean): Plan {
   if (daily) return { time };
   if (weekly) {
     const days = readDays(value);

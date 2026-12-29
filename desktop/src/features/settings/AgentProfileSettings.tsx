@@ -5,8 +5,8 @@ import { ui } from '@/components/ui';
 import { agentProfile, DEFAULT_AGENT, LANGUAGES, LENGTHS, saveAgent, speech } from '@/features/chat/agent-profile';
 
 const field =
-  'w-full rounded-[10px] border border-(--line) bg-(--surface) px-3 py-2.5 text-sm leading-relaxed font-normal text-(--ink) outline-none focus:border-(--blue)';
-const label = 'flex flex-col gap-1.5 text-[13px] font-semibold text-(--muted)';
+  'w-full rounded-xl border border-(--line) bg-(--surface) px-3.5 py-3 text-sm leading-relaxed font-normal text-(--ink) outline-none transition-colors focus:border-(--blue) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--blue)';
+const label = 'flex min-w-0 flex-col gap-2 text-[13px] font-semibold text-(--muted)';
 /** Ô chọn kiểu mặc định của macOS thấp hơn ô nhập: bỏ kiểu đó và tự vẽ mũi tên. */
 function Select({ children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
@@ -23,7 +23,9 @@ function Select({ children, ...props }: SelectHTMLAttributes<HTMLSelectElement>)
   );
 }
 
-const smallButton = ui.btnSecondary + ' inline-flex cursor-pointer items-center justify-center';
+const smallButton =
+  ui.btnSecondary +
+  ' inline-flex min-h-10 cursor-pointer items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--blue)';
 
 /** Thu ảnh về 160px để lưu gọn trên máy. */
 async function shrink(file: File) {
@@ -54,10 +56,30 @@ function useVoices() {
   return voices;
 }
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
+function Card({
+  title,
+  icon,
+  children,
+  className = '',
+}: {
+  title: string;
+  icon: 'ai' | 'chat' | 'volume' | 'cart' | 'info';
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <section className="flex flex-col gap-4 rounded-2xl border border-(--line) p-5">
-      <h2 className="m-0 text-[16px] font-semibold text-(--ink)">{title}</h2>
+    <section
+      className={
+        'flex min-w-0 flex-col gap-4 rounded-2xl border border-(--line) bg-(--surface) p-5 shadow-[0_2px_12px_rgba(18,32,56,.035)] dark:shadow-none max-[760px]:p-4 ' +
+        className
+      }
+    >
+      <div className="flex items-center gap-3 border-b border-(--line) pb-3">
+        <span className="grid size-9 flex-none place-items-center rounded-xl bg-(--blue-soft) text-(--blue)">
+          <Icon name={icon} size={18} />
+        </span>
+        <h2 className="m-0 text-[16px] font-semibold text-(--ink)">{title}</h2>
+      </div>
       {children}
     </section>
   );
@@ -67,7 +89,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 /** `bare`: chỉ các ô, không khung và tiêu đề (trang Mua sắm tự bọc). */
 export function PlaceCard({ bare }: { bare?: boolean }) {
   const [place, setPlace] = useState(() => savedPlace() ?? { address: '' });
-  const [coords, setCoords] = useState(() => (place.lat === undefined ? '' : `${place.lat}, ${place.lng}`));
+  const [coords, setCoords] = useState(() => (place.lat == null ? '' : `${place.lat}, ${place.lng}`));
   const [note, setNote] = useState('');
   const keep = (next: Place) => {
     setPlace(next);
@@ -123,7 +145,8 @@ export function PlaceCard({ bare }: { bare?: boolean }) {
             value={coords}
             onChange={(event) => {
               setCoords(event.target.value);
-              keep({ ...place, lat: undefined, lng: undefined, ...parseCoords(event.target.value) });
+              const { lat: _lat, lng: _lng, ...address } = place;
+              keep({ ...address, ...parseCoords(event.target.value) });
             }}
           />
         </label>
@@ -155,7 +178,13 @@ export function PlaceCard({ bare }: { bare?: boolean }) {
       </p>
     </>
   );
-  return bare ? <div className="flex flex-col gap-4">{fields}</div> : <Card title="Giao hàng">{fields}</Card>;
+  return bare ? (
+    <div className="flex flex-col gap-4">{fields}</div>
+  ) : (
+    <Card title="Giao hàng" icon="cart">
+      {fields}
+    </Card>
+  );
 }
 
 export function AgentProfileSettings() {
@@ -205,7 +234,7 @@ export function AgentProfileSettings() {
   return (
     <>
       <form
-        className="mb-7 flex w-full flex-col gap-4"
+        className="mb-7 flex w-full flex-col gap-5"
         onSubmit={(event) => {
           event.preventDefault();
           try {
@@ -217,10 +246,15 @@ export function AgentProfileSettings() {
           }
         }}
       >
-        <header className="sticky -top-8 z-10 -mt-2 flex items-center gap-3 bg-(--surface) py-2">
-          <h1 id="account-title" className="min-w-0 flex-1">
-            Trợ lý AI
-          </h1>
+        <header className="sticky -top-8 z-10 -mt-2 flex items-center gap-4 border-b border-(--line) bg-(--surface)/95 py-3 backdrop-blur-sm max-[600px]:items-start">
+          <div className="min-w-0 flex-1">
+            <h1 id="account-title" className="m-0! text-2xl font-semibold tracking-tight text-(--ink)">
+              Trợ lý AI
+            </h1>
+            <p className="m-0 mt-1 text-sm font-normal text-(--muted)">
+              Cá nhân hoá cách Lumina giao tiếp và hỗ trợ bạn.
+            </p>
+          </div>
           <span className="text-sm text-(--muted)" role="status">
             {note}
           </span>
@@ -228,10 +262,20 @@ export function AgentProfileSettings() {
             Lưu
           </button>
         </header>
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(340px,1fr))]">
-          <Card title="Nhận diện">
-            <div className="flex flex-wrap items-center gap-3">
-              <img className="size-20 flex-none rounded-2xl bg-(--soft) object-cover" src={profile.avatar} alt="" />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <Card title="Nhận diện" icon="ai" className="lg:col-span-5">
+            <div className="flex items-center gap-4 rounded-xl bg-(--blue-soft)/45 p-4 dark:bg-(--raised)">
+              <img
+                className="size-[68px] flex-none rounded-[18px] border border-(--line) bg-(--surface) object-cover p-1"
+                src={profile.avatar}
+                alt=""
+              />
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <strong className="truncate text-base text-(--ink)">{profile.name || DEFAULT_AGENT.name}</strong>
+                <span className="line-clamp-2 text-[13px] leading-relaxed text-(--muted)">{profile.greeting}</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
               <label className={smallButton}>
                 Đổi ảnh
                 <input
@@ -257,13 +301,15 @@ export function AgentProfileSettings() {
             {text('name', 'Tên', 40, DEFAULT_AGENT.name)}
             {text('greeting', 'Lời chào trên màn hình chat', 80, DEFAULT_AGENT.greeting)}
           </Card>
-          <Card title="Cách trả lời">
+          <Card title="Cách trả lời" icon="chat" className="lg:col-span-7">
             {area('persona', 'Tính cách', 'Ví dụ: vui vẻ, thẳng vào việc, không vòng vo.')}
-            {text('call', 'Gọi bạn là', 40, 'Ví dụ: anh Phúc, sếp')}
-            {choice('length', 'Độ dài', LENGTHS)}
-            {choice('language', 'Ngôn ngữ', LANGUAGES)}
+            <div className="grid gap-4 sm:grid-cols-2">
+              {text('call', 'Gọi bạn là', 40, 'Ví dụ: anh Phúc, sếp')}
+              {choice('length', 'Độ dài', LENGTHS)}
+              {choice('language', 'Ngôn ngữ', LANGUAGES)}
+            </div>
           </Card>
-          <Card title="Giọng nói">
+          <Card title="Giọng nói" icon="volume" className="lg:col-span-5">
             <label className={label}>
               Giọng đọc
               <Select value={profile.voice} onChange={(event) => change({ voice: event.target.value })}>
@@ -275,18 +321,21 @@ export function AgentProfileSettings() {
                 ))}
               </Select>
             </label>
-            <label className={label}>
-              Tốc độ: {profile.rate.toFixed(1)}×
-              <input
-                type="range"
-                min={0.5}
-                max={2}
-                step={0.1}
-                value={profile.rate}
-                onChange={(event) => change({ rate: Number(event.target.value) })}
-              />
-            </label>
-            <div>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className={label + ' min-w-[180px] flex-1'}>
+                <span className="flex items-center justify-between gap-2">
+                  Tốc độ đọc <b className="font-semibold text-(--ink)">{profile.rate.toFixed(1)}×</b>
+                </span>
+                <input
+                  className="accent-(--blue)"
+                  type="range"
+                  min={0.5}
+                  max={2}
+                  step={0.1}
+                  value={profile.rate}
+                  onChange={(event) => change({ rate: Number(event.target.value) })}
+                />
+              </label>
               <button
                 type="button"
                 className={smallButton}
@@ -301,13 +350,29 @@ export function AgentProfileSettings() {
               </button>
             </div>
           </Card>
-          <PlaceCard />
-          <Card title="Về bạn">
+          <Card title="Về bạn" icon="info" className="lg:col-span-7">
             {area('about', 'Điều trợ lý nên biết', 'Ví dụ: công việc, sản phẩm đang làm, giờ rảnh.')}
-            <p className="m-0 text-[13px] text-(--muted)">
+            <p className="m-0 rounded-lg bg-(--blue-soft)/45 px-3 py-2.5 text-[13px] leading-relaxed text-(--muted) dark:bg-(--raised)">
               Nội dung này được gửi kèm câu hỏi tới mô hình AI bạn chọn. Đừng ghi mật khẩu hay khóa.
             </p>
           </Card>
+          <details className="group lg:col-span-12 rounded-2xl border border-(--line) bg-(--surface) shadow-[0_2px_12px_rgba(18,32,56,.035)] dark:shadow-none">
+            <summary className="flex cursor-pointer list-none items-center gap-3 rounded-2xl p-4 outline-none transition-colors hover:bg-(--raised) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--blue) max-[600px]:p-3 [&::-webkit-details-marker]:hidden">
+              <span className="grid size-9 flex-none place-items-center rounded-xl bg-(--blue-soft) text-(--blue)">
+                <Icon name="cart" size={18} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold text-(--ink)">Thông tin giao hàng</span>
+                <span className="mt-0.5 block text-[13px] font-normal text-(--muted)">
+                  Người nhận, địa chỉ, thời gian và vị trí giao.
+                </span>
+              </span>
+              <Icon name="chevron" size={18} className="text-(--muted) transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="border-t border-(--line) p-4 max-[600px]:p-3">
+              <PlaceCard bare />
+            </div>
+          </details>
         </div>
       </form>
     </>

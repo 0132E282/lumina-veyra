@@ -1,8 +1,8 @@
-import { invoke, listen } from '@/features/ai/cliBridge';
-import { uploadLuminaBlob } from '@/features/ai/luminaCli';
+import { invoke, listen } from '@/shared/cliBridge';
+import { uploadLuminaBlob } from '@/shared/luminaCli';
 import { useCallback, useEffect, useState } from 'react';
 
-// Trạng thái và lịch sử đăng nằm trong Lumina CLI (cli/src/publishing); giao diện chỉ đọc và gửi yêu cầu.
+// Trạng thái và lịch sử đăng nằm trong Lumina CLI (cli/src/services/publishing); giao diện chỉ đọc và gửi yêu cầu.
 export type TargetState = 'queued' | 'sending' | 'published' | 'scheduled' | 'unknown' | 'failed' | 'missed' | 'cancelled' | 'manual';
 export type JobTarget = { id: string; kind: 'page' | 'profile' | 'linkedin' | 'manual'; key: string; label: string; state: TargetState; detail: string; postId: string | null };
 export type Job = { id: string; draftId: string; message: string; media: { name: string }[]; createdAt: number; scheduledAt: number | null; targets: JobTarget[] };

@@ -46,15 +46,7 @@ import {
   threadPrefId,
   type ChannelAccount,
 } from '@/features/inbox/channel';
-import {
-  batchPhotos,
-  CHAT_ACCEPT,
-  FILE_DROP_HINT,
-  FILE_TYPES_HINT,
-  inspectFile,
-  planFiles,
-  skippedNote,
-} from '@/features/inbox/chat-file';
+import { CHAT_ACCEPT, FILE_DROP_HINT, FILE_TYPES_HINT, sendChatFileBatches } from '@/features/inbox/chat-file';
 import { messageCopy, saveImage } from '@/features/inbox/clipboard';
 import { firstRanked, lastOwn, pinnedFirst } from '@/features/inbox/inbox-index';
 import { labelsOf, toggleLabel, toggleLabelPin, useLabels } from '@/features/inbox/labels';
@@ -77,7 +69,7 @@ import { useMessengerController } from '@/features/messenger/useMessengerControl
 import { deliveryVersion, readDelivery, subscribeDelivery } from '@/features/zalo/delivery-status.mjs';
 import { byTimestamp } from '@/features/zalo/message-order.mjs';
 import { invoke as zaloInvoke } from '@/features/zalo/transport';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
+import { requestLuminaCli } from '@/shared/luminaCli';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { showChatNotice } from '@/features/inbox/ChatNotice';
@@ -165,7 +157,7 @@ type Props = {
   onVerifyDirect: (threadId: string) => Promise<void>;
   cacheStatus: 'loading' | 'ready' | 'none' | 'error';
   groups: { id: string; name: string | null }[];
-  history: Record<string, 'loading' | 'partial' | 'error'>;
+  history: Record<string, 'loading' | 'done' | 'partial' | 'error'>;
   onLoadHistory: (threadId: string) => Promise<void>;
   onSelectThread: (thread: ThreadRef) => void;
   onOpenSettings: () => void;
@@ -194,8 +186,8 @@ type Props = {
   onSend: (
     thread: ThreadRef,
     text: string,
-    quoteId?: string,
-    replyTo?: { sender: string; text: string },
+    quoteId?: string | null,
+    replyTo?: { sender: string; text: string } | null,
     automated?: boolean,
     expectedAccount?: string,
   ) => Promise<boolean>;
@@ -241,27 +233,20 @@ const STATUS =
 const STATUS_BUTTON = 'cursor-pointer border-0 bg-transparent p-0 text-[#175cd3]! underline [font:inherit]!';
 const keyOf = (chatMessage: ZaloChatMessage) =>
   `${chatMessage.accountId ? `${chatMessage.accountId}:` : ''}${chatMessage.group ? 'group' : 'user'}:${chatMessage.threadId}`;
-function directVerificationMessage(code: string | undefined) {
-  switch (code) {
-    case 'DIRECT_BLOCKED':
-      return 'Zalo báo liên hệ đang bị chặn.';
-    case 'DIRECT_UNAVAILABLE':
-      return 'Zalo báo liên hệ không khả dụng.';
-    case 'DIRECT_INCOMPLETE':
-      return 'Zalo chưa trả profile đầy đủ để xác minh. Hãy thử lại sau.';
-    case 'DIRECT_IDENTITY':
-      return 'Zalo chưa trả profile khớp với hội thoại.';
-    case 'DIRECT_FORMAT':
-      return 'Zalo trả profile chưa đúng định dạng.';
-    case 'DIRECT_TIMEOUT':
-      return 'Zalo phản hồi xác minh quá chậm.';
-    case 'DIRECT_SESSION':
-      return 'Phiên Zalo đã thay đổi; hãy kết nối lại.';
-    case 'DIRECT_LOCAL':
-      return 'Không thể xác minh hội thoại từ dữ liệu cục bộ hoặc phiên hiện tại.';
-    default:
-      return 'Không tải được profile từ Zalo. Kiểm tra kết nối.';
-  }
+const verificationErrors: Readonly<Record<string, string>> = {
+  DIRECT_BLOCKED: 'Zalo báo liên hệ đang bị chặn.',
+  DIRECT_UNAVAILABLE: 'Zalo báo liên hệ không khả dụng.',
+  DIRECT_INCOMPLETE: 'Zalo chưa trả profile đầy đủ để xác minh. Hãy thử lại sau.',
+  DIRECT_IDENTITY: 'Zalo chưa trả profile khớp với hội thoại.',
+  DIRECT_FORMAT: 'Zalo trả profile chưa đúng định dạng.',
+  DIRECT_TIMEOUT: 'Zalo phản hồi xác minh quá chậm.',
+  DIRECT_SESSION: 'Phiên Zalo đã thay đổi; hãy kết nối lại.',
+  DIRECT_LOCAL: 'Không thể xác minh hội thoại từ dữ liệu cục bộ hoặc phiên hiện tại.',
+};
+function directVerificationMessage(code: string | null = null) {
+  const fallback = 'Không tải được profile từ Zalo. Kiểm tra kết nối.';
+  if (!code || !Object.hasOwn(verificationErrors, code)) return fallback;
+  return verificationErrors[code] ?? fallback;
 }
 function threadName(chatMessage: ZaloChatMessage) {
   return chatMessage.group
@@ -336,10 +321,10 @@ export function ConversationZaloPersonalView({ visible = true, ...props }: Props
       messages,
       accountId: selectedAccount ?? null,
       threadName,
-      accountName: (id) => props.accounts.find((item) => item.id === id)?.name,
+      accountName: (id) => props.accounts.find((item) => item.id === id)?.name ?? null,
       threadAvatar: (chatMessage) =>
         props.threadProfiles[`${chatMessage.group ? 'group' : 'user'}:${chatMessage.threadId}`]?.image ||
-        (!chatMessage.group ? props.accountAvatars[chatMessage.threadId] : undefined),
+        (!chatMessage.group ? (props.accountAvatars[chatMessage.threadId] ?? null) : null),
     },
   );
   return visible ? (
@@ -379,15 +364,13 @@ function ExternalPanelHost({
   return (
     <ExternalChatPanel
       loadPins={external.loadPins}
-      members={thread ? external.members?.[`${thread.accountId}:${thread.id}`] : undefined}
-      scope={
-        thread
-          ? chatScope(
-              chatAccount(external.channel, thread.accountId, owners.get(thread.accountId)?.backgroundId),
-              thread.id,
-            )
-          : undefined
-      }
+      {...(thread && { members: external.members?.[`${thread.accountId}:${thread.id}`] })}
+      {...(thread && {
+        scope: chatScope(
+          chatAccount(external.channel, thread.accountId, owners.get(thread.accountId)?.backgroundId),
+          thread.id,
+        ),
+      })}
       current={current}
       channelLabel={external.label}
       accountName={thread ? owners.get(thread.accountId)?.name || thread.accountId : ''}
@@ -411,6 +394,16 @@ function muted<Controller extends { threads: unknown[] }>(
 ): Controller {
   return off.includes(app) ? { ...controller, threads: NO_THREADS } : controller;
 }
+function indexAccounts(accounts: ChannelAccount[]) {
+  return new Map(accounts.map((account) => [account.id, account]));
+}
+
+function searchTimestamp(timestamp: string) {
+  const value = Number(timestamp);
+  if (!(value > 0)) return 0;
+  return value < 1e12 ? value * 1000 : value;
+}
+
 type Controllers = Record<ExternalChannel, ChannelController>;
 function InboxContent({
   friendNames,
@@ -588,11 +581,11 @@ function InboxContent({
   }, [messages, otherAccounts, searchActive]);
   const owners = useMemo(
     () => ({
-      messenger: new Map(messenger.accounts.map((account) => [account.id, account])),
-      mail: new Map(mail.accounts.map((account) => [account.id, account])),
-      linkedin: new Map(linkedin.accounts.map((account) => [account.id, account])),
-      discord: new Map(discord.accounts.map((account) => [account.id, account])),
-      telegram: new Map(telegram.accounts.map((account) => [account.id, account])),
+      messenger: indexAccounts(messenger.accounts),
+      mail: indexAccounts(mail.accounts),
+      linkedin: indexAccounts(linkedin.accounts),
+      discord: indexAccounts(discord.accounts),
+      telegram: indexAccounts(telegram.accounts),
     }),
     [messenger.accounts, mail.accounts, linkedin.accounts, discord.accounts, telegram.accounts],
   );
@@ -636,83 +629,89 @@ function InboxContent({
       if (!existing || (existing.match === 'text' && result.match === 'name')) found.set(result.key, result);
     };
     // Zalo: the conversations and messages held in memory
-    for (const [key, item] of zaloSearchIndex) {
-      const nickname = nicknameOf('zalo:' + item.accountId, key);
-      const byName = item.foldedName.includes(trimmed) || fold(nickname).includes(trimmed);
-      let shown = byName ? item.last : undefined;
+    type SearchThread = NonNullable<ReturnType<typeof zaloSearchIndex.get>>;
+    function latestMatch(item: SearchThread, byName: boolean) {
+      let shown = byName ? item.last : null;
       // The newest message that matches.
       if (!byName)
         for (let at = item.texts.length - 1; at >= 0 && !shown; at--)
           if (item.texts[at]!.folded.includes(trimmed)) shown = item.texts[at]!.message;
-      if (!shown) continue;
-      const profile =
-        item.accountId === selectedAccount
-          ? threadProfiles[`${shown.group ? 'group' : 'user'}:${shown.threadId}`]
-          : undefined;
-      keepBestResult({
-        key: `zalo:${key}`,
-        channel: 'zalo',
-        accountId: item.accountId,
-        threadId: shown.threadId,
-        name: nickname || item.name,
-        preview: cleanCallText(shown.text),
-        ...(profile?.image ? { avatar: profile.image } : {}),
-        timestamp:
-          Number(shown.timestamp) > 0
-            ? Number(shown.timestamp) < 1e12
-              ? Number(shown.timestamp) * 1000
-              : Number(shown.timestamp)
-            : 0,
-        unread: false,
-        match: byName ? 'name' : 'text',
-        zaloKey: key,
-      });
+      return shown;
     }
-    // The other channels: titles and previews of the loaded conversations, plus messages found in the database
-    const personalOwner = (accountId: string) => owners.messenger.get(accountId)?.backgroundId;
-    const byId = new Map<string, (typeof messenger.threads)[number]>();
-    for (const channelId of EXTERNAL_CHANNELS) {
-      for (const thread of controllers[channelId].threads) {
-        if (channelId === 'messenger' && contentHits.length)
-          byId.set(threadPrefId({ accountId: thread.accountId, id: thread.id }), thread);
-        const nickname = nicknameOf(
-          chatAccount(channelId, thread.accountId, personalOwner(thread.accountId)),
-          thread.id,
-        );
-        const byName = fold(thread.name).includes(trimmed) || fold(nickname).includes(trimmed);
-        if (!byName && !fold(thread.preview).includes(trimmed)) continue;
+    function addZaloMatches() {
+      for (const [key, item] of zaloSearchIndex) {
+        const nickname = nicknameOf('zalo:' + item.accountId, key);
+        const byName = item.foldedName.includes(trimmed) || fold(nickname).includes(trimmed);
+        const shown = latestMatch(item, byName);
+        if (!shown) continue;
+        const profile =
+          item.accountId === selectedAccount
+            ? threadProfiles[`${shown.group ? 'group' : 'user'}:${shown.threadId}`]
+            : null;
         keepBestResult({
-          key: `${channelId}:${thread.accountId}:${thread.id}`,
-          channel: channelId,
-          accountId: thread.accountId,
-          threadId: thread.id,
-          name: nickname || thread.name,
-          preview: cleanCallText(thread.preview),
-          ...(thread.avatar ? { avatar: thread.avatar } : {}),
-          timestamp: thread.timestamp,
-          unread: !!thread.unread,
+          key: `zalo:${key}`,
+          channel: 'zalo',
+          accountId: item.accountId,
+          threadId: shown.threadId,
+          name: nickname || item.name,
+          preview: cleanCallText(shown.text),
+          ...(profile?.image ? { avatar: profile.image } : {}),
+          timestamp: searchTimestamp(shown.timestamp),
+          unread: false,
           match: byName ? 'name' : 'text',
+          zaloKey: key,
         });
       }
     }
-    for (const hit of contentHits) {
-      const thread = byId.get(threadPrefId({ id: hit.threadId, accountId: hit.accountId }));
-      if (!thread) continue;
+    addZaloMatches();
+    // The other channels: titles and previews of the loaded conversations, plus messages found in the database
+    const personalOwner = (accountId: string) => owners.messenger.get(accountId)?.backgroundId;
+    const byId = new Map<string, (typeof messenger.threads)[number]>();
+    function addChannelThread(channelId: ExternalChannel, thread: ChannelController['threads'][number]) {
+      if (channelId === 'messenger' && contentHits.length)
+        byId.set(threadPrefId({ accountId: thread.accountId, id: thread.id }), thread);
+      const nickname = nicknameOf(chatAccount(channelId, thread.accountId, personalOwner(thread.accountId)), thread.id);
+      const byName = fold(thread.name).includes(trimmed) || fold(nickname).includes(trimmed);
+      if (!byName && !fold(thread.preview).includes(trimmed)) return;
       keepBestResult({
-        key: `messenger:${thread.accountId}:${thread.id}`,
-        channel: 'messenger',
+        key: `${channelId}:${thread.accountId}:${thread.id}`,
+        channel: channelId,
         accountId: thread.accountId,
         threadId: thread.id,
-        name:
-          nicknameOf(chatAccount('messenger', thread.accountId, personalOwner(thread.accountId)), thread.id) ||
-          thread.name,
-        preview: hit.snippet,
+        name: nickname || thread.name,
+        preview: cleanCallText(thread.preview),
         ...(thread.avatar ? { avatar: thread.avatar } : {}),
         timestamp: thread.timestamp,
         unread: !!thread.unread,
-        match: 'text',
+        match: byName ? 'name' : 'text',
       });
     }
+    for (const channelId of EXTERNAL_CHANNELS) {
+      for (const thread of controllers[channelId].threads) {
+        addChannelThread(channelId, thread);
+      }
+    }
+    function addContentHits() {
+      for (const hit of contentHits) {
+        const thread = byId.get(threadPrefId({ id: hit.threadId, accountId: hit.accountId }));
+        if (!thread) continue;
+        keepBestResult({
+          key: `messenger:${thread.accountId}:${thread.id}`,
+          channel: 'messenger',
+          accountId: thread.accountId,
+          threadId: thread.id,
+          name:
+            nicknameOf(chatAccount('messenger', thread.accountId, personalOwner(thread.accountId)), thread.id) ||
+            thread.name,
+          preview: hit.snippet,
+          ...(thread.avatar ? { avatar: thread.avatar } : {}),
+          timestamp: thread.timestamp,
+          unread: !!thread.unread,
+          match: 'text',
+        });
+      }
+    }
+    addContentHits();
     // Đang ở kênh nào thì chỉ tìm trong kênh đó; "Tất cả tin nhắn" mới tìm mọi kênh.
     return rankResults([...found.values()].filter((result) => channel === 'all' || result.channel === channel)).slice(
       0,
@@ -734,7 +733,7 @@ function InboxContent({
   ]);
   // Bấm thẻ thông báo tin mới: chọn kênh, tài khoản và hội thoại của tin đó (giống bấm hàng trong danh sách).
   const [pendingZalo, setPendingZalo] = useState<{ accountId: string; key: string; nonce: number } | null>(null);
-  const openFromNotice = useRef<(detail: unknown) => void>(() => undefined);
+  const openFromNotice = useRef<(detail: unknown) => void>(() => {});
   openFromNotice.current = (detail) => {
     const target = parseOpenTarget(detail);
     if (!target) return;
@@ -743,7 +742,7 @@ function InboxContent({
     resetFilters();
     stopSelecting();
     setConnectFor(null);
-    setPrivateChat(undefined);
+    setPrivateChat(null);
     setSelected('');
     if (action.kind === 'zalo') {
       setFocus(null);
@@ -799,13 +798,13 @@ function InboxContent({
   }
   const searchBox = (
     <UnifiedSearch
-      scope={channel === 'all' ? undefined : SEARCH_LABELS[channel]}
+      {...(!(channel === 'all') && { scope: SEARCH_LABELS[channel] })}
       query={query}
       onQuery={setQuery}
       results={results}
       searching={searching}
       onPick={pickResult}
-      onExpandNav={navCollapsed ? toggleNav : undefined}
+      {...(navCollapsed && { onExpandNav: toggleNav })}
     />
   );
 
@@ -899,7 +898,7 @@ function InboxContent({
   const visibleMessages = useMemo(() => {
     if (!supported) return [];
     // Recalled messages keep their place in history but lose their content; thread previews use the same text.
-    const withRecalls = (items: ZaloChatMessage[], account: string | undefined) =>
+    const withRecalls = (items: ZaloChatMessage[], account: string | null = null) =>
       items
         .filter((message) => !isZaloSystemPlaceholder(message.text))
         .map((message): ZaloChatMessage => {
@@ -907,8 +906,8 @@ function InboxContent({
           const { kind: _kind, replyTo: _replyTo, ...rest } = message;
           return { ...rest, text: RECALLED_TEXT, recalled: true, quotable: false, unsupported: false };
         });
-    if (!showAll) return withRecalls(messages, selectedAccount ?? undefined);
-    const own = connected ? withRecalls(messages, selectedAccount ?? undefined) : [];
+    if (!showAll) return withRecalls(messages, selectedAccount);
+    const own = connected ? withRecalls(messages, selectedAccount) : [];
     const others = otherSnapshots.flatMap(([id, snapshot]) =>
       withRecalls(
         snapshot.messages.map((message) => ({ ...message, accountId: id })),
@@ -935,19 +934,22 @@ function InboxContent({
   const { threads, byKey, conversations } = useMemo(() => {
     const items = new Map<string, Thread>();
     const conversations = new Map<string, ZaloChatMessage[]>();
-    // Friends come first in the map, which puts them last in the list: they show only below the conversations that have messages.
-    if (!showAll)
-      for (const [id, name] of Object.entries(friendNames ?? {}))
-        items.set(`user:${id}`, { threadId: id, group: false, name });
-    for (const group of visibleGroups) {
-      const owner = (group as { accountId?: string }).accountId;
-      items.set(`${owner ? `${owner}:` : ''}group:${group.id}`, {
-        threadId: group.id,
-        group: true,
-        name: group.name || `Nhóm ${group.id}`,
-        ...(owner ? { accountId: owner } : {}),
-      });
+    function addContactsAndGroups() {
+      // Friends come first in the map, which puts them last in the list: they show only below the conversations that have messages.
+      if (!showAll)
+        for (const [id, name] of Object.entries(friendNames ?? {}))
+          items.set(`user:${id}`, { threadId: id, group: false, name });
+      for (const group of visibleGroups) {
+        const owner = (group as { accountId?: string }).accountId;
+        items.set(`${owner ? `${owner}:` : ''}group:${group.id}`, {
+          threadId: group.id,
+          group: true,
+          name: group.name || `Nhóm ${group.id}`,
+          ...(owner ? { accountId: owner } : {}),
+        });
+      }
     }
+    addContactsAndGroups();
     for (const message of visibleMessages) {
       const key = keyOf(message);
       const bucket = conversations.get(key);
@@ -970,15 +972,16 @@ function InboxContent({
     }
     const threads = Array.from(items.entries())
       .map(([key, item]): [string, Thread] => {
-        const profile = !item.accountId ? threadProfiles[key] : undefined;
+        const profile = !item.accountId ? threadProfiles[key] : null;
         // Cuộc trò chuyện với chính một tài khoản đã lưu trong Lumina thì hiện tên tài khoản đó.
-        const ownName = !item.group ? accountNames.get(item.threadId) : undefined;
+        const ownName = !item.group ? accountNames.get(item.threadId) : null;
+        const avatar = profile?.image || (!item.group && accountAvatars[item.threadId]);
         return [
           key,
           {
             ...item,
             name: ownName || profile?.name || item.name,
-            avatar: profile?.image || (!item.group ? accountAvatars[item.threadId] : undefined),
+            ...(avatar && { avatar }),
             avatars: profile?.collage,
             members: profile?.members,
           },
@@ -1011,8 +1014,8 @@ function InboxContent({
   const zaloUnread = useMemo(() => {
     // Only accounts whose conversation list is known are checked against it (hidden/vanished ids must not count).
     const listed = new Map<string, Set<string>>();
-    const addOwner = (owner: string | undefined) => owner && !listed.has(owner) && listed.set(owner, new Set());
-    addOwner(selectedAccount ?? undefined);
+    const addOwner = (owner: string | null = null) => owner && !listed.has(owner) && listed.set(owner, new Set());
+    addOwner(selectedAccount);
     for (const [, thread] of threads) addOwner(thread.accountId);
     // A group counts only when its newest incoming message tags the account ("@name").
     const mentioned = new Set<string>();
@@ -1031,10 +1034,14 @@ function InboxContent({
     }
     return { counts: countZaloUnread(prefs, listed, mentioned), mentioned };
   }, [prefs, threads, selectedAccount, accountNames, otherAccounts]);
-  const zaloTotal = (off.includes('zalo') ? [] : accounts).reduce(
-    (count, item) => count + (zaloUnread.counts.get(item.id) ?? 0),
-    0,
-  );
+  const zaloTotal = zaloUnreadTotal();
+  function zaloUnreadTotal() {
+    const zaloTotal = (off.includes('zalo') ? [] : accounts).reduce(
+      (count, item) => count + (zaloUnread.counts.get(item.id) ?? 0),
+      0,
+    );
+    return zaloTotal;
+  }
   const totalUnread =
     zaloTotal +
     externalUnread('messenger') +
@@ -1042,44 +1049,61 @@ function InboxContent({
     externalUnread('linkedin') +
     externalUnread('discord');
   // Huy hiệu trên biểu tượng app (Dock/thanh tác vụ) theo cách của Discord: có người nhắc (@) thì hiện số lần nhắc, chỉ có tin chưa đọc thì hiện chấm.
-  const mentionTotal =
-    EXTERNAL_CHANNELS.reduce(
-      (count, channelId) => count + controllers[channelId].threads.filter((thread) => thread.mentioned).length,
-      0,
-    ) + [...zaloUnread.mentioned].filter((id) => prefs[id]?.unread).length;
+  const mentionTotal = countUnreadMentions();
+  function countUnreadMentions() {
+    const mentionTotal =
+      EXTERNAL_CHANNELS.reduce(
+        (count, channelId) => count + controllers[channelId].threads.filter((thread) => thread.mentioned).length,
+        0,
+      ) + [...zaloUnread.mentioned].filter((id) => prefs[id]?.unread).length;
+    return mentionTotal;
+  }
   useEffect(() => {
     if (!isTauri()) return;
-    const label = mentionTotal > 0 ? String(Math.min(mentionTotal, 99)) : totalUnread > 0 ? '•' : undefined;
-    void getCurrentWindow()
-      .setBadgeLabel(label)
-      .catch(() => undefined);
+    const label = mentionTotal > 0 ? String(Math.min(mentionTotal, 99)) : totalUnread > 0 ? '•' : null;
+    const currentWindow = getCurrentWindow();
+    const update = label ? currentWindow.setBadgeLabel(label) : currentWindow.setBadgeLabel();
+    void update.catch(() => {});
   }, [mentionTotal, totalUnread]);
-  const listedThreads = (off.includes('zalo') ? [] : threads).filter(
-    ([key, thread]) =>
-      (!unread || prefs[prefKey(key, thread)]?.unread) &&
-      (!groupOnly || thread.group) &&
-      (tab === 'strangers') === isStranger(thread) &&
-      !isHidden(key, thread) &&
-      matchesLabel(prefKey(key, thread)),
-  );
-  const orderedThreads = pinnedFirst(listedThreads, ([key, thread]) => !!prefs[prefKey(key, thread)]?.pinned);
-  const unreadIds = orderedThreads.map(([key, thread]) => prefKey(key, thread)).filter((id) => prefs[id]?.unread);
-  if (channel === 'all') {
-    for (const { thread } of crossThreads) {
-      const id = threadPrefId(thread);
-      if (isUnreadThread(thread, prefs[id])) unreadIds.push(id);
+  const orderedThreads = orderedZaloThreads();
+  function orderedZaloThreads() {
+    const listedThreads = (off.includes('zalo') ? [] : threads).filter(
+      ([key, thread]) =>
+        (!unread || prefs[prefKey(key, thread)]?.unread) &&
+        (!groupOnly || thread.group) &&
+        (tab === 'strangers') === isStranger(thread) &&
+        !isHidden(key, thread) &&
+        matchesLabel(prefKey(key, thread)),
+    );
+    const orderedThreads = pinnedFirst(listedThreads, ([key, thread]) => !!prefs[prefKey(key, thread)]?.pinned);
+    return orderedThreads;
+  }
+  const unreadIds = unreadThreadIds();
+  function unreadThreadIds() {
+    const result: string[] = [];
+    for (const [key, thread] of orderedThreads) {
+      const id = prefKey(key, thread);
+      if (prefs[id]?.unread) result.push(id);
     }
+    if (channel === 'all') {
+      for (const { thread } of crossThreads) {
+        const id = threadPrefId(thread);
+        if (isUnreadThread(thread, prefs[id])) result.push(id);
+      }
+    }
+    return result;
   }
   const accountsById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   // Small avatar of the owning account on a row, only shown when several accounts are listed together.
   function accountBadgeOf(item: Thread): AccountBadge {
     const ownerId = item.accountId ?? selectedAccount ?? '';
     const rowAccount = accountsById.get(ownerId);
+    const image = accountAvatars[ownerId] || (!item.accountId && connected && accountAvatar);
     return {
       title: rowAccount?.name || 'Tài khoản Zalo',
       name: rowAccount?.name || 'Z',
       avatarKey: accountAvatars[ownerId] || item.accountId || selectedAccount || 'account',
-      image: accountAvatars[ownerId] || (!item.accountId && connected ? (accountAvatar ?? undefined) : undefined),
+      ...(image && { image }),
     };
   }
   function handleRowClick(key: string, item: Thread, id: string) {
@@ -1117,16 +1141,20 @@ function InboxContent({
       return next;
     });
 
-  const messengerRequests = messenger.threads.filter(
-    (thread) =>
-      thread.stranger &&
-      (channel === 'all' || !externalAccount.messenger || externalAccount.messenger === thread.accountId) &&
-      !isHiddenThread(prefs[threadPrefId(thread)], thread.timestamp) &&
-      matchesLabel(threadPrefId(thread)),
-  ).length;
-  const zaloRequests = threads.filter(
-    ([key, thread]) => isStranger(thread) && !isHidden(key, thread) && matchesLabel(prefKey(key, thread)),
-  ).length;
+  const { messengerRequests, zaloRequests } = strangerRequestCounts();
+  function strangerRequestCounts() {
+    const messengerRequests = messenger.threads.filter(
+      (thread) =>
+        thread.stranger &&
+        (channel === 'all' || !externalAccount.messenger || externalAccount.messenger === thread.accountId) &&
+        !isHiddenThread(prefs[threadPrefId(thread)], thread.timestamp) &&
+        matchesLabel(threadPrefId(thread)),
+    ).length;
+    const zaloRequests = threads.filter(
+      ([key, thread]) => isStranger(thread) && !isHidden(key, thread) && matchesLabel(prefKey(key, thread)),
+    ).length;
+    return { messengerRequests, zaloRequests };
+  }
   function resetFilters() {
     setSelectedLabels([]);
     setUnread(false);
@@ -1134,12 +1162,16 @@ function InboxContent({
     setMentionOnly(false);
     changeFolder('messages');
   }
-  const pickedAccount = external ? externalAccount[channel] : showAll ? null : selectedAccount;
-  const pinScope = JSON.stringify([
-    channel,
-    pickedAccount || null,
-    external && pickedAccount ? (owners[external.channel].get(pickedAccount)?.backgroundId ?? null) : null,
-  ]);
+  const { pickedAccount, pinScope } = selectedFilterScope();
+  function selectedFilterScope() {
+    const pickedAccount = external ? externalAccount[channel] : showAll ? null : selectedAccount;
+    const pinScope = JSON.stringify([
+      channel,
+      pickedAccount || null,
+      external && pickedAccount ? (owners[external.channel].get(pickedAccount)?.backgroundId ?? null) : null,
+    ]);
+    return { pickedAccount, pinScope };
+  }
   const filters: ListFilters = {
     pinScope,
     togglePin: (id) => {
@@ -1149,9 +1181,9 @@ function InboxContent({
     unread,
     setUnread,
     group: groupOnly,
-    setGroup: channel === 'mail' || channel === 'zalo' || channel === 'messenger' ? undefined : setGroupOnly,
+    ...(!(channel === 'mail' || channel === 'zalo' || channel === 'messenger') && { setGroup: setGroupOnly }),
     mention: mentionOnly,
-    setMention: channel === 'discord' ? setMentionOnly : undefined,
+    ...(channel === 'discord' && { setMention: setMentionOnly }),
     labels: activeLabels,
     toggle: (id) => {
       stopSelecting();
@@ -1168,58 +1200,79 @@ function InboxContent({
     setFocus(null);
     stopSelecting();
   }
-  const [privateChat, setPrivateChat] = useState<{ owner: string; thread: Thread }>();
-  const current =
-    byKey.get(selected) ??
-    (privateChat && privateChat.owner === selectedAccount && selected === 'user:' + privateChat.thread.threadId
-      ? privateChat.thread
-      : undefined);
+  const [privateChat, setPrivateChat] = useState<{ owner: string; thread: Thread } | null>(null);
+  const current = selectedConversation();
+  function selectedConversation() {
+    return (
+      byKey.get(selected) ??
+      (privateChat && privateChat.owner === selectedAccount && selected === 'user:' + privateChat.thread.threadId
+        ? privateChat.thread
+        : null)
+    );
+  }
   const ownerId = current?.accountId || selectedAccount;
   // List keys may include a background account prefix; permissions use the provider thread identity.
   const aiThread = zaloPermissionThread(current);
   // One place per conversation: while it is open here, its mini window / bubble is closed and stays closed.
-  const externalKey =
-    external && externalCurrent
-      ? `${external.channel}:${externalCurrent.thread.accountId}:${externalCurrent.thread.id}`
-      : null;
-  const mainChatKey = external
-    ? externalKey
-    : current && !current.accountId && selectedAccount
-      ? `zalo:${selectedAccount}:${current.group ? 'group' : 'user'}:${current.threadId}`
-      : null;
+  const mainChatKey = openConversationKey();
+  function openConversationKey() {
+    const externalKey =
+      external && externalCurrent
+        ? `${external.channel}:${externalCurrent.thread.accountId}:${externalCurrent.thread.id}`
+        : null;
+    const mainChatKey = external
+      ? externalKey
+      : current && !current.accountId && selectedAccount
+        ? `zalo:${selectedAccount}:${current.group ? 'group' : 'user'}:${current.threadId}`
+        : null;
+    return mainChatKey;
+  }
   useEffect(() => {
     setMainOpenChat(mainChatKey);
     return () => setMainOpenChat(null);
   }, [mainChatKey]);
-  useActiveThread(!external && current && ownerId ? prefKey(selected, current) : undefined);
-  const backgroundId = ownerId ? 'zalo:' + ownerId : undefined;
-  const labelOwner = external ? pickedAccount || externalCurrent?.thread.accountId : ownerId;
-  const labelAccount =
-    external && labelOwner
-      ? chatAccount(external.channel, labelOwner, owners[external.channel].get(labelOwner)?.backgroundId)
-      : external
-        ? undefined
-        : backgroundId;
+  useActiveThread(!external && current && ownerId ? prefKey(selected, current) : null);
+  const { backgroundId, labelOwner, labelAccount } = conversationAccounts();
+  function conversationAccounts() {
+    const backgroundId = ownerId ? 'zalo:' + ownerId : null;
+    const labelOwner = external ? pickedAccount || externalCurrent?.thread.accountId : ownerId;
+    const labelAccount =
+      external && labelOwner
+        ? chatAccount(external.channel, labelOwner, owners[external.channel].get(labelOwner)?.backgroundId)
+        : external
+          ? null
+          : backgroundId;
+    return { backgroundId, labelOwner, labelAccount };
+  }
   const conversation = useMemo(() => conversations.get(selected) ?? [], [conversations, selected]);
   // Hội thoại của tài khoản khác: hiện tin ngay nếu đã có; chưa có thì skeleton cho tới khi nạp riêng xong, không để vùng trắng.
   const otherOwner = current?.accountId;
-  const otherStateKey = otherOwner && current ? `${otherOwner}|${current.group ? 'g' : 'u'}:${current.threadId}` : '';
+  const otherStateKey = backgroundThreadKey();
+  function backgroundThreadKey() {
+    const otherStateKey = otherOwner && current ? `${otherOwner}|${current.group ? 'g' : 'u'}:${current.threadId}` : '';
+    return otherStateKey;
+  }
   useEffect(() => {
     if (otherStateKey && otherOwner && current)
       onOpenOtherThread(otherOwner, `${current.group ? 'g' : 'u'}:${current.threadId}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [otherStateKey, conversation.length === 0]);
-  const areaState = messageAreaState({
-    hasConversation: Boolean(current),
-    messageCount: conversation.length,
-    cacheStatus: otherOwner
-      ? otherThreadView({ threadMessages: conversation.length, threadState: otherThreads[otherStateKey] }) === 'loading'
-        ? 'loading'
-        : 'ready'
-      : cacheStatus,
-    historyState: current?.group ? history[current.threadId] : undefined,
-    restoring: loading,
-  });
+  const areaState = conversationAreaState();
+  function conversationAreaState() {
+    const areaState = messageAreaState({
+      hasConversation: Boolean(current),
+      messageCount: conversation.length,
+      cacheStatus: otherOwner
+        ? otherThreadView({ threadMessages: conversation.length, threadState: otherThreads[otherStateKey] }) ===
+          'loading'
+          ? 'loading'
+          : 'ready'
+        : cacheStatus,
+      ...(current?.group && { historyState: history[current.threadId] }),
+      restoring: loading,
+    });
+    return areaState;
+  }
   // Opening a conversation is a user action: background prefetch yields to it.
   const openedAt = useRef<{ key: string; at: number } | null>(null);
   useEffect(() => {
@@ -1231,7 +1284,7 @@ function InboxContent({
     const opened = openedAt.current;
     if (!opened || opened.key !== selected || !conversation.length) return;
     openedAt.current = null;
-    if (typeof localStorage !== 'undefined' && localStorage.getItem('lumina.debug.perf'))
+    if ('localStorage' in globalThis && localStorage.getItem('lumina.debug.perf'))
       console.debug(
         '[perf] zalo first messages',
         selected,
@@ -1242,7 +1295,7 @@ function InboxContent({
   useThreadAgentContext({
     channel: 'zalo',
     accountId: ownerId,
-    threadId: current ? selected : undefined,
+    ...(current && { threadId: selected }),
     name: current?.name,
     messages: conversation,
     disabled: !!external,
@@ -1265,7 +1318,7 @@ function InboxContent({
     const id = chatMessage.senderId;
     const local = !current?.accountId && !chatMessage.accountId;
     const valid = local && id && /^[1-9]\d{0,127}$/.test(id) && id !== selectedAccount;
-    const person = valid ? threadProfiles['user:' + id] : undefined;
+    const person = valid ? threadProfiles['user:' + id] : null;
     const name = person?.name || chatMessage.sender || 'Thành viên';
     return {
       network: 'Zalo',
@@ -1273,22 +1326,23 @@ function InboxContent({
       gender: person?.gender,
       image: person?.image,
       memberOf: current?.name,
-      friends: valid ? friendSet?.has(id) : undefined,
-      groups: valid ? Array.from(commonGroups.get(id)?.values() ?? []) : undefined,
-      onCall: valid
-        ? () => {
-            void openZaloForCall(name).then(setCallNote);
-          }
-        : undefined,
-      onChat:
-        valid && connected && selectedAccount
-          ? () => {
-              const thread = { threadId: id, group: false, name, avatar: person?.image };
-              setPrivateChat({ owner: selectedAccount, thread });
-              setSelected('user:' + id);
-              onSelectThread(thread);
-            }
-          : undefined,
+      ...(valid && { friends: friendSet?.has(id) }),
+      ...(valid && { groups: Array.from(commonGroups.get(id)?.values() ?? []) }),
+      ...(valid && {
+        onCall: () => {
+          void openZaloForCall(name).then(setCallNote);
+        },
+      }),
+      ...(valid &&
+        connected &&
+        selectedAccount && {
+          onChat: () => {
+            const thread = { threadId: id, group: false, name, avatar: person?.image };
+            setPrivateChat({ owner: selectedAccount, thread });
+            setSelected('user:' + id);
+            onSelectThread(thread);
+          },
+        }),
     };
   }
   const members = useMemo(() => {
@@ -1314,18 +1368,20 @@ function InboxContent({
   }, [conversation, current, selectedAccount, connected, threadProfiles, commonGroups, friendSet, onSelectThread]);
   const verifiedDirectIds = useMemo(() => new Set(verifiedDirect), [verifiedDirect]);
   const verifiedGroupIds = useMemo(() => new Set(verifiedGroups), [verifiedGroups]);
-  const direct = current && !current.group && !current.accountId ? current.threadId : undefined;
-  const profile: Profile | undefined = current
-    ? {
-        network: 'Zalo',
-        gender: direct ? threadProfiles['user:' + direct]?.gender : undefined,
-        scope: chatScope(backgroundId, aiThread),
-        name: current.name,
-        image: current.avatar,
-        group: current.group,
-        members,
-        onChat: direct
-          ? () => {
+  const profile = zaloProfile();
+  function zaloProfile(): Profile | null {
+    const direct = current && !current.group && !current.accountId ? current.threadId : null;
+    return current
+      ? {
+          network: 'Zalo',
+          ...(direct && { gender: threadProfiles['user:' + direct]?.gender }),
+          scope: chatScope(backgroundId, aiThread),
+          name: current.name,
+          image: current.avatar,
+          group: current.group,
+          members,
+          ...(direct && {
+            onChat: () => {
               if (!connected) {
                 onOpenSettings();
                 return;
@@ -1335,13 +1391,14 @@ function InboxContent({
                 return;
               }
               requestAnimationFrame(() => inputRef.current?.focus());
-            }
-          : undefined,
-        onCall: direct ? startZaloCall : undefined,
-        friends: direct ? friendSet?.has(direct) : undefined,
-        groups: direct ? Array.from(commonGroups.get(direct)?.values() ?? []) : undefined,
-      }
-    : undefined;
+            },
+          }),
+          ...(direct && { onCall: startZaloCall }),
+          ...(direct && { friends: friendSet?.has(direct) }),
+          ...(direct && { groups: Array.from(commonGroups.get(direct)?.values() ?? []) }),
+        }
+      : null;
+  }
   const lastSent = useMemo(() => lastOwn(conversation), [conversation]);
   useSyncExternalStore(subscribeDelivery, deliveryVersion);
   useLayoutEffect(() => {
@@ -1358,10 +1415,14 @@ function InboxContent({
   const quoted = quote.text;
   const draftBytes = new TextEncoder().encode(quoted).length;
   const overLimit = draftBytes > 10000;
-  const verified =
-    !!current &&
-    !current.accountId &&
-    (current.group ? verifiedGroupIds.has(current.threadId) : verifiedDirectIds.has(current.threadId));
+  const verified = isVerifiedConversation();
+  function isVerifiedConversation() {
+    return (
+      !!current &&
+      !current.accountId &&
+      (current.group ? verifiedGroupIds.has(current.threadId) : verifiedDirectIds.has(current.threadId))
+    );
+  }
   const foreign = !!current?.accountId;
   const threadReadOnly = useThreadReadOnly(chatScope(backgroundId, aiThread));
   const readOnly = threadReadOnly;
@@ -1375,11 +1436,11 @@ function InboxContent({
     }
     return Array.from(found);
   }, [conversation]);
-  const attachmentFor = (message: ZaloChatMessage) =>
-    scopedZaloAttachment(attachments, ownerId, selectedAccount, `${keyOf(message)}:${message.id}`) ??
-    (ownerId && ownerId !== selectedAccount
-      ? otherAccounts[ownerId]?.attachments?.[`${keyOf(message)}:${message.id}`]
-      : undefined);
+  const attachmentFor = (message: ZaloChatMessage) => {
+    const key = `${keyOf(message)}:${message.id}`;
+    if (ownerId && ownerId !== selectedAccount) return otherAccounts[ownerId]?.attachments?.[key];
+    return scopedZaloAttachment(attachments, ownerId, selectedAccount, key);
+  };
   const sharedImages = useMemo(
     () =>
       conversation
@@ -1416,30 +1477,19 @@ function InboxContent({
   }
   async function sendFiles(files: File[]) {
     if (!current || preparing || !canCompose) return;
-    const { sendable, skipped } = planFiles(files);
     setPreparing(true);
     setFileError('');
-    const problems: string[] = [];
     try {
-      for (const [file, ...more] of batchPhotos(sendable)) {
-        let finish: ((ok: boolean) => void)[] = [];
-        try {
-          const { width, height } = await inspectFile(file);
-          const extra = await Promise.all(more.map(async (item) => ({ file: item, ...(await inspectFile(item)) })));
-          finish = [file, ...more].map((item) => fileStatus.track(selectedAccount + ':' + selected, item));
-          const ok = await onSendFile(current, file, width, height, undefined, extra);
-          finish.forEach((done) => done(ok));
-          if (!ok) problems.push('Không thể xác nhận gửi. Kiểm tra Zalo trước khi thử lại.');
-        } catch (error) {
-          finish.forEach((done) => done(false));
-          problems.push(error instanceof Error ? error.message : 'Không thể đọc tệp hoặc ảnh đã chọn.');
-        }
-      }
+      const note = await sendChatFileBatches(files, {
+        track: (file) => fileStatus.track(selectedAccount + ':' + selected, file),
+        send: ({ file, width, height }, more) => onSendFile(current, file, width, height, selectedAccount || '', more),
+        unconfirmed: 'Không thể xác nhận gửi. Kiểm tra Zalo trước khi thử lại.',
+        unreadable: 'Không thể đọc tệp hoặc ảnh đã chọn.',
+      });
+      if (note) setFileError(note);
     } finally {
       setPreparing(false);
     }
-    const note = [...problems.slice(0, 2), skippedNote(skipped)].filter(Boolean).join(' ');
-    if (note) setFileError(note);
   }
   const drop = useFileDrop((files) => void sendFiles(files), canCompose && !preparing);
   async function submit() {
@@ -1472,15 +1522,535 @@ function InboxContent({
     );
   });
   const panelHidden = !(customerOpen && external?.channel !== 'mail');
-  const shellCols = navCollapsed
-    ? panelHidden
-      ? 'grid-cols-[0px_340px_minmax(260px,1fr)_0px]'
-      : 'grid-cols-[0px_340px_minmax(260px,1fr)_330px]'
-    : panelHidden
-      ? SHELL_COLS_NO_PANEL
-      : SHELL_COLS;
-  return (
-    <section data-customer-hidden={panelHidden || undefined} className={SHELL + ' ' + shellCols} aria-label="Hộp thư">
+  const shellCols = inboxColumns();
+  function inboxColumns() {
+    const shellCols = navCollapsed
+      ? panelHidden
+        ? 'grid-cols-[0px_340px_minmax(260px,1fr)_0px]'
+        : 'grid-cols-[0px_340px_minmax(260px,1fr)_330px]'
+      : panelHidden
+        ? SHELL_COLS_NO_PANEL
+        : SHELL_COLS;
+    return shellCols;
+  }
+  function renderBulkActions() {
+    return (
+      selecting && (
+        <BulkBar
+          {...(current && { activeId: prefKey(selected, current) })}
+          onCloseActive={() => setSelected('')}
+          profiles={[
+            ...(channel === 'all' ? crossThreads.map(({ thread }) => ({ ...thread, id: threadPrefId(thread) })) : []),
+            ...orderedThreads.map(([key, item]) => ({ ...item, id: prefKey(key, item) })),
+          ]}
+          checked={checked}
+          onChange={setChecked}
+          onDone={stopSelecting}
+        />
+      )
+    );
+  }
+  function renderThreadList() {
+    return (
+      <nav ref={zaloList} aria-label="Hội thoại Zalo" className="min-h-0 overflow-y-auto dark:bg-(--base)">
+        {showAll && accounts.some((item) => item.id !== selectedAccount && !otherAccounts[item.id]) && (
+          <p className={NOTE}>Bấm vào một tài khoản để xem hội thoại của tài khoản đó.</p>
+        )}
+        {unread && !unreadIds.length && <p className={NOTE}>Không có hội thoại chưa đọc.</p>}
+        {!unread && channel === 'zalo' && tab === 'strangers' && friends && !orderedThreads.length && (
+          <p className={NOTE}>Chưa có tin nhắn người lạ.</p>
+        )}
+        {channel === 'all' &&
+          crossThreads.map(({ channel: from, thread }) => {
+            const owner = owners[from].get(thread.accountId);
+            return (
+              <div
+                key={`${from}:${thread.accountId}:${thread.id}`}
+                className={ROW + (selecting ? ' cursor-pointer [&>button]:pl-10' : '')}
+                {...(selecting && {
+                  onClickCapture: (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    toggleChecked(threadPrefId(thread));
+                  },
+                })}
+              >
+                {selecting && (
+                  <input
+                    type="checkbox"
+                    className={CHECK}
+                    checked={checked.has(threadPrefId(thread))}
+                    onChange={() => {}}
+                    aria-label={`Chọn ${thread.name}`}
+                  />
+                )}
+                <ChannelThreadItem
+                  thread={thread}
+                  pinned={prefs[threadPrefId(thread)]?.pinned}
+                  scope={chatScope(chatAccount(from, thread.accountId, owner?.backgroundId), thread.id)}
+                  owner={{ name: owner?.name || CHANNEL_NAMES[from], avatar: owner?.avatar }}
+                  channelLabel={CHANNEL_NAMES[from]}
+                  unread={isUnreadThread(thread, prefs[threadPrefId(thread)])}
+                  onMarkRead={() => {
+                    updatePref(threadPrefId(thread), { unread: false, readAt: Date.now() });
+                    controllers[from].markSeen?.(thread.accountId, thread.id);
+                  }}
+                  onClick={() => {
+                    setExternalAccount((previous) => ({ ...previous, [from]: null }));
+                    setFocus({
+                      channel: from,
+                      accountId: thread.accountId,
+                      threadId: thread.id,
+                      nonce: Date.now(),
+                    });
+                    setChannel(from);
+                    setSelected('');
+                  }}
+                />
+              </div>
+            );
+          })}
+        {orderedThreads.map(([key, item]) => {
+          const id = prefKey(key, item);
+          return (
+            <ZaloThreadRow
+              key={key}
+              item={item}
+              id={id}
+              pref={prefs[id]}
+              labels={labelsOf(labelState, id)}
+              active={selected === key}
+              selecting={selecting}
+              checked={checked.has(id)}
+              accountBadge={showAll ? accountBadgeOf(item) : null}
+              nameScope={chatScope('zalo:' + (item.accountId ?? selectedAccount), key)}
+              menu={menu}
+              onOpen={() => handleRowClick(key, item, id)}
+              onToggleChecked={() => toggleChecked(id)}
+              onDeselect={() => setSelected('')}
+              onManageLabels={() => setLabelManager(true)}
+              onPref={updatePref}
+              {...(item.group && !item.accountId && { historyState: history[item.threadId] })}
+            />
+          );
+        })}
+      </nav>
+    );
+  }
+  function renderChatHeader() {
+    return (
+      <ConversationChatHeader
+        prefs={prefs}
+        onPref={updatePref}
+        {...(backgroundId && { backgroundId: backgroundId })}
+        aiAccounts={accounts.map((item) => ({
+          id: 'zalo:' + item.id,
+          name: item.name || `Tài khoản …${item.id.slice(-4)}`,
+        }))}
+        {...(current && { labelKey: prefKey(selected, current) })}
+        manageLabels={() => setLabelManager(true)}
+        {...(current &&
+          backgroundId &&
+          aiThread && {
+            replySettings: {
+              thread: aiThread,
+              messages: conversation,
+              blocked: !canCompose || readOnly || preparing || !!draft || !!quote.reply,
+              draft: (text) => setDrafts((prev) => (prev[selected] ? prev : { ...prev, [selected]: text })),
+              typing: () =>
+                readOnly
+                  ? Promise.resolve()
+                  : zaloInvoke('zalo_typing', {
+                      account: ownerId,
+                      threadId: current.threadId,
+                      group: current.group,
+                      automated: true,
+                    }),
+              send: (text) => onSend(current, text, null, null, true, ownerId || ''),
+            },
+          })}
+        headerRef={chatHeader}
+        thread={current}
+        {...(profile && { profile: profile })}
+        subtitle={connected ? 'Zalo · Đã kết nối' : `Zalo · ${status}`}
+        {...(current &&
+          !current.accountId &&
+          selectedAccount && {
+            onPopout: () => {
+              setMainOpenChat(null);
+              openPopupChat({
+                key: `zalo:${selectedAccount}:${keyOf({ threadId: current.threadId, group: current.group } as ZaloChatMessage)}`,
+                accountId: selectedAccount,
+                channel: 'zalo',
+                name: current.name,
+                avatar: current.avatar,
+                threadId: current.threadId,
+                group: current.group,
+              });
+              setSelected('');
+            },
+          })}
+        open={customerOpen}
+        onToggle={() => setCustomerOpen((value) => !value)}
+        {...(current && !current.group && !current.accountId && { onCall: startZaloCall })}
+      />
+    );
+  }
+  function renderBanner() {
+    return (
+      bannerText && (
+        <div
+          className="flex min-h-14 items-center justify-between gap-3 bg-[#fef3f2] px-4 py-2.5 text-sm leading-normal text-[#b42318] dark:bg-[#3b1d1a] dark:text-[#fda29b]"
+          role="alert"
+        >
+          <span className="min-w-0 flex-1">{bannerText}</span>
+          {!connected && (
+            <button
+              type="button"
+              className="min-h-9 shrink-0 cursor-pointer rounded-lg border border-[#b2ccff] bg-[#eff6ff] px-3.5 text-sm! font-semibold! text-[#175cd3]! disabled:cursor-default disabled:opacity-60 dark:border-[#2a5f9e] dark:bg-[#194473] dark:text-[#9dbcf5]! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0068ff]"
+              disabled={loading}
+              onClick={onOpenSettings}
+            >
+              {loading ? 'Đang kết nối…' : 'Kết nối lại'}
+            </button>
+          )}
+        </div>
+      )
+    );
+  }
+  function emptyThreadTitle() {
+    return threads.length
+      ? 'Chọn một hội thoại'
+      : loading
+        ? 'Đang kết nối Zalo'
+        : connected
+          ? 'Chưa có tin nhắn mới'
+          : 'Chưa kết nối Zalo';
+  }
+  function emptyThreadHint() {
+    return threads.length
+      ? 'Chọn hội thoại bên trái để xem nội dung và trả lời.'
+      : loading
+        ? 'Hoàn tất kết nối để xem tin nhắn trong phiên này.'
+        : connected
+          ? 'Tin nhắn văn bản nhận được trong phiên sẽ xuất hiện tại đây.'
+          : 'Mở Cài đặt để kết nối tài khoản Zalo.';
+  }
+  function composerPlaceholder() {
+    return !current
+      ? 'Chọn hội thoại để nhập tin nhắn'
+      : groupLocked
+        ? 'Chỉ quản trị viên được nhắn trong nhóm này'
+        : foreign
+          ? 'Chuyển sang tài khoản này để gửi tin nhắn'
+          : !connected
+            ? 'Kết nối lại để gửi tin nhắn'
+            : !verified
+              ? 'Hội thoại chưa được xác minh trong phiên'
+              : 'Nhập tin nhắn…';
+  }
+  function composerHint() {
+    return groupLocked
+      ? 'Quản trị viên nhóm đã tắt quyền nhắn tin của thành viên.'
+      : foreign
+        ? null
+        : overLimit
+          ? `Tin nhắn vượt giới hạn 10.000 byte (${draftBytes} byte).`
+          : current && connected && !verified
+            ? 'Hội thoại chưa được xác minh'
+            : draftBytes > 8000
+              ? `${draftBytes}/10.000 byte`
+              : null;
+  }
+  function renderLabelManager() {
+    return (
+      labelManager && (
+        <ConversationLabels
+          key={labelAccount}
+          {...(labelAccount && { account: labelAccount })}
+          accountName={
+            (labelOwner &&
+              (external
+                ? owners[external.channel].get(labelOwner)?.name
+                : accounts.find((item) => item.id === labelOwner)?.name)) ||
+            labelOwner ||
+            ''
+          }
+          pinScope={pinScope}
+          togglePin={filters.togglePin}
+          onClose={() => setLabelManager(false)}
+        />
+      )
+    );
+  }
+  function renderConversationDetails() {
+    return (
+      !external && (
+        <ConversationSidebarRight
+          scope={chatScope(backgroundId, aiThread)}
+          labels={current ? labelsOf(labelState, prefKey(selected, current)) : []}
+          onRemoveLabel={(labelId) => current && toggleLabel(prefKey(selected, current), labelId)}
+          onManageLabels={() => setLabelManager(true)}
+          open={customerOpen}
+          headingHeight={chatHeaderHeight}
+          person={
+            current
+              ? {
+                  ...(profile && { profile }),
+                  name: current.name,
+                  subtitle: `Zalo · ${current.group ? 'Nhóm' : 'Cá nhân'}`,
+                  avatar: (
+                    <ConversationAvatar
+                      key={current.avatar || current.name}
+                      name={current.name}
+                      image={current.avatar}
+                    />
+                  ),
+                }
+              : null
+          }
+        >
+          <ConversationAssets
+            key={selected || 'empty'}
+            images={sharedImages}
+            files={sharedFiles}
+            links={links}
+            onDownload={(id) =>
+              current ? onDownloadAttachment(current, id) : Promise.reject(new Error('Hội thoại không khả dụng.'))
+            }
+          />
+        </ConversationSidebarRight>
+      )
+    );
+  }
+  function renderCacheStatus() {
+    return (
+      !connected &&
+      !loading && (
+        <div className="border-b border-[#e6eaf1] px-[15px] pt-2.5 pb-3">
+          <p className="m-0 text-xs leading-normal text-[#475467]">
+            {cacheStatus === 'ready'
+              ? 'Đây là dữ liệu đã lưu. Cần kết nối lại để tiếp tục đồng bộ.'
+              : 'Kết nối Zalo để đồng bộ dữ liệu.'}
+          </p>
+        </div>
+      )
+    );
+  }
+  function renderUnselectedChat() {
+    return (
+      <ConversationEmpty
+        {...(channel === 'zalo' ? { icon: LOGOS.zalo } : { iconName: 'chat' as const })}
+        title={emptyThreadTitle()}
+        {...(!connected &&
+          !loading &&
+          !bannerText && {
+            action: (
+              <button
+                type="button"
+                className="min-h-10 cursor-pointer rounded-lg border border-[#b2ccff] bg-[#eff6ff] px-3.5 text-sm! font-semibold! text-[#175cd3]! dark:border-[#2a5f9e] dark:bg-[#194473] dark:text-[#9dbcf5]! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0068ff]"
+                onClick={onOpenSettings}
+              >
+                {cacheStatus === 'ready' ? 'Kết nối lại' : 'Kết nối Zalo'}
+              </button>
+            ),
+          })}
+      >
+        {emptyThreadHint()}
+      </ConversationEmpty>
+    );
+  }
+  function renderEmptyThread(current: Thread) {
+    return (
+      <ConversationEmpty title="Chưa có tin nhắn trong hội thoại này">
+        {connected && current.group && history[current.threadId] === 'loading'
+          ? 'Đang tải tin nhắn nhóm…'
+          : current.group
+            ? 'Dữ liệu hiển thị có thể chưa đầy đủ.'
+            : 'Nhập tin nhắn bên dưới để bắt đầu trò chuyện.'}
+      </ConversationEmpty>
+    );
+  }
+  function renderAccountPicker() {
+    return external ? (
+      <AccountPicker
+        total={externalUnread(external.channel)}
+        accounts={external.accounts.map((account) => ({
+          ...account,
+          name: account.name || account.id,
+          unread: channel === 'mail' ? (account.unread ?? 0) : (chatUnread.get(channel + ':' + account.id) ?? 0),
+        }))}
+        selected={externalSpace[channel] ? null : (externalAccount[channel] ?? null)}
+        spaces={external.spaces}
+        space={externalSpace[channel] ?? null}
+        onSpace={(entry) => {
+          setExternalSpace((prev) => ({ ...prev, [channel]: entry.id }));
+          setExternalAccount((prev) => ({ ...prev, [channel]: entry.accountId }));
+          setSelectedLabels([]);
+        }}
+        onSelect={(id) => {
+          setConnectFor(null);
+          setExternalSpace((prev) => ({ ...prev, [channel]: null }));
+          setExternalAccount((prev) => ({ ...prev, [channel]: id }));
+          setSelectedLabels([]);
+          if (channel === 'mail') external.markSeen?.(id);
+        }}
+        onAdd={() => setConnectFor(external.channel)}
+      />
+    ) : (
+      <AccountPicker
+        total={zaloTotal}
+        accounts={accounts.map((item) => ({
+          id: item.id,
+          name: item.name || `Tài khoản …${item.id.slice(-4)}`,
+          connected: !!item.connected,
+          avatar:
+            accountAvatars[item.id] || (item.connected && item.id === selectedAccount ? (accountAvatar ?? '') : ''),
+          unread: zaloUnread.counts.get(item.id) ?? 0,
+        }))}
+        selected={viewAll ? null : (selectedAccount ?? null)}
+        onSelect={(id) => {
+          stopSelecting();
+          setSelectedLabels([]);
+          setViewAll(id === null);
+          setSelected('');
+          if (id) onSwitchAccount(id);
+        }}
+        onAdd={onAddAccount}
+      />
+    );
+  }
+  function renderChannelFolders() {
+    return (
+      <div
+        className="mt-0.5 mb-1.5 ml-[18px] grid gap-0.5 border-l border-[#e4e7ec] pl-2.5"
+        role="group"
+        aria-label={`Tài khoản ${CHANNEL_NAMES[channel]}`}
+      >
+        {renderAccountPicker()}
+        {channel === 'mail' && <MailFolders />}
+        {(channel === 'messenger' || channel === 'zalo') && accountCount[channel] > 0 && (
+          <MessageFolders
+            folder={tab}
+            groupOnly={groupOnly}
+            count={channel === 'messenger' ? messengerRequests : zaloRequests}
+            onChange={(next, groups) => {
+              setGroupOnly(groups);
+              setSelected('');
+              changeFolder(next);
+            }}
+          />
+        )}
+        <LabelShortcuts filters={filters} />
+      </div>
+    );
+  }
+  function groupHistoryStatus(current: Thread) {
+    if (!connected) return 'Đã ngắt kết nối; lịch sử có thể chưa đầy đủ.';
+    if (!verified) return 'Nhóm lưu cục bộ chưa được xác minh trong phiên này.';
+    const state = history[current.threadId];
+    if (state === 'error')
+      return (
+        <>
+          Không tải được lịch sử nhóm.{' '}
+          <button
+            className={STATUS_BUTTON}
+            type="button"
+            onClick={() => void onLoadHistory(current.threadId)}
+            disabled={!connected}
+          >
+            Thử lại
+          </button>
+        </>
+      );
+    const messages = {
+      loading: 'Đang tải tin nhắn nhóm…',
+      partial: 'Zalo chưa cung cấp đầy đủ lịch sử nhóm. Có thể thử đồng bộ lại.',
+      done: 'Đã tải lịch sử nhóm Zalo cung cấp.',
+    };
+    if (state && Object.hasOwn(messages, state)) return messages[state];
+    return (
+      <>
+        Chưa tải lịch sử nhóm.{' '}
+        <button className={STATUS_BUTTON} type="button" onClick={() => void onLoadHistory(current.threadId)}>
+          Tải tin
+        </button>
+      </>
+    );
+  }
+  function mentionableMembers(current: Thread) {
+    return [
+      ...(selectedAccount
+        ? [
+            {
+              id: selectedAccount,
+              name: nameOfAccount(selectedAccount),
+              ...(accountAvatars[selectedAccount] ? { avatar: accountAvatars[selectedAccount] } : {}),
+            },
+          ]
+        : []),
+      ...(current.group
+        ? [...members.entries()].map(([id, member]) => ({
+            id,
+            name: member.name,
+            ...(member.image ? { avatar: member.image } : {}),
+          }))
+        : [
+            {
+              id: current.threadId,
+              name: current.name,
+              ...(current.avatar ? { avatar: current.avatar } : {}),
+            },
+          ]
+      ).filter((member) => member.name && member.id !== selectedAccount),
+    ];
+  }
+  function renderComposer() {
+    return (
+      <ConversationChatInput
+        aiContext={makeVeyraThreadContext({
+          channel: 'zalo',
+          accountId: ownerId,
+          ...(current && { threadId: selected }),
+          name: current?.name,
+          messages: conversation,
+        })}
+        media={() =>
+          conversation.map((chatMessage) => attachmentFor(chatMessage)?.preview).filter((url): url is string => !!url)
+        }
+        {...(current && { stickers: stickersFor(current) })}
+        {...(backgroundId && { accountKey: backgroundId })}
+        threadKey={selected}
+        {...(current && { groupMembers: mentionableMembers(current) })}
+        draft={draft}
+        onDraftChange={(value) => setDrafts((previous) => ({ ...previous, [selected]: value }))}
+        onSubmit={() => void submit()}
+        inputRef={inputRef}
+        inputId="zalo-message-input"
+        hintId="zalo-message-limit"
+        placeholder={composerPlaceholder()}
+        hint={composerHint()}
+        disabled={!canCompose}
+        canSend={canCompose && !!draft.trim() && !overLimit}
+        sending={sending}
+        overLimit={overLimit}
+        maxLength={10000}
+        reply={quote.reply}
+        onCancelReply={quote.cancel}
+        {...(canCompose && !preparing && { onPasteFiles: (files) => void sendFiles(files) })}
+        toolbar={
+          <ChatInputTools
+            disabled={!canCompose}
+            attachDisabled={!canCompose || preparing || sending}
+            onInsert={insertText}
+            onAttach={() => fileInput.current?.click()}
+          />
+        }
+      />
+    );
+  }
+  function renderChannelNavigation() {
+    return (
       <aside
         className={
           navCollapsed
@@ -1490,7 +2060,7 @@ function InboxContent({
                 ? ' min-h-0 max-[920px]:max-h-[40dvh] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--blue)'
                 : '')
         }
-        tabIndex={!navCollapsed && channel === 'discord' ? 0 : undefined}
+        {...(!navCollapsed && channel === 'discord' && { tabIndex: 0 })}
         aria-label="Điều hướng hộp thư"
         inert={navCollapsed}
       >
@@ -1559,802 +2129,373 @@ function InboxContent({
                 </button>
               }
             >
-              {channel === id && (
-                <div
-                  className="mt-0.5 mb-1.5 ml-[18px] grid gap-0.5 border-l border-[#e4e7ec] pl-2.5"
-                  role="group"
-                  aria-label={`Tài khoản ${CHANNEL_NAMES[channel]}`}
-                >
-                  {external ? (
-                    <AccountPicker
-                      total={externalUnread(external.channel)}
-                      accounts={external.accounts.map((account) => ({
-                        ...account,
-                        name: account.name || account.id,
-                        unread:
-                          channel === 'mail'
-                            ? (account.unread ?? 0)
-                            : (chatUnread.get(channel + ':' + account.id) ?? 0),
-                      }))}
-                      selected={externalSpace[channel] ? null : (externalAccount[channel] ?? null)}
-                      spaces={external.spaces}
-                      space={externalSpace[channel] ?? null}
-                      onSpace={(entry) => {
-                        setExternalSpace((prev) => ({ ...prev, [channel]: entry.id }));
-                        setExternalAccount((prev) => ({ ...prev, [channel]: entry.accountId }));
-                        setSelectedLabels([]);
-                      }}
-                      onSelect={(id) => {
-                        setConnectFor(null);
-                        setExternalSpace((prev) => ({ ...prev, [channel]: null }));
-                        setExternalAccount((prev) => ({ ...prev, [channel]: id }));
-                        setSelectedLabels([]);
-                        if (channel === 'mail') external.markSeen?.(id);
-                      }}
-                      onAdd={() => setConnectFor(external.channel)}
-                    />
-                  ) : (
-                    <AccountPicker
-                      total={zaloTotal}
-                      accounts={accounts.map((item) => ({
-                        id: item.id,
-                        name: item.name || `Tài khoản …${item.id.slice(-4)}`,
-                        connected: !!item.connected,
-                        avatar:
-                          accountAvatars[item.id] ||
-                          (item.connected && item.id === selectedAccount ? (accountAvatar ?? undefined) : undefined),
-                        unread: zaloUnread.counts.get(item.id) ?? 0,
-                      }))}
-                      selected={viewAll ? null : (selectedAccount ?? null)}
-                      onSelect={(id) => {
-                        stopSelecting();
-                        setSelectedLabels([]);
-                        setViewAll(id === null);
-                        setSelected('');
-                        if (id) onSwitchAccount(id);
-                      }}
-                      onAdd={onAddAccount}
-                    />
-                  )}
-                  {channel === 'mail' && <MailFolders />}
-                  {(channel === 'messenger' || channel === 'zalo') && accountCount[channel] > 0 && (
-                    <MessageFolders
-                      folder={tab}
-                      groupOnly={groupOnly}
-                      count={channel === 'messenger' ? messengerRequests : zaloRequests}
-                      onChange={(next, groups) => {
-                        setGroupOnly(groups);
-                        setSelected('');
-                        changeFolder(next);
-                      }}
-                    />
-                  )}
-                  <LabelShortcuts filters={filters} />
-                </div>
-              )}
+              {channel === id && renderChannelFolders()}
             </ChannelOrderItem>
           ))}
         </nav>
         {channel === 'all' && <LabelShortcuts filters={filters} />}
       </aside>
-      {external ? (
-        <ChannelInbox
-          filters={external.channel === 'mail' ? undefined : filters}
-          controller={external}
-          folder={external.strangerTab ? tab : 'messages'}
-          accountId={externalAccount[external.channel] ?? null}
-          spaceId={externalSpace[external.channel] ?? null}
-          connecting={false}
-          onAddAccount={() => setConnectFor(external.channel)}
-          onDismissConnect={() => setConnectFor(null)}
-          connectPanel={
-            connectFor === external.channel && connectFor === 'discord' ? (
-              <PersonalLoginCard service={connectFor} onClose={() => setConnectFor(null)} />
-            ) : undefined
-          }
-          focus={focus && focus.channel === external.channel ? focus : null}
-          matchesLabel={matchesLabel}
-          searchSlot={searchBox}
-          prefs={prefs}
-          onPref={updatePref}
-          onManageLabels={() => setLabelManager(true)}
-          panel={
-            external.channel === 'mail'
-              ? undefined
-              : {
-                  open: customerOpen,
-                  onToggle: () => setCustomerOpen((value) => !value),
-                  onHeight: setChatHeaderHeight,
-                  onCurrent: setExternalCurrent,
-                }
-          }
-        />
-      ) : (
-        <>
-          <aside
-            className="relative flex min-w-0 flex-col border-r border-[#e4e7ec] bg-white dark:border-(--line) dark:bg-(--surface)"
-            aria-label="Danh sách hội thoại"
-          >
-            {searchBox}
-            {!connected && !loading && (
-              <div className="border-b border-[#e6eaf1] px-[15px] pt-2.5 pb-3">
-                <p className="m-0 text-xs leading-normal text-[#475467]">
-                  {cacheStatus === 'ready'
-                    ? 'Đây là dữ liệu đã lưu. Cần kết nối lại để tiếp tục đồng bộ.'
-                    : 'Kết nối Zalo để đồng bộ dữ liệu.'}
-                </p>
-              </div>
-            )}
-            {!selecting && (
-              <ThreadFilters
-                filters={filters}
-                unreadIds={unreadIds}
-                select={() => setSelecting(true)}
-                empty={!orderedThreads.length && !(channel === 'all' && crossThreads.length)}
-              />
-            )}
-            {tab === 'strangers' && !friends && (
-              <p className={NOTE}>
-                {connected ? 'Đang tải danh sách bạn bè…' : 'Kết nối Zalo để phân biệt tin nhắn người lạ.'}
-              </p>
-            )}
-            {selecting && (
-              <BulkBar
-                activeId={current ? prefKey(selected, current) : undefined}
-                onCloseActive={() => setSelected('')}
-                profiles={[
-                  ...(channel === 'all'
-                    ? crossThreads.map(({ thread }) => ({ ...thread, id: threadPrefId(thread) }))
-                    : []),
-                  ...orderedThreads.map(([key, item]) => ({ ...item, id: prefKey(key, item) })),
-                ]}
-                checked={checked}
-                onChange={setChecked}
-                onDone={stopSelecting}
-              />
-            )}
-            <nav ref={zaloList} aria-label="Hội thoại Zalo" className="min-h-0 overflow-y-auto dark:bg-(--base)">
-              {showAll && accounts.some((item) => item.id !== selectedAccount && !otherAccounts[item.id]) && (
-                <p className={NOTE}>Bấm vào một tài khoản để xem hội thoại của tài khoản đó.</p>
-              )}
-              {unread && !unreadIds.length && <p className={NOTE}>Không có hội thoại chưa đọc.</p>}
-              {!unread && channel === 'zalo' && tab === 'strangers' && friends && !orderedThreads.length && (
-                <p className={NOTE}>Chưa có tin nhắn người lạ.</p>
-              )}
-              {channel === 'all' &&
-                crossThreads.map(({ channel: from, thread }) => {
-                  const owner = owners[from].get(thread.accountId);
-                  return (
-                    <div
-                      key={`${from}:${thread.accountId}:${thread.id}`}
-                      className={ROW + (selecting ? ' cursor-pointer [&>button]:pl-10' : '')}
-                      onClickCapture={
-                        selecting
-                          ? (event) => {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              toggleChecked(threadPrefId(thread));
-                            }
-                          : undefined
-                      }
-                    >
-                      {selecting && (
-                        <input
-                          type="checkbox"
-                          className={CHECK}
-                          checked={checked.has(threadPrefId(thread))}
-                          onChange={() => {}}
-                          aria-label={`Chọn ${thread.name}`}
-                        />
-                      )}
-                      <ChannelThreadItem
-                        thread={thread}
-                        pinned={prefs[threadPrefId(thread)]?.pinned}
-                        scope={chatScope(chatAccount(from, thread.accountId, owner?.backgroundId), thread.id)}
-                        owner={{ name: owner?.name || CHANNEL_NAMES[from], avatar: owner?.avatar }}
-                        channelLabel={CHANNEL_NAMES[from]}
-                        unread={isUnreadThread(thread, prefs[threadPrefId(thread)])}
-                        onMarkRead={() => {
-                          updatePref(threadPrefId(thread), { unread: false, readAt: Date.now() });
-                          controllers[from].markSeen?.(thread.accountId, thread.id);
-                        }}
-                        onClick={() => {
-                          setExternalAccount((previous) => ({ ...previous, [from]: null }));
-                          setFocus({
-                            channel: from,
-                            accountId: thread.accountId,
-                            threadId: thread.id,
-                            nonce: Date.now(),
-                          });
-                          setChannel(from);
-                          setSelected('');
-                        }}
-                      />
-                    </div>
-                  );
-                })}
-              {orderedThreads.map(([key, item]) => {
-                const id = prefKey(key, item);
-                return (
-                  <ZaloThreadRow
-                    key={key}
-                    item={item}
-                    id={id}
-                    pref={prefs[id]}
-                    labels={labelsOf(labelState, id)}
-                    active={selected === key}
-                    selecting={selecting}
-                    checked={checked.has(id)}
-                    accountBadge={showAll ? accountBadgeOf(item) : null}
-                    nameScope={chatScope('zalo:' + (item.accountId ?? selectedAccount), key)}
-                    menu={menu}
-                    onOpen={() => handleRowClick(key, item, id)}
-                    onToggleChecked={() => toggleChecked(id)}
-                    onDeselect={() => setSelected('')}
-                    onManageLabels={() => setLabelManager(true)}
-                    onPref={updatePref}
-                    historyState={item.group && !item.accountId ? history[item.threadId] : undefined}
-                  />
-                );
-              })}
-            </nav>
-          </aside>
-          {shouldShowConnectPanel({ hasConversation: Boolean(current), hasPanel: Boolean(connectPanel) }) ? (
-            <div data-inbox-main className={CHAT_MAIN}>
-              <div className={connectPanelLayout}>{connectPanel}</div>
-            </div>
+    );
+  }
+  function renderZaloInboxList() {
+    return (
+      <aside
+        className="relative flex min-w-0 flex-col border-r border-[#e4e7ec] bg-white dark:border-(--line) dark:bg-(--surface)"
+        aria-label="Danh sách hội thoại"
+      >
+        {searchBox}
+        {renderCacheStatus()}
+        {!selecting && (
+          <ThreadFilters
+            filters={filters}
+            unreadIds={unreadIds}
+            select={() => setSelecting(true)}
+            empty={!orderedThreads.length && !(channel === 'all' && crossThreads.length)}
+          />
+        )}
+        {tab === 'strangers' && !friends && (
+          <p className={NOTE}>
+            {connected ? 'Đang tải danh sách bạn bè…' : 'Kết nối Zalo để phân biệt tin nhắn người lạ.'}
+          </p>
+        )}
+        {renderBulkActions()}
+        {renderThreadList()}
+      </aside>
+    );
+  }
+  function renderDirectVerification() {
+    return (
+      current &&
+      !current.group &&
+      connected &&
+      !verified && (
+        <div className={STATUS}>
+          {directVerification[current.threadId] === 'loading' ? (
+            'Đang xác minh liên hệ với Zalo…'
           ) : (
-            <div data-inbox-main className={CHAT_MAIN} {...drop.props}>
-              {drop.over && (
-                <div
-                  className="pointer-events-none absolute inset-0 z-40 grid content-center justify-items-center gap-1 rounded-[inherit] border-2 border-dashed border-[#0068ff] bg-[rgb(234_242_255/92%)] text-[#175cd3]"
-                  aria-hidden="true"
-                >
-                  <span className="text-base font-bold">Thả tệp để gửi</span>
-                  <small className="text-xs text-[#475467]">
-                    {FILE_TYPES_HINT} {FILE_DROP_HINT}
-                  </small>
-                </div>
-              )}
-              <ConversationChatHeader
-                prefs={prefs}
-                onPref={updatePref}
-                backgroundId={backgroundId}
-                aiAccounts={accounts.map((item) => ({
-                  id: 'zalo:' + item.id,
-                  name: item.name || `Tài khoản …${item.id.slice(-4)}`,
-                }))}
-                labelKey={current ? prefKey(selected, current) : undefined}
-                manageLabels={() => setLabelManager(true)}
-                replySettings={
-                  current && backgroundId && aiThread
-                    ? {
-                        thread: aiThread,
-                        messages: conversation,
-                        blocked: !canCompose || readOnly || preparing || !!draft || !!quote.reply,
-                        draft: (text) => setDrafts((prev) => (prev[selected] ? prev : { ...prev, [selected]: text })),
-                        typing: () =>
-                          readOnly
-                            ? Promise.resolve()
-                            : zaloInvoke('zalo_typing', {
-                                account: ownerId,
-                                threadId: current.threadId,
-                                group: current.group,
-                                automated: true,
-                              }),
-                        send: (text) => onSend(current, text, undefined, undefined, true, ownerId ?? undefined),
-                      }
-                    : undefined
-                }
-                headerRef={chatHeader}
-                thread={current}
-                profile={profile}
-                subtitle={connected ? 'Zalo · Đã kết nối' : `Zalo · ${status}`}
-                onPopout={
-                  current && !current.accountId && selectedAccount
-                    ? () => {
-                        setMainOpenChat(null);
-                        openPopupChat({
-                          key: `zalo:${selectedAccount}:${keyOf({ threadId: current.threadId, group: current.group } as ZaloChatMessage)}`,
-                          accountId: selectedAccount,
-                          channel: 'zalo',
-                          name: current.name,
-                          avatar: current.avatar,
-                          threadId: current.threadId,
-                          group: current.group,
-                        });
-                        setSelected('');
-                      }
-                    : undefined
-                }
-                open={customerOpen}
-                onToggle={() => setCustomerOpen((value) => !value)}
-                onCall={current && !current.group && !current.accountId ? startZaloCall : undefined}
-              />
-              {callNote && (
-                <div className={STATUS} role="status">
-                  {callNote}{' '}
-                  <button className={STATUS_BUTTON} type="button" onClick={() => setCallNote('')}>
-                    Đóng
-                  </button>
-                </div>
-              )}
-              {bannerText && (
-                <div
-                  className="flex min-h-14 items-center justify-between gap-3 bg-[#fef3f2] px-4 py-2.5 text-sm leading-normal text-[#b42318] dark:bg-[#3b1d1a] dark:text-[#fda29b]"
-                  role="alert"
-                >
-                  <span className="min-w-0 flex-1">{bannerText}</span>
-                  {!connected && (
-                    <button
-                      type="button"
-                      className="min-h-9 shrink-0 cursor-pointer rounded-lg border border-[#b2ccff] bg-[#eff6ff] px-3.5 text-sm! font-semibold! text-[#175cd3]! disabled:cursor-default disabled:opacity-60 dark:border-[#2a5f9e] dark:bg-[#194473] dark:text-[#9dbcf5]! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0068ff]"
-                      disabled={loading}
-                      onClick={onOpenSettings}
-                    >
-                      {loading ? 'Đang kết nối…' : 'Kết nối lại'}
-                    </button>
-                  )}
-                </div>
-              )}
-              {notice && (
-                <div className={STATUS} role="status">
-                  {notice}
-                </div>
-              )}
-              {current?.group && (
-                <div className={STATUS} role="status">
-                  {!connected ? (
-                    'Đã ngắt kết nối; lịch sử có thể chưa đầy đủ.'
-                  ) : !verified ? (
-                    'Nhóm lưu cục bộ chưa được xác minh trong phiên này.'
-                  ) : history[current.threadId] === 'loading' ? (
-                    'Đang tải tin nhắn nhóm…'
-                  ) : history[current.threadId] === 'error' ? (
-                    <>
-                      Không tải được lịch sử nhóm.{' '}
-                      <button
-                        className={STATUS_BUTTON}
-                        type="button"
-                        onClick={() => void onLoadHistory(current.threadId)}
-                        disabled={!connected}
-                      >
-                        Thử lại
-                      </button>
-                    </>
-                  ) : history[current.threadId] === 'partial' ? (
-                    'Chỉ tải tin văn bản từ trang gần nhất (tối đa 50 tin), có thể chưa đầy đủ.'
-                  ) : (
-                    <>
-                      Chưa tải lịch sử nhóm.{' '}
-                      <button
-                        className={STATUS_BUTTON}
-                        type="button"
-                        onClick={() => void onLoadHistory(current.threadId)}
-                      >
-                        Tải tin
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-              {current && !current.group && connected && !verified && (
-                <div className={STATUS}>
-                  {directVerification[current.threadId] === 'loading' ? (
-                    'Đang xác minh liên hệ với Zalo…'
-                  ) : (
-                    <>
-                      {directVerificationMessage(directVerification[current.threadId])}{' '}
-                      <button
-                        className={STATUS_BUTTON}
-                        type="button"
-                        onClick={() => void onVerifyDirect(current.threadId)}
-                      >
-                        Thử lại
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-              {foreign && current?.accountId && (
-                <div className={STATUS} role="status">
-                  Tin nhắn đã lưu của tài khoản {nameOfAccount(current.accountId)}.{' '}
-                  <button
-                    className={STATUS_BUTTON}
-                    type="button"
-                    onClick={() => {
-                      setViewAll(false);
-                      setChannel('zalo');
-                      setSelected('');
-                      onSwitchAccount(current.accountId!);
-                    }}
-                  >
-                    Chuyển sang tài khoản này để trả lời
-                  </button>
-                </div>
-              )}
-              <ConversationChatArea
-                tail={fileStatus.view(selectedAccount + ':' + selected)}
-                backgroundId={backgroundId}
-                backgroundThread={current ? selected : undefined}
-                reactionScope={
-                  current && selectedAccount && verified && connected
-                    ? { channel: 'zalo', account: selectedAccount, threadId: current.threadId, group: current.group }
-                    : undefined
-                }
-                messages={conversation}
-                resetKey={selected}
-                empty={
-                  !supported ? (
-                    <ConversationEmpty iconName="chat" title={`${CHANNEL_NAMES[channel]} chưa được hỗ trợ`}>
-                      Kênh này chưa có kết nối. Hiện chỉ Zalo cá nhân dùng được.
-                    </ConversationEmpty>
-                  ) : !current ? (
-                    <ConversationEmpty
-                      {...(channel === 'zalo' ? { icon: LOGOS.zalo } : { iconName: 'chat' as const })}
-                      title={
-                        threads.length
-                          ? 'Chọn một hội thoại'
-                          : loading
-                            ? 'Đang kết nối Zalo'
-                            : connected
-                              ? 'Chưa có tin nhắn mới'
-                              : 'Chưa kết nối Zalo'
-                      }
-                      action={
-                        !connected && !loading && !bannerText ? (
-                          <button
-                            type="button"
-                            className="min-h-10 cursor-pointer rounded-lg border border-[#b2ccff] bg-[#eff6ff] px-3.5 text-sm! font-semibold! text-[#175cd3]! dark:border-[#2a5f9e] dark:bg-[#194473] dark:text-[#9dbcf5]! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0068ff]"
-                            onClick={onOpenSettings}
-                          >
-                            {cacheStatus === 'ready' ? 'Kết nối lại' : 'Kết nối Zalo'}
-                          </button>
-                        ) : undefined
-                      }
-                    >
-                      {threads.length
-                        ? 'Chọn hội thoại bên trái để xem nội dung và trả lời.'
-                        : loading
-                          ? 'Hoàn tất kết nối để xem tin nhắn trong phiên này.'
-                          : connected
-                            ? 'Tin nhắn văn bản nhận được trong phiên sẽ xuất hiện tại đây.'
-                            : 'Mở Cài đặt để kết nối tài khoản Zalo.'}
-                    </ConversationEmpty>
-                  ) : areaState === 'loading' ? (
-                    <div className="flex size-full flex-1 flex-col gap-3 p-6" role="status" aria-live="polite">
-                      <span className="text-sm text-[#667085] dark:text-[#98a2b3]">Đang tải tin nhắn…</span>
-                      {[60, 40, 52, 34].map((width, index) => (
-                        <div
-                          key={index}
-                          className={`h-9 animate-pulse rounded-2xl bg-[#e4e7ec] dark:bg-[#344054] ${index % 2 ? 'self-end' : 'self-start'}`}
-                          style={{ width: `${width}%` }}
-                        />
-                      ))}
-                    </div>
-                  ) : conversation.length === 0 ? (
-                    <ConversationEmpty title="Chưa có tin nhắn trong hội thoại này">
-                      {connected && current.group && history[current.threadId] === 'loading'
-                        ? 'Đang tải tin nhắn nhóm…'
-                        : current.group
-                          ? 'Dữ liệu hiển thị có thể chưa đầy đủ.'
-                          : 'Nhập tin nhắn bên dưới để bắt đầu trò chuyện.'}
-                    </ConversationEmpty>
-                  ) : undefined
-                }
-                showSenderNames={!!current?.group}
-                renderAvatar={(chatMessage) =>
-                  profile && (
-                    <ProfileAvatar
-                      profile={
-                        current?.group
-                          ? (chatMessage.senderId && members.get(chatMessage.senderId)) || memberProfile(chatMessage)
-                          : profile
-                      }
-                    />
-                  )
-                }
-                isMedia={(chatMessage) =>
-                  !chatMessage.recalled &&
-                  attachmentFor(chatMessage)?.kind === 'image' &&
-                  !!attachmentFor(chatMessage)?.preview
-                }
-                isCaptioned={(chatMessage) =>
-                  !chatMessage.recalled && isCaptionedImage(chatMessage.text, attachmentFor(chatMessage))
-                }
-                renderBody={(chatMessage) => (
-                  <ZaloMessageBody
-                    account={ownerId}
-                    profiles={current?.accountId ? undefined : members}
-                    message={chatMessage}
-                    attachment={attachmentFor(chatMessage)}
-                    onDownload={() => onDownloadAttachment(chatMessage, chatMessage.id)}
-                    onLoadText={
-                      ownerId && ownerId === selectedAccount && connected && !foreign
-                        ? () => onLoadTextAttachment(chatMessage, chatMessage.id, ownerId)
-                        : undefined
-                    }
-                    onTextDownload={
-                      ownerId && ownerId === selectedAccount && connected && !foreign
-                        ? () => onDownloadAttachment(chatMessage, chatMessage.id, ownerId)
-                        : undefined
-                    }
-                    onLoadVideo={() => onLoadVideo(chatMessage, chatMessage.id)}
-                  />
-                )}
-                canReply={connected && !foreign}
-                onReply={(chatMessage) => quote.start(chatMessage, attachmentFor(chatMessage))}
-                downloadOf={(chatMessage) => {
-                  const file = attachmentFor(chatMessage);
-                  if (file?.kind === 'file' && /\.txt$/i.test(file.filename))
-                    return file.available && ownerId && ownerId === selectedAccount && connected && !foreign
-                      ? () => onDownloadAttachment(chatMessage, chatMessage.id, ownerId)
-                      : null;
-                  return file?.available
-                    ? () => onDownloadAttachment(chatMessage, chatMessage.id)
-                    : file?.kind === 'image' && file.preview
-                      ? () => saveImage(file.preview!)
-                      : null;
-                }}
-                copyOf={(chatMessage) =>
-                  chatMessage.recalled ? null : messageCopy(chatMessage, attachmentFor(chatMessage))
-                }
-                ownActionsOf={(chatMessage) => {
-                  // Only own, not yet recalled messages on a connected, verified chat; the worker still needs the original ids.
-                  if (
-                    !chatMessage.self ||
-                    chatMessage.recalled ||
-                    !chatMessage.quotable ||
-                    chatMessage.accountId ||
-                    !current ||
-                    !selectedAccount ||
-                    !connected ||
-                    foreign ||
-                    !verified ||
-                    !/^\d{1,128}$/.test(chatMessage.id)
-                  )
-                    return null;
-                  const target = {
-                    account: selectedAccount,
-                    threadId: current.threadId,
-                    group: current.group,
-                    messageId: chatMessage.id,
-                  };
-                  return {
-                    recallNote: 'Người nhận cũng không còn thấy nội dung. Hành động này gửi tới Zalo.',
-                    recall: () =>
-                      void recallMessage(target).then((result) => {
-                        if (result !== 'ok') showChatNotice(RECALL_ERRORS[result]);
-                      }),
-                  };
-                }}
-                statusOf={(chatMessage) => {
-                  if (chatMessage !== lastSent) return null;
-                  // Sent = Zalo returned a server id; delivered/seen only from Zalo receipt events.
-                  return messageStatus({
-                    id: chatMessage.id,
-                    receipt: selectedAccount
-                      ? readDelivery(selectedAccount, chatMessage.group, chatMessage.threadId, chatMessage.id)
-                      : undefined,
-                  });
-                }}
-                typeLabel={(chatMessage) =>
-                  chatMessage.kind === 'image'
-                    ? 'Ảnh'
-                    : chatMessage.kind === 'file' || attachmentFor(chatMessage)
-                      ? 'Tệp'
-                      : 'Tin nhắn văn bản'
-                }
-              />
-              <ConversationChatInput
-                aiContext={makeVeyraThreadContext({
-                  channel: 'zalo',
-                  accountId: ownerId,
-                  threadId: current ? selected : undefined,
-                  name: current?.name,
-                  messages: conversation,
-                })}
-                media={() => conversation.map((chatMessage) => attachmentFor(chatMessage)?.preview)}
-                stickers={current ? stickersFor(current) : undefined}
-                accountKey={backgroundId}
-                threadKey={selected}
-                {...(current
-                  ? {
-                      groupMembers: [
-                        ...(selectedAccount
-                          ? [
-                              {
-                                id: selectedAccount,
-                                name: nameOfAccount(selectedAccount),
-                                ...(accountAvatars[selectedAccount] ? { avatar: accountAvatars[selectedAccount] } : {}),
-                              },
-                            ]
-                          : []),
-                        ...(current.group
-                          ? [...members.entries()].map(([id, member]) => ({
-                              id,
-                              name: member.name,
-                              ...(member.image ? { avatar: member.image } : {}),
-                            }))
-                          : [
-                              {
-                                id: current.threadId,
-                                name: current.name,
-                                ...(current.avatar ? { avatar: current.avatar } : {}),
-                              },
-                            ]
-                        ).filter((member) => member.name && member.id !== selectedAccount),
-                      ],
-                    }
-                  : {})}
-                draft={draft}
-                onDraftChange={(value) => setDrafts((previous) => ({ ...previous, [selected]: value }))}
-                onSubmit={() => void submit()}
-                inputRef={inputRef}
-                inputId="zalo-message-input"
-                hintId="zalo-message-limit"
-                placeholder={
-                  !current
-                    ? 'Chọn hội thoại để nhập tin nhắn'
-                    : groupLocked
-                      ? 'Chỉ quản trị viên được nhắn trong nhóm này'
-                      : foreign
-                        ? 'Chuyển sang tài khoản này để gửi tin nhắn'
-                        : !connected
-                          ? 'Kết nối lại để gửi tin nhắn'
-                          : !verified
-                            ? 'Hội thoại chưa được xác minh trong phiên'
-                            : 'Nhập tin nhắn…'
-                }
-                hint={
-                  groupLocked
-                    ? 'Quản trị viên nhóm đã tắt quyền nhắn tin của thành viên.'
-                    : foreign
-                      ? null
-                      : overLimit
-                        ? `Tin nhắn vượt giới hạn 10.000 byte (${draftBytes} byte).`
-                        : current && connected && !verified
-                          ? 'Hội thoại chưa được xác minh'
-                          : draftBytes > 8000
-                            ? `${draftBytes}/10.000 byte`
-                            : null
-                }
-                disabled={!canCompose}
-                canSend={canCompose && !!draft.trim() && !overLimit}
-                sending={sending}
-                overLimit={overLimit}
-                maxLength={10000}
-                reply={quote.reply}
-                onCancelReply={quote.cancel}
-                onPasteFiles={canCompose && !preparing ? (files) => void sendFiles(files) : undefined}
-                toolbar={
-                  <ChatInputTools
-                    disabled={!canCompose}
-                    attachDisabled={!canCompose || preparing || sending}
-                    onInsert={insertText}
-                    onAttach={() => fileInput.current?.click()}
-                  />
-                }
-              />
-              {fileError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 border-t border-[#fecdca] bg-[#fef3f2] px-3.5 py-2.5 text-[13px] leading-[1.5] text-[#b42318] dark:border-[#7a271a] dark:bg-[#3b1412] dark:text-[#fda29b]"
-                >
-                  <span aria-hidden="true">⚠️</span>
-                  <span className="min-w-0 flex-1">{fileError}</span>
-                  <button
-                    type="button"
-                    className="grid size-6 flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-lg leading-none text-inherit hover:bg-[#fee4e2]"
-                    aria-label="Đóng thông báo"
-                    onClick={() => setFileError('')}
-                  >
-                    ×
-                  </button>
-                </div>
-              )}
-              <input
-                ref={fileInput}
-                type="file"
-                multiple
-                accept={CHAT_ACCEPT}
-                hidden
-                aria-label="Chọn tệp để gửi"
-                onChange={(event) => {
-                  const picked = Array.from(event.target.files ?? []);
-                  event.target.value = '';
-                  if (picked.length) void sendFiles(picked);
-                }}
-              />
-            </div>
+            <>
+              {directVerificationMessage(directVerification[current.threadId])}{' '}
+              <button className={STATUS_BUTTON} type="button" onClick={() => void onVerifyDirect(current.threadId)}>
+                Thử lại
+              </button>
+            </>
           )}
-        </>
-      )}
-      {connectFor &&
-        connectFor !== 'discord' &&
-        (() => {
-          const controller = controllers[connectFor];
-          const Form = controller.ConnectForm;
-          return (
-            <dialog
-              className={
-                ui.dialog +
-                ' w-[min(480px,calc(100%-32px))]! p-6 focus:outline-none' +
-                (connectFor === 'telegram' ? ' max-h-[calc(100dvh-32px)] overflow-y-auto' : '')
-              }
-              data-channel-connect
-              tabIndex={-1}
-              ref={(node) => {
-                if (node && !node.open) {
-                  node.showModal();
-                  node.focus();
-                }
-              }}
-              aria-label={`Thêm tài khoản ${controller.label}`}
-              onCancel={(event) => {
-                event.preventDefault();
-                setConnectFor(null);
+        </div>
+      )
+    );
+  }
+  function renderThreadNotices() {
+    return (
+      <>
+        {callNote && (
+          <div className={STATUS} role="status">
+            {callNote}{' '}
+            <button className={STATUS_BUTTON} type="button" onClick={() => setCallNote('')}>
+              Đóng
+            </button>
+          </div>
+        )}
+        {renderBanner()}
+        {notice && (
+          <div className={STATUS} role="status">
+            {notice}
+          </div>
+        )}
+        {current?.group && (
+          <div className={STATUS} role="status">
+            {groupHistoryStatus(current)}
+          </div>
+        )}
+        {renderDirectVerification()}
+        {foreign && current?.accountId && (
+          <div className={STATUS} role="status">
+            Tin nhắn đã lưu của tài khoản {nameOfAccount(current.accountId)}.{' '}
+            <button
+              className={STATUS_BUTTON}
+              type="button"
+              onClick={() => {
+                setViewAll(false);
+                setChannel('zalo');
+                setSelected('');
+                onSwitchAccount(current.accountId!);
               }}
             >
-              <h2 className="mb-4! text-lg! font-semibold">Thêm tài khoản {controller.label}</h2>
-              <Form onDone={() => setConnectFor(null)} onCancel={() => setConnectFor(null)} />
-            </dialog>
-          );
-        })()}
-      {labelManager && (
-        <ConversationLabels
-          key={labelAccount}
-          account={labelAccount}
-          accountName={
-            (labelOwner &&
-              (external
-                ? owners[external.channel].get(labelOwner)?.name
-                : accounts.find((item) => item.id === labelOwner)?.name)) ||
-            labelOwner ||
-            ''
-          }
-          pinScope={pinScope}
-          togglePin={filters.togglePin}
-          onClose={() => setLabelManager(false)}
-        />
-      )}
-      {!external && (
-        <ConversationSidebarRight
-          scope={chatScope(backgroundId, aiThread)}
-          labels={current ? labelsOf(labelState, prefKey(selected, current)) : []}
-          onRemoveLabel={(labelId) => current && toggleLabel(prefKey(selected, current), labelId)}
-          onManageLabels={() => setLabelManager(true)}
-          open={customerOpen}
-          headingHeight={chatHeaderHeight}
-          person={
-            current
-              ? {
-                  profile,
-                  name: current.name,
-                  subtitle: `Zalo · ${current.group ? 'Nhóm' : 'Cá nhân'}`,
-                  avatar: (
-                    <ConversationAvatar
-                      key={current.avatar || current.name}
-                      name={current.name}
-                      image={current.avatar}
-                    />
-                  ),
-                }
-              : null
-          }
-        >
-          <ConversationAssets
-            key={selected || 'empty'}
-            images={sharedImages}
-            files={sharedFiles}
-            links={links}
-            onDownload={(id) =>
-              current ? onDownloadAttachment(current, id) : Promise.reject(new Error('Hội thoại không khả dụng.'))
-            }
+              Chuyển sang tài khoản này để trả lời
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
+  function renderMessageHistory() {
+    return (
+      <ConversationChatArea
+        tail={fileStatus.view(selectedAccount + ':' + selected)}
+        {...(backgroundId && { backgroundId: backgroundId })}
+        {...(current && { backgroundThread: selected })}
+        {...(current &&
+          selectedAccount &&
+          verified &&
+          connected && {
+            reactionScope: {
+              channel: 'zalo',
+              account: selectedAccount,
+              threadId: current.threadId,
+              group: current.group,
+            },
+          })}
+        messages={conversation}
+        resetKey={selected}
+        empty={
+          !supported ? (
+            <ConversationEmpty iconName="chat" title={`${CHANNEL_NAMES[channel]} chưa được hỗ trợ`}>
+              Kênh này chưa có kết nối. Hiện chỉ Zalo cá nhân dùng được.
+            </ConversationEmpty>
+          ) : !current ? (
+            renderUnselectedChat()
+          ) : areaState === 'loading' ? (
+            <div className="flex size-full flex-1 flex-col gap-3 p-6" role="status" aria-live="polite">
+              <span className="text-sm text-[#667085] dark:text-[#98a2b3]">Đang tải tin nhắn…</span>
+              {[60, 40, 52, 34].map((width, index) => (
+                <div
+                  key={index}
+                  className={`h-9 animate-pulse rounded-2xl bg-[#e4e7ec] dark:bg-[#344054] ${index % 2 ? 'self-end' : 'self-start'}`}
+                  style={{ width: `${width}%` }}
+                />
+              ))}
+            </div>
+          ) : conversation.length === 0 ? (
+            renderEmptyThread(current)
+          ) : null
+        }
+        showSenderNames={!!current?.group}
+        renderAvatar={(chatMessage) =>
+          profile && (
+            <ProfileAvatar
+              profile={
+                current?.group
+                  ? (chatMessage.senderId && members.get(chatMessage.senderId)) || memberProfile(chatMessage)
+                  : profile
+              }
+            />
+          )
+        }
+        isMedia={(chatMessage) =>
+          !chatMessage.recalled && attachmentFor(chatMessage)?.kind === 'image' && !!attachmentFor(chatMessage)?.preview
+        }
+        isCaptioned={(chatMessage) =>
+          !chatMessage.recalled && isCaptionedImage(chatMessage.text, attachmentFor(chatMessage))
+        }
+        renderBody={(chatMessage) => (
+          <ZaloMessageBody
+            account={ownerId}
+            {...(!current?.accountId && { profiles: members })}
+            message={chatMessage}
+            attachment={attachmentFor(chatMessage)}
+            onDownload={() => onDownloadAttachment(chatMessage, chatMessage.id)}
+            {...(ownerId &&
+              ownerId === selectedAccount &&
+              connected &&
+              !foreign && { onLoadText: () => onLoadTextAttachment(chatMessage, chatMessage.id, ownerId) })}
+            {...(ownerId &&
+              ownerId === selectedAccount &&
+              connected &&
+              !foreign && { onTextDownload: () => onDownloadAttachment(chatMessage, chatMessage.id, ownerId) })}
+            onLoadVideo={() => onLoadVideo(chatMessage, chatMessage.id)}
           />
-        </ConversationSidebarRight>
-      )}
-      {external && external.channel !== 'mail' && (
+        )}
+        canReply={connected && !foreign}
+        onReply={(chatMessage) => quote.start(chatMessage, attachmentFor(chatMessage))}
+        downloadOf={(chatMessage) => {
+          const file = attachmentFor(chatMessage);
+          if (file?.kind === 'file' && /\.txt$/i.test(file.filename))
+            return file.available && ownerId && ownerId === selectedAccount && connected && !foreign
+              ? () => onDownloadAttachment(chatMessage, chatMessage.id, ownerId)
+              : null;
+          return file?.available
+            ? () => onDownloadAttachment(chatMessage, chatMessage.id)
+            : file?.kind === 'image' && file.preview
+              ? () => saveImage(file.preview!)
+              : null;
+        }}
+        copyOf={(chatMessage) => (chatMessage.recalled ? null : messageCopy(chatMessage, attachmentFor(chatMessage)))}
+        ownActionsOf={(chatMessage) => {
+          // Only own, not yet recalled messages on a connected, verified chat; the worker still needs the original ids.
+          if (
+            !chatMessage.self ||
+            chatMessage.recalled ||
+            !chatMessage.quotable ||
+            chatMessage.accountId ||
+            !current ||
+            !selectedAccount ||
+            !connected ||
+            foreign ||
+            !verified ||
+            !/^\d{1,128}$/.test(chatMessage.id)
+          )
+            return null;
+          const target = {
+            account: selectedAccount,
+            threadId: current.threadId,
+            group: current.group,
+            messageId: chatMessage.id,
+          };
+          return {
+            recallNote: 'Người nhận cũng không còn thấy nội dung. Hành động này gửi tới Zalo.',
+            recall: () =>
+              void recallMessage(target).then((result) => {
+                if (result !== 'ok') showChatNotice(RECALL_ERRORS[result]);
+              }),
+          };
+        }}
+        statusOf={(chatMessage) => {
+          if (chatMessage !== lastSent) return null;
+          // Sent = Zalo returned a server id; delivered/seen only from Zalo receipt events.
+          const receipt =
+            selectedAccount && readDelivery(selectedAccount, chatMessage.group, chatMessage.threadId, chatMessage.id);
+          return messageStatus({ id: chatMessage.id, ...(receipt && { receipt }) });
+        }}
+        typeLabel={(chatMessage) =>
+          chatMessage.kind === 'image'
+            ? 'Ảnh'
+            : chatMessage.kind === 'file' || attachmentFor(chatMessage)
+              ? 'Tệp'
+              : 'Tin nhắn văn bản'
+        }
+      />
+    );
+  }
+  function renderExternalInbox(external: ChannelController) {
+    return (
+      <ChannelInbox
+        {...(!(external.channel === 'mail') && { filters: filters })}
+        controller={external}
+        folder={external.strangerTab ? tab : 'messages'}
+        accountId={externalAccount[external.channel] ?? null}
+        spaceId={externalSpace[external.channel] ?? null}
+        connecting={false}
+        onAddAccount={() => setConnectFor(external.channel)}
+        onDismissConnect={() => setConnectFor(null)}
+        {...(connectFor === external.channel &&
+          connectFor === 'discord' && {
+            connectPanel: <PersonalLoginCard service={connectFor} onClose={() => setConnectFor(null)} />,
+          })}
+        focus={focus && focus.channel === external.channel ? focus : null}
+        matchesLabel={matchesLabel}
+        searchSlot={searchBox}
+        prefs={prefs}
+        onPref={updatePref}
+        onManageLabels={() => setLabelManager(true)}
+        {...(!(external.channel === 'mail') && {
+          panel: {
+            open: customerOpen,
+            onToggle: () => setCustomerOpen((value) => !value),
+            onHeight: setChatHeaderHeight,
+            onCurrent: setExternalCurrent,
+          },
+        })}
+      />
+    );
+  }
+  function renderZaloWorkspace() {
+    return (
+      <>
+        {renderZaloInboxList()}
+        {shouldShowConnectPanel({ hasConversation: Boolean(current), hasPanel: Boolean(connectPanel) }) ? (
+          <div data-inbox-main className={CHAT_MAIN}>
+            <div className={connectPanelLayout}>{connectPanel}</div>
+          </div>
+        ) : (
+          <div data-inbox-main className={CHAT_MAIN} {...drop.props}>
+            {drop.over && (
+              <div
+                className="pointer-events-none absolute inset-0 z-40 grid content-center justify-items-center gap-1 rounded-[inherit] border-2 border-dashed border-[#0068ff] bg-[rgb(234_242_255/92%)] text-[#175cd3]"
+                aria-hidden="true"
+              >
+                <span className="text-base font-bold">Thả tệp để gửi</span>
+                <small className="text-xs text-[#475467]">
+                  {FILE_TYPES_HINT} {FILE_DROP_HINT}
+                </small>
+              </div>
+            )}
+            {renderChatHeader()}
+            {renderThreadNotices()}
+            {renderMessageHistory()}
+            {renderComposer()}
+            {fileError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 border-t border-[#fecdca] bg-[#fef3f2] px-3.5 py-2.5 text-[13px] leading-[1.5] text-[#b42318] dark:border-[#7a271a] dark:bg-[#3b1412] dark:text-[#fda29b]"
+              >
+                <span aria-hidden="true">⚠️</span>
+                <span className="min-w-0 flex-1">{fileError}</span>
+                <button
+                  type="button"
+                  className="grid size-6 flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-lg leading-none text-inherit hover:bg-[#fee4e2]"
+                  aria-label="Đóng thông báo"
+                  onClick={() => setFileError('')}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              accept={CHAT_ACCEPT}
+              hidden
+              aria-label="Chọn tệp để gửi"
+              onChange={(event) => {
+                const picked = Array.from(event.target.files ?? []);
+                event.target.value = '';
+                if (picked.length) void sendFiles(picked);
+              }}
+            />
+          </div>
+        )}
+      </>
+    );
+  }
+  function renderConnectionDialog() {
+    return (
+      connectFor &&
+      connectFor !== 'discord' &&
+      (() => {
+        const controller = controllers[connectFor];
+        const Form = controller.ConnectForm;
+        return (
+          <dialog
+            className={
+              ui.dialog +
+              ' w-[min(480px,calc(100%-32px))]! p-6 focus:outline-none' +
+              (connectFor === 'telegram' ? ' max-h-[calc(100dvh-32px)] overflow-y-auto' : '')
+            }
+            data-channel-connect
+            tabIndex={-1}
+            ref={(node) => {
+              if (node && !node.open) {
+                node.showModal();
+                node.focus();
+              }
+            }}
+            aria-label={`Thêm tài khoản ${controller.label}`}
+            onCancel={(event) => {
+              event.preventDefault();
+              setConnectFor(null);
+            }}
+          >
+            <h2 className="mb-4! text-lg! font-semibold">Thêm tài khoản {controller.label}</h2>
+            <Form onDone={() => setConnectFor(null)} onCancel={() => setConnectFor(null)} />
+          </dialog>
+        );
+      })()
+    );
+  }
+  function renderExternalDetails() {
+    return (
+      external &&
+      external.channel !== 'mail' && (
         <ExternalPanelHost
           external={external}
           owners={owners[external.channel]}
@@ -2364,7 +2505,21 @@ function InboxContent({
           open={customerOpen}
           headingHeight={chatHeaderHeight}
         />
-      )}
+      )
+    );
+  }
+  return (
+    <section
+      {...(panelHidden && { 'data-customer-hidden': panelHidden })}
+      className={SHELL + ' ' + shellCols}
+      aria-label="Hộp thư"
+    >
+      {renderChannelNavigation()}
+      {external ? renderExternalInbox(external) : renderZaloWorkspace()}
+      {renderConnectionDialog()}
+      {renderLabelManager()}
+      {renderConversationDetails()}
+      {renderExternalDetails()}
     </section>
   );
 }

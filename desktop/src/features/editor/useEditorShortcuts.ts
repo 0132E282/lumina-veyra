@@ -13,6 +13,24 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return Boolean(target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']"));
 }
 
+function shortcutFor(event: KeyboardEvent): keyof EditorShortcutHandlers | null {
+  const key = event.key.toLowerCase();
+  if (event.ctrlKey && !event.metaKey && !event.shiftKey && key === 'y') return 'redo';
+  if (event.metaKey || event.ctrlKey) return modifiedShortcut(key, event);
+  if (event.altKey) return null;
+  if (event.key === 'Delete' || event.key === 'Backspace') return 'remove';
+  if (event.key === ' ' && !(event.target instanceof HTMLElement && event.target.closest('button, a')))
+    return 'togglePlay';
+  return null;
+}
+
+function modifiedShortcut(key: string, event: KeyboardEvent): keyof EditorShortcutHandlers | null {
+  if (event.altKey) return null;
+  if (key === 'z') return event.shiftKey ? 'redo' : 'undo';
+  if (key === 'b' && !event.shiftKey) return 'split';
+  return null;
+}
+
 /** BR-006: document-level shortcuts, ignored while typing or when a modal dialog is open. */
 export function useEditorShortcuts(handlers: EditorShortcutHandlers) {
   const latest = useRef(handlers);
@@ -22,19 +40,10 @@ export function useEditorShortcuts(handlers: EditorShortcutHandlers) {
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing) return;
       if (isTypingTarget(event.target) || document.querySelector("[aria-modal='true']")) return;
-      const mod = event.metaKey || event.ctrlKey;
-      const key = event.key.toLowerCase();
-      const run = (action: () => void) => {
-        event.preventDefault();
-        action();
-      };
-      if (mod && !event.altKey && key === 'z') return run(event.shiftKey ? latest.current.redo : latest.current.undo);
-      if (event.ctrlKey && !event.metaKey && !event.shiftKey && key === 'y') return run(latest.current.redo);
-      if (mod && !event.shiftKey && !event.altKey && key === 'b') return run(latest.current.split);
-      if (mod || event.altKey) return;
-      if (event.key === 'Delete' || event.key === 'Backspace') return run(latest.current.remove);
-      if (event.key === ' ' && !(event.target instanceof HTMLElement && event.target.closest('button, a')))
-        return run(latest.current.togglePlay);
+      const action = shortcutFor(event);
+      if (!action) return;
+      event.preventDefault();
+      latest.current[action]();
     }
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);

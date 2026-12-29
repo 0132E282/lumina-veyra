@@ -1,0 +1,11 @@
+[package]
+name = "lumina-skills"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+lumina-config.workspace = true
+lumina-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true

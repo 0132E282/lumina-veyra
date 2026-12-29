@@ -4,8 +4,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 export type Typo = { word: string; start: number; suggestion?: string };
 
 /** Typo that Tab applies: the one containing the cursor or ending right before it (at most one character back). */
-export function pickTypoForTab(typos: Typo[], cursor: number): Typo | undefined {
-  let before: Typo | undefined;
+export function pickTypoForTab(typos: Typo[], cursor: number) {
+  let before: Typo | null = null;
   for (const typo of typos) {
     if (!typo.suggestion) continue;
     const end = typo.start + typo.word.length;
@@ -19,7 +19,7 @@ export function pickTypoForTab(typos: Typo[], cursor: number): Typo | undefined 
 const WORD = /[\p{L}]+/gu;
 const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/iu;
 
-let speller: Promise<NSpell> | undefined;
+let speller: Promise<NSpell> | null = null;
 
 /** Loads the Vietnamese Hunspell dictionary (dictionary-vi) once, on first use. */
 function load() {
@@ -88,6 +88,15 @@ function remember<V>(map: Map<string, V>, key: string, value: V) {
   map.set(key, value);
 }
 
+function isSpellcheckCandidate(word: string, start: number, end: number, prose: string, personal: ReadonlySet<string>) {
+  if (word.length < 2 || end >= prose.length) return false; // One letter, or still being typed at the end.
+  if (!VIETNAMESE.test(word) || CHAT_WORDS.has(word.toLowerCase())) return false; // Not Vietnamese, or shorthand.
+  if (word === word.toUpperCase()) return false; // Acronyms and names.
+  if (personal.has(word.toLowerCase())) return false; // Added to the user's dictionary.
+  if (/\d/.test(prose[start - 1] ?? '') || /\d/.test(prose[end] ?? '')) return false; // Part of a token with digits.
+  return true;
+}
+
 /** Typos without suggestions: those are computed lazily by `suggestFor`. */
 export function findTypos(
   spell: NSpell,
@@ -108,13 +117,9 @@ export function findTypos(
   for (const match of prose.matchAll(WORD)) {
     const word = match[0].normalize('NFC');
     const end = match.index + match[0].length;
-    if (word.length < 2 || end >= prose.length) continue; // One letter, or still being typed at the end.
-    if (!VIETNAMESE.test(word) || CHAT_WORDS.has(word.toLowerCase())) continue; // Not Vietnamese, or shorthand.
-    if (word === word.toUpperCase()) continue; // Acronyms and names.
-    if (personal.has(word.toLowerCase())) continue; // Added to the user's dictionary.
-    if (/\d/.test(prose[match.index - 1] ?? '') || /\d/.test(prose[end] ?? '')) continue; // Part of a token with digits.
+    if (!isSpellcheckCandidate(word, match.index, end, prose, personal)) continue;
     let correct = cache.correct.get(word);
-    if (correct === undefined) {
+    if (correct == null) {
       correct = spell.correct(word) || spell.correct(word.toLowerCase());
       remember(cache.correct, word, correct);
     }
@@ -132,7 +137,7 @@ export function collapseRepeats(word: string): string {
 
 function matchCase(word: string, suggestion: string) {
   const first = word[0];
-  const upper = first !== undefined && first !== first.toLowerCase();
+  const upper = first != null && first !== first.toLowerCase();
   return upper && suggestion ? suggestion[0]!.toUpperCase() + suggestion.slice(1) : suggestion;
 }
 
@@ -157,13 +162,13 @@ export function suggestionsFor(spell: NSpell, word: string, limit = 5): string[]
 }
 
 /** Best suggestion for a misspelled word. */
-export function suggestFor(spell: NSpell, word: string): string | undefined {
-  return suggestionsFor(spell, word, 1)[0];
+export function suggestFor(spell: NSpell, word: string) {
+  return suggestionsFor(spell, word, 1)[0] ?? null;
 }
 
 const PERSONAL_KEY = 'lumina.spell.words.v1';
 const PERSONAL_LIMIT = 500;
-let personal: Set<string> | undefined;
+let personal: Set<string> | null = null;
 let personalVersion = 0;
 const personalListeners = new Set<() => void>();
 
@@ -200,11 +205,11 @@ function subscribePersonal(listener: () => void) {
   return () => personalListeners.delete(listener);
 }
 
-/** The loaded Vietnamese speller (shared, not reloaded); undefined while loading or disabled. */
+/** The loaded Vietnamese speller (shared, not reloaded); unavailable while loading or disabled. */
 export function useSpeller(enabled = true) {
   const [spell, setSpell] = useState<NSpell>();
   useEffect(() => {
-    if (enabled && !spell) void load().then(setSpell, () => undefined);
+    if (enabled && !spell) void load().then(setSpell, () => {});
   }, [enabled, spell]);
   return spell;
 }
@@ -222,9 +227,11 @@ export function useVietnameseTypos(text: string, enabled = true) {
     const timer = setTimeout(() => {
       const found = findTypos(spell, text, 200);
       setTypos(
-        found.map((typo, index) =>
-          index < SUGGESTION_LIMIT ? { ...typo, suggestion: suggestFor(spell, typo.word) } : typo,
-        ),
+        found.map((typo, index) => {
+          if (index >= SUGGESTION_LIMIT) return typo;
+          const suggestion = suggestFor(spell, typo.word);
+          return suggestion ? { ...typo, suggestion } : typo;
+        }),
       );
     }, 250);
     return () => clearTimeout(timer);

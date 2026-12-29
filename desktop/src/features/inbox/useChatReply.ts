@@ -21,7 +21,7 @@ export function useChatReply(
       ? selected
       : null;
   const text = quotedText(draft, reply?.nativeId ? null : reply);
-  function start(chatMessageBase: ChatMessageBase, file?: { kind: string; filename: string }) {
+  function start(chatMessageBase: ChatMessageBase, file?: { kind: string; filename: string } | null) {
     const kind = file?.kind ?? chatMessageBase.kind;
     const voice = kind === 'file' && (file?.filename || chatMessageBase.text) === 'voice.m4a';
     const label = voice ? '[Thoại]' : kind === 'image' ? '[Ảnh]' : '[Tệp]';
@@ -34,10 +34,10 @@ export function useChatReply(
         : kind
           ? `${label} ${file?.filename || chatMessageBase.text}`.trim()
           : splitQuotedText(chatMessageBase.text)?.body.trim() || chatMessageBase.text,
-      nativeId: chatMessageBase.quotable ? chatMessageBase.id : undefined,
+      ...(chatMessageBase.quotable && { nativeId: chatMessageBase.id }),
     });
     input.current?.focus();
   }
-  const nativeQuote = reply?.nativeId ? { sender: reply.sender, text: reply.text } : undefined;
+  const nativeQuote = reply?.nativeId ? { sender: reply.sender, text: reply.text } : null;
   return { reply, text, start, nativeQuote, cancel: () => setSelected((old) => (old === selected ? null : old)) };
 }

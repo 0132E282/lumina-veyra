@@ -35,7 +35,7 @@ export function looksLikeAutomation(text: string) {
   );
 }
 
-export function planJob(command: string, target: string | undefined, now: Date) {
+export function planJob(command: string, target: string | null = null, now: Date) {
   return [
     'Bạn chọn sự kiện và hành động cho lệnh dưới đây. Chỉ trả về một đối tượng JSON, không lời dẫn.',
     'Sự kiện:',
@@ -50,11 +50,11 @@ export function planJob(command: string, target: string | undefined, now: Date) 
 }
 
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
-const word = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : undefined);
+const word = (value: unknown) => (typeof value === 'string' ? value.trim().slice(0, 80) : '');
 
-function when(plan: Record<string, unknown>): When | undefined {
+function when(plan: Record<string, unknown>): When | null {
   const time = String(plan.time ?? '');
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
   const date = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(plan.date ?? ''));
   if (date) return { time, date: new Date(Number(date[1]), Number(date[2]) - 1, Number(date[3])).toDateString() };
   const days = Array.isArray(plan.days)
@@ -63,34 +63,43 @@ function when(plan: Record<string, unknown>): When | undefined {
   return days.length ? { time, days: [...new Set(days)] } : { time };
 }
 
-/** undefined: không phải giao việc, hoặc AI trả về sai dạng. */
-export function parseJob(answer: string, command: string): Intent | undefined {
+/** Bỏ qua khi không phải giao việc, hoặc AI trả về sai dạng. */
+export function parseJob(answer: string, command: string): Intent | null {
   let plan: Record<string, unknown>;
   try {
     plan = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1));
   } catch {
-    return;
+    return null;
   }
-  const { event, action } = plan;
-  if (event === 'message' || event === 'mail') {
-    if (action === 'reply_message' && event === 'message') return { kind: 'reply', keyword: word(plan.keyword) };
-    if (action !== 'notify' && action !== 'summarize') return;
-    return {
-      kind: 'watch',
-      channel: event,
-      summarize: action === 'summarize',
-      from: word(plan.from),
-      keyword: word(plan.keyword),
-    };
-  }
-  const at = event === 'time' ? when(plan) : undefined;
-  if (!at) return;
+  const { event } = plan;
+  if (event === 'message' || event === 'mail') return eventIntent(event, plan);
+  const at = event === 'time' ? when(plan) : null;
+  return at ? timedIntent(plan.action, at, command) : null;
+}
+
+function eventIntent(event: 'mail' | 'message', plan: Record<string, unknown>): Intent | null {
+  const { action } = plan;
+  const keyword = word(plan.keyword);
+  const from = word(plan.from);
+  if (action === 'reply_message' && event === 'message') return { kind: 'reply', ...(keyword && { keyword }) };
+  if (action !== 'notify' && action !== 'summarize') return null;
+  return {
+    kind: 'watch',
+    channel: event,
+    summarize: action === 'summarize',
+    ...(from && { from }),
+    ...(keyword && { keyword }),
+  };
+}
+
+function timedIntent(action: unknown, at: When, command: string): Intent | null {
   if (action === 'send_message') return { kind: 'message', when: at };
   if (action === 'check') return { kind: 'check', when: at, ...(wantsWeb(command) && { web: true }) };
   if (action === 'publish_post') return { kind: 'post', when: at };
   if (action === 'draft_mail' || action === 'send_mail') {
     // Người nhận chỉ lấy từ chính câu lệnh, không nhận địa chỉ AI tự nghĩ ra.
     const emails = command.match(EMAIL) ?? [];
-    return emails.length ? { kind: 'mail', when: at, emails, send: action === 'send_mail' } : undefined;
+    if (emails.length) return { kind: 'mail', when: at, emails, send: action === 'send_mail' };
   }
+  return null;
 }

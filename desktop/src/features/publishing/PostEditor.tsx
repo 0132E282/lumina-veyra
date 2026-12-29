@@ -41,7 +41,7 @@ export function PostEditor({
         <VideoPicker videos={draft.videos} onChange={(videos) => onChange({ videos, status: 'Bản nháp' })} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-(--muted)">
-        <span className={over ? 'font-semibold text-(--danger)' : undefined}>
+        <span {...(over && { className: 'font-semibold text-(--danger)' })}>
           {formatCount(length)} / {formatCount(limit)} ký tự{over ? ' — vượt giới hạn' : ''}
         </span>
         <span className="m-0 min-h-[1em]" role="status">

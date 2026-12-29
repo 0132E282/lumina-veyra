@@ -1,5 +1,6 @@
+import { appConfig } from '../../shared/config.ts';
 import { createChannelPolling } from '@/features/inbox/channelPolling';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
+import { requestLuminaCli } from '@/shared/luminaCli';
 import {
   isSessionExpiredError,
   sortConversations,
@@ -35,8 +36,6 @@ type Model = {
   expired: Record<string, true>;
 };
 
-const LIST_MS = 30_000;
-const OPEN_MS = 10_000;
 const DESKTOP_ONLY = 'Kết nối LinkedIn cần ứng dụng Lumina desktop.';
 const modelStore = createStore<Model>('linkedin', {
   accounts: [],
@@ -175,7 +174,7 @@ export async function refreshLinkedInConversations(options: { manual?: boolean; 
 export const refreshAllLinkedIn = (options: { manual?: boolean } = {}) =>
   Promise.all(
     modelStore.get().accounts.map((account) => refreshLinkedInConversations({ ...options, accountId: account.id })),
-  ).then(() => undefined);
+  ).then(() => {});
 
 const messagesBusy = new Set<string>();
 async function loadMessages(accountId: string, conversationId: string, quiet: boolean, manual = false) {
@@ -244,8 +243,7 @@ export async function sendLinkedInText(accountId: string, conversationId: string
 // Polling runs only while at least one controller consumer is mounted (reference counted). Overlap is prevented by the busy sets.
 /** Returns the release function. */
 export const acquireLinkedInPolling = createChannelPolling({
-  listMs: LIST_MS,
-  openMs: OPEN_MS,
+  ...appConfig.inbox.polling.linkedin,
   refreshList: refreshAllLinkedIn,
   refreshOpen: function refreshOpenMessages() {
     const option = modelStore.get().open;

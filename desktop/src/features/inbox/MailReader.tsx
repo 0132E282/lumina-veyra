@@ -29,42 +29,8 @@ function MailCard({
   const info = message.mailInfo;
   const to = message.self ? info?.to || thread.name : accountName;
   const date = dateTime.format(new Date(toMs(message.timestamp)));
-  return (
-    <article className="rounded-xl border border-[#e4e7ec] bg-white px-[18px] py-3.5">
-      <header className="flex items-center gap-3">
-        <ConversationAvatar name={message.sender || thread.name} />
-        <div className="grid min-w-0 flex-1 gap-px">
-          <strong className="overflow-hidden text-sm text-ellipsis whitespace-nowrap text-[#101828]">
-            {message.self ? 'Bạn' : message.sender || thread.name}
-          </strong>
-          <small className="text-xs text-[#667085]">
-            <button
-              type="button"
-              className="group inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left text-inherit [font:inherit]"
-              aria-expanded={open}
-              onClick={() => setOpen(!open)}
-            >
-              Đến: {message.self ? to : 'tôi'}{' '}
-              <Icon
-                name="chevron"
-                size={12}
-                className="transition-transform duration-[120ms] group-aria-expanded:rotate-180"
-              />
-            </button>
-          </small>
-        </div>
-        <time className="text-xs text-[#667085]">{date}</time>
-      </header>
-      {open && (
-        <dl className="mt-2.5 mr-0 mb-0 ml-12 grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5 rounded-lg bg-[#f9fafb] px-3 py-2 text-xs text-[#475467] [overflow-wrap:anywhere] dark:bg-white/6 dark:text-[#d0d5dd] [&_dd]:m-0 [&_dt]:text-[#667085] dark:[&_dt]:text-[#98a2b3]">
-          <dt>Từ</dt>
-          <dd>{info?.from || message.sender}</dd>
-          <dt>Đến</dt>
-          <dd>{message.self ? to : info?.to || accountName}</dd>
-          <dt>Ngày</dt>
-          <dd>{date}</dd>
-        </dl>
-      )}
+  function renderMailBody() {
+    return (
       <div className="mt-3 border-t border-[#f2f4f7] pt-3 text-sm leading-[1.55] [overflow-wrap:anywhere] [&_p]:mb-2 [&_p]:whitespace-pre-wrap">
         {message.html ? (
           <MailHtmlFrame html={message.html} account={account} sender={message.self ? '' : (info?.from ?? '')} />
@@ -104,6 +70,45 @@ function MailCard({
           </ul>
         )}
       </div>
+    );
+  }
+  return (
+    <article className="rounded-xl border border-[#e4e7ec] bg-white px-[18px] py-3.5">
+      <header className="flex items-center gap-3">
+        <ConversationAvatar name={message.sender || thread.name} />
+        <div className="grid min-w-0 flex-1 gap-px">
+          <strong className="overflow-hidden text-sm text-ellipsis whitespace-nowrap text-[#101828]">
+            {message.self ? 'Bạn' : message.sender || thread.name}
+          </strong>
+          <small className="text-xs text-[#667085]">
+            <button
+              type="button"
+              className="group inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left text-inherit [font:inherit]"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              Đến: {message.self ? to : 'tôi'}{' '}
+              <Icon
+                name="chevron"
+                size={12}
+                className="transition-transform duration-[120ms] group-aria-expanded:rotate-180"
+              />
+            </button>
+          </small>
+        </div>
+        <time className="text-xs text-[#667085]">{date}</time>
+      </header>
+      {open && (
+        <dl className="mt-2.5 mr-0 mb-0 ml-12 grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5 rounded-lg bg-[#f9fafb] px-3 py-2 text-xs text-[#475467] [overflow-wrap:anywhere] dark:bg-white/6 dark:text-[#d0d5dd] [&_dd]:m-0 [&_dt]:text-[#667085] dark:[&_dt]:text-[#98a2b3]">
+          <dt>Từ</dt>
+          <dd>{info?.from || message.sender}</dd>
+          <dt>Đến</dt>
+          <dd>{message.self ? to : info?.to || accountName}</dd>
+          <dt>Ngày</dt>
+          <dd>{date}</dd>
+        </dl>
+      )}
+      {renderMailBody()}
     </article>
   );
 }

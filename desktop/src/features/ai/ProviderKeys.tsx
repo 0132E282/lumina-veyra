@@ -25,14 +25,14 @@ export type AIProvider = keyof typeof AI;
 export const aiIds = Object.keys(AI) as AIProvider[];
 
 export function ProviderKeys({ provider }: { provider?: AIProvider }) {
-  const [picked, setPicked] = useState(provider);
+  const [picked, setPicked] = useState<AIProvider | null>(provider ?? null);
   return picked ? (
     <>
       {!provider && (
         <button
           className="cursor-pointer self-start border-0 bg-transparent px-1.5 py-1 text-[15px] text-[#5d6575] dark:text-(--muted) [[data-settings-page]_&]:dark:text-(--ink)"
           type="button"
-          onClick={() => setPicked(undefined)}
+          onClick={() => setPicked(null)}
         >
           ← Công cụ AI
         </button>
@@ -85,6 +85,57 @@ function ProviderAccounts({ id }: { id: AIProvider }) {
     });
   }
   const locked = busy || ai.checking;
+  const cliLabels = { claude: 'Claude Code', codex: 'Codex' };
+  function renderProviderRow() {
+    return (
+      login &&
+      cli?.installed && (
+        <AccountRow
+          icon={icon}
+          name={cli.account?.email || cliLabels[login]}
+          detail={
+            cli.loggedIn
+              ? [
+                  cliLabels[login],
+                  cli.account?.plan?.replace(/^./, (character) => character.toUpperCase()),
+                  'Đã đăng nhập',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : 'Chưa đăng nhập'
+          }
+          extra={
+            cli.loggedIn && (
+              <small className="text-sm text-(--muted) [[data-settings-page]_&]:dark:text-(--ink)">
+                {ai.requests[sessionKey(login)] ?? 0} yêu cầu trong phiên ứng dụng này
+              </small>
+            )
+          }
+        >
+          {cli.loggedIn ? (
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={busy}
+              onClick={() => void update(() => invoke<void>('open_personal_service', { service: login + '_usage' }))}
+            >
+              Xem hạn mức ↗
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={!!ai.loggingIn}
+              onClick={() => void loginProvider(login)}
+            >
+              {ai.loggingIn === login ? 'Đang chờ…' : 'Đăng nhập'}
+            </button>
+          )}
+        </AccountRow>
+      )
+    );
+  }
+
   return (
     <AccountManager
       icon={icon}
@@ -141,53 +192,7 @@ function ProviderAccounts({ id }: { id: AIProvider }) {
               </button>
             </form>
           )}
-          {login && cli?.installed && (
-            <AccountRow
-              icon={icon}
-              name={cli.account?.email || (login === 'claude' ? 'Claude Code' : 'Codex')}
-              detail={
-                cli.loggedIn
-                  ? [
-                      login === 'claude' ? 'Claude Code' : 'Codex',
-                      cli.account?.plan?.replace(/^./, (character) => character.toUpperCase()),
-                      'Đã đăng nhập',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')
-                  : 'Chưa đăng nhập'
-              }
-              extra={
-                cli.loggedIn && (
-                  <small className="text-sm text-(--muted) [[data-settings-page]_&]:dark:text-(--ink)">
-                    {ai.requests[sessionKey(login)] ?? 0} yêu cầu trong phiên ứng dụng này
-                  </small>
-                )
-              }
-            >
-              {cli.loggedIn && (
-                <button
-                  type="button"
-                  className={secondaryButton}
-                  disabled={busy}
-                  onClick={() =>
-                    void update(() => invoke<void>('open_personal_service', { service: login + '_usage' }))
-                  }
-                >
-                  Xem hạn mức ↗
-                </button>
-              )}
-              {!cli.loggedIn && (
-                <button
-                  type="button"
-                  className={secondaryButton}
-                  disabled={!!ai.loggingIn}
-                  onClick={() => void loginProvider(login)}
-                >
-                  {ai.loggingIn === login ? 'Đang chờ…' : 'Đăng nhập'}
-                </button>
-              )}
-            </AccountRow>
-          )}
+          {renderProviderRow()}
           {source === 'env' && <AccountRow icon={icon} name="Token môi trường" detail="Ưu tiên theo cấu hình máy" />}
           {source === 'session' && (
             <AccountRow icon={icon} name="Token trình duyệt" detail="Chỉ dùng trong tab này">

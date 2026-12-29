@@ -1,4 +1,4 @@
-// Chữ hiện trên giao diện: gợi ý nhanh, câu hỏi có sẵn và yêu cầu soạn trả lời. Phần dặn AI nằm ở CLI (cli/src/prompts).
+// Chữ hiện trên giao diện: gợi ý nhanh, câu hỏi có sẵn và yêu cầu soạn trả lời. Phần dặn AI nằm ở CLI (cli/src/services/prompts).
 
 /** Gợi ý nhanh khi màn hình hiện tại không đăng ký gợi ý riêng. */
 export const GENERIC_QUICK_PROMPTS = ['Tóm tắt nội dung đang hiển thị', 'Gợi ý bước tiếp theo'];

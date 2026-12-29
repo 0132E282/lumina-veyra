@@ -91,12 +91,65 @@ const SHELL_TOKEN =
 const CODE_TOKEN =
   /(\/\/.*$|#(?=\s).*$|\/\*[\s\S]*?\*\/|--\s.*$)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|(\$[A-Za-z_]\w*)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][\w]*)(\s*\()?/gm;
 
+type PushToken = (text: string, className?: string) => void;
+
+function shellWordColor(text: string, expectCommand: boolean) {
+  if (text.startsWith('.')) return colors.variable;
+  return expectCommand ? colors.command : '';
+}
+
+const shellTokens: Record<number, (text: string, expectCommand: boolean, push: PushToken) => boolean> = {
+  1: (text, expectCommand, push) => {
+    push(text, colors.comment);
+    return expectCommand;
+  },
+  2: (text, _, push) => {
+    push(text, colors.string);
+    return false;
+  },
+  3: (text, _, push) => {
+    push(text, colors.variable);
+    return text === '$(';
+  },
+  4: (text, _, push) => {
+    const lead = text.length - text.trimStart().length;
+    push(text.slice(0, lead));
+    push(text.slice(lead), colors.option);
+    return false;
+  },
+  5: (text, _, push) => {
+    push(text);
+    return true;
+  },
+  6: (text, expectCommand, push) => {
+    push(text, shellWordColor(text, expectCommand));
+    return false;
+  },
+  7: (text, expectCommand, push) => {
+    push(text, colors.number);
+    return expectCommand;
+  },
+};
+
+const genericTokenColors = [colors.comment, colors.string, colors.variable, colors.number];
+function pushGenericToken(match: RegExpMatchArray, push: PushToken) {
+  const [, , , , , word, call] = match;
+  if (word) {
+    const wordColor = call ? colors.call : '';
+    push(word, KEYWORDS.has(word.toLowerCase()) ? colors.keyword : wordColor);
+    push(call ?? '');
+    return;
+  }
+  const kind = match.findIndex((value, index) => index > 0 && Boolean(value));
+  push(match[0], genericTokenColors[kind - 1] ?? '');
+}
+
 function shellLine(line: string, key: string): ReactNode[] {
   const out: ReactNode[] = [];
   let expectCommand = true,
     cursor = 0,
     count = 0;
-  const push = (text: string, className?: string) => {
+  const push = (text: string, className = '') => {
     if (text)
       out.push(
         className ? (
@@ -112,29 +165,9 @@ function shellLine(line: string, key: string): ReactNode[] {
     const index = match.index ?? 0;
     push(line.slice(cursor, index));
     cursor = index + match[0].length;
-    const [text, comment, string, variable, option, operator, word, number] = match;
-    if (comment) push(text, colors.comment);
-    else if (string) {
-      push(text, colors.string);
-      expectCommand = false;
-    } else if (variable) {
-      push(text, colors.variable);
-      expectCommand = text === '$(';
-    } else if (option) {
-      const lead = text.length - text.trimStart().length;
-      push(text.slice(0, lead));
-      push(text.slice(lead), colors.option);
-      expectCommand = false;
-    } else if (operator) {
-      push(text);
-      expectCommand = true;
-    } else if (word) {
-      push(
-        text,
-        expectCommand && !text.startsWith('.') ? colors.command : text.startsWith('.') ? colors.variable : undefined,
-      );
-      expectCommand = false;
-    } else if (number) push(text, colors.number);
+    const kind = match.findIndex((value, group) => group > 0 && Boolean(value));
+    const renderToken = shellTokens[kind];
+    if (renderToken) expectCommand = renderToken(match[0], expectCommand, push);
   }
   push(line.slice(cursor));
   return out;
@@ -144,7 +177,7 @@ function generic(code: string): ReactNode[] {
   const out: ReactNode[] = [];
   let cursor = 0,
     count = 0;
-  const push = (text: string, className?: string) => {
+  const push = (text: string, className = '') => {
     if (text)
       out.push(
         className ? (
@@ -160,15 +193,7 @@ function generic(code: string): ReactNode[] {
     const index = match.index ?? 0;
     push(code.slice(cursor, index));
     cursor = index + match[0].length;
-    const [text, comment, string, variable, number, word, call] = match;
-    if (comment) push(text, colors.comment);
-    else if (string) push(text, colors.string);
-    else if (variable) push(text, colors.variable);
-    else if (number) push(text, colors.number);
-    else if (word) {
-      push(word, KEYWORDS.has(word.toLowerCase()) ? colors.keyword : call ? colors.call : undefined);
-      push(call ?? '');
-    } else push(text);
+    pushGenericToken(match, push);
   }
   push(code.slice(cursor));
   return out;

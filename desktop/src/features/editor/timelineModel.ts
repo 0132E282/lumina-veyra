@@ -238,12 +238,27 @@ function sceneDurationMs(scene: SceneClip): number {
   return Math.max(MIN_ITEM_MS, Math.round(scene.durationSeconds * 1000));
 }
 
+function indexSceneChanges(placedIds: readonly string[], scenes: readonly SceneClip[]) {
+  const placed = new Set(placedIds);
+  const sceneIds = new Set<string>();
+  const withVideo = new Set<string>();
+  const fresh: SceneClip[] = [];
+  const freshIds: string[] = [];
+  for (const scene of scenes) {
+    sceneIds.add(scene.id);
+    if (!scene.video) continue;
+    withVideo.add(scene.id);
+    if (!placed.has(scene.id)) {
+      fresh.push(scene);
+      freshIds.push(scene.id);
+    }
+  }
+  return { withVideo, fresh, freshIds, pruned: placedIds.filter((id) => sceneIds.has(id)) };
+}
+
 /** Append scenes that have a video and were never placed; drop items whose scene or video is gone. */
 export function syncScenes(timeline: Timeline, scenes: readonly SceneClip[]): Timeline {
-  const withVideo = new Map(scenes.filter((scene) => scene.video).map((scene) => [scene.id, scene]));
-  const placed = new Set(timeline.placedSceneIds);
-  const fresh = scenes.filter((scene) => scene.video && !placed.has(scene.id));
-  const pruned = timeline.placedSceneIds.filter((id) => scenes.some((scene) => scene.id === id));
+  const { withVideo, fresh, pruned, freshIds } = indexSceneChanges(timeline.placedSceneIds, scenes);
   const hasStale = timeline.tracks.some((track) =>
     track.items.some((item) => item.kind === 'video' && !withVideo.has(item.sceneId)),
   );
@@ -261,7 +276,7 @@ export function syncScenes(timeline: Timeline, scenes: readonly SceneClip[]): Ti
     }
     return { kind: 'video', items };
   });
-  return { ...timeline, tracks, placedSceneIds: [...pruned, ...fresh.map((scene) => scene.id)] };
+  return { ...timeline, tracks, placedSceneIds: [...pruned, ...freshIds] };
 }
 
 /** Lazy migration: an old project has only scenes, so build the timeline from them. */

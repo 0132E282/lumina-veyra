@@ -54,7 +54,7 @@ export function parseAgent(raw: string | null): AgentProfile {
   };
 }
 
-let cached: { raw: string | null; profile: AgentProfile } | undefined;
+let cached: { raw: string | null; profile: AgentProfile } | null = null;
 export function agentProfile(): AgentProfile {
   const raw = localStorage.getItem(KEY);
   if (cached?.raw !== raw) cached = { raw, profile: parseAgent(raw) };

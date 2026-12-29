@@ -14,7 +14,7 @@ import { mentionsAccount } from '@/features/inbox/unread-count';
 import { bubbleForIncoming } from '@/features/inbox/popup-chats';
 import { isPersonalAccountId } from '@/features/messenger/helpers.mjs';
 import type { JsonObject } from '@/shared/json';
-import { invoke as cliInvoke } from '@/features/ai/cliBridge';
+import { invoke as cliInvoke } from '@/shared/cliBridge';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState } from 'react';
 
@@ -33,7 +33,7 @@ const publish = (event: JsonObject) => {
   void cliInvoke('events_publish', { event }).catch(() => {});
 };
 /** Group message (scope unset = "mentions"): only a text with "@<account name>" counts. Without a known name we cannot tell, so it still notifies. */
-export function groupNoticeAllowed(scope: string | undefined, text: string, accountName?: string | null) {
+export function groupNoticeAllowed(scope: string | null = null, text: string, accountName?: string | null) {
   const name = accountName?.trim();
   if (scope === 'all' || !name || name.length < 2) return true;
   return mentionsAccount(text, name);
@@ -43,7 +43,7 @@ const notify = (
   eventId: string,
   sender: string,
   text: string,
-  avatar?: string,
+  avatar?: string | null,
   target?: OpenConversationTarget,
 ) => {
   void invoke('notifications_message', {
@@ -56,15 +56,56 @@ const notify = (
   }).catch(() => {});
 };
 
-// Feeds the live WebSocket (cli/src/feed.rs) with what the inbox already knows about every channel. Personal Messenger is published natively.
+type FeedChannel = 'messenger' | 'mail' | 'linkedin' | 'discord';
+
+function rankedThreads(rows: ChannelThread[]) {
+  return firstRanked(rows, 60, (left, right) => right.timestamp - left.timestamp).map((thread) => ({
+    id: thread.id,
+    accountId: thread.accountId,
+    name: thread.name,
+    preview: cleanCallText(thread.preview),
+    timestamp: thread.timestamp,
+    unread: !!thread.unread,
+  }));
+}
+
+function incomingThread(channel: FeedChannel, thread: ChannelThread, owner: string) {
+  notify(owner, `${thread.id}:${thread.timestamp}`, thread.name, cleanCallText(thread.preview), null, {
+    channel,
+    accountId: thread.accountId,
+    threadId: thread.id,
+    ...(thread.group ? { group: true } : {}),
+  });
+  if (channel === 'messenger')
+    bubbleForIncoming('messenger', {
+      key: `messenger:${thread.accountId}:${thread.id}`,
+      channel: 'messenger',
+      name: thread.name,
+      ...(thread.avatar ? { avatar: thread.avatar } : {}),
+      threadId: thread.id,
+      accountId: thread.accountId,
+      group: !!thread.group,
+    });
+}
+function latestZaloMessages(messages: ZaloMessage[], account: (message: ZaloMessage) => string) {
+  const last = new Map<string, ZaloMessage>();
+  for (const message of messages) {
+    const key = `${account(message)}:${message.group ? 'g' : 'u'}:${message.threadId}`;
+    const prev = last.get(key);
+    if (!prev || toMs(message.timestamp) >= toMs(prev.timestamp)) last.set(key, message);
+  }
+  return last;
+}
+
+// Feeds the live WebSocket (cli/src/services/feed.rs) with what the inbox already knows about every channel. Personal Messenger is published natively.
 export function useChannelEventFeed(
   controllers: Record<'messenger' | 'mail' | 'linkedin' | 'discord', ChannelController>,
   zalo: {
     messages: ZaloMessage[];
     accountId: string | null;
     threadName: (message: ZaloMessage) => string;
-    accountName?: (accountId: string) => string | null | undefined;
-    threadAvatar?: (message: ZaloMessage) => string | undefined;
+    accountName?: (accountId: string) => string | null;
+    threadAvatar?: (message: ZaloMessage) => string | null;
   },
 ) {
   const sent = useRef(new Map<string, string>());
@@ -76,6 +117,27 @@ export function useChannelEventFeed(
   useEffect(() => {
     applyNotificationSettings(loadNotificationSettings());
   }, []);
+
+  function notifyNewThreads(channel: FeedChannel, rows: ChannelThread[]) {
+    const accounts = new Set<string>();
+    for (const thread of rows) {
+      const key = `${channel}|${thread.accountId}`;
+      accounts.add(key);
+      const owner = channel === 'discord' ? `discord:personal:${thread.accountId}` : `${channel}:${thread.accountId}`;
+      const id = `${key}|${thread.id}`,
+        before = stamps.current.get(id);
+      if (
+        primed.current.has(key) &&
+        thread.unread &&
+        (channel === 'mail' || !chatMuted(owner, thread.id)) &&
+        (before == null ? thread.timestamp >= mountedAt.current : thread.timestamp > before)
+      ) {
+        incomingThread(channel, thread, owner);
+      }
+      stamps.current.set(id, thread.timestamp);
+    }
+    for (const key of accounts) primed.current.add(key);
+  }
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -89,48 +151,8 @@ export function useChannelEventFeed(
         channel === 'messenger'
           ? controller.threads.filter((thread: ChannelThread) => !isPersonalAccountId(thread.accountId))
           : controller.threads;
-      const threads = firstRanked(rows, 60, (left, right) => right.timestamp - left.timestamp).map((thread) => ({
-        id: thread.id,
-        accountId: thread.accountId,
-        name: thread.name,
-        preview: cleanCallText(thread.preview),
-        timestamp: thread.timestamp,
-        unread: !!thread.unread,
-      }));
-      // A thread that is unread and newer than the last time we looked carries a new incoming message.
-      const accounts = new Set<string>();
-      for (const thread of rows) {
-        const key = `${channel}|${thread.accountId}`;
-        accounts.add(key);
-        const owner = channel === 'discord' ? `discord:personal:${thread.accountId}` : `${channel}:${thread.accountId}`;
-        const id = `${key}|${thread.id}`,
-          before = stamps.current.get(id);
-        if (
-          primed.current.has(key) &&
-          thread.unread &&
-          (channel === 'mail' || !chatMuted(owner, thread.id)) &&
-          (before === undefined ? thread.timestamp >= mountedAt.current : thread.timestamp > before)
-        ) {
-          notify(owner, `${thread.id}:${thread.timestamp}`, thread.name, cleanCallText(thread.preview), undefined, {
-            channel,
-            accountId: thread.accountId,
-            threadId: thread.id,
-            ...(thread.group ? { group: true } : {}),
-          });
-          if (channel === 'messenger')
-            bubbleForIncoming('messenger', {
-              key: `messenger:${thread.accountId}:${thread.id}`,
-              channel: 'messenger',
-              name: thread.name,
-              ...(thread.avatar ? { avatar: thread.avatar } : {}),
-              threadId: thread.id,
-              accountId: thread.accountId,
-              group: !!thread.group,
-            });
-        }
-        stamps.current.set(id, thread.timestamp);
-      }
-      for (const key of accounts) primed.current.add(key);
+      const threads = rankedThreads(rows);
+      notifyNewThreads(channel, rows);
       const json = JSON.stringify(threads);
       if ((sent.current.get(channel) ?? '[]') === json) continue;
       sent.current.set(channel, json);
@@ -141,12 +163,7 @@ export function useChannelEventFeed(
   useEffect(() => {
     if (!isTauri()) return;
     const account = (message: ZaloMessage) => message.accountId ?? zalo.accountId ?? 'current';
-    const last = new Map<string, ZaloMessage>();
-    for (const message of zalo.messages) {
-      const key = `${account(message)}:${message.group ? 'g' : 'u'}:${message.threadId}`;
-      const prev = last.get(key);
-      if (!prev || toMs(message.timestamp) >= toMs(prev.timestamp)) last.set(key, message);
-    }
+    const last = latestZaloMessages(zalo.messages, account);
     const threads = firstRanked(last.values(), 60, (left, right) => toMs(right.timestamp) - toMs(left.timestamp)).map(
       (message) => ({
         id: message.threadId,

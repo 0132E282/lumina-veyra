@@ -3,11 +3,12 @@ export type Place = { address: string; lat?: number; lng?: number; name?: string
 const KEY = 'lumina.place';
 
 /** Nhận “10.77, 106.70” hoặc link Google Maps (…@10.77,106.70 / ?q=10.77,106.70). */
-export function parseCoords(text: string): { lat: number; lng: number } | undefined {
+export function parseCoords(text: string) {
   const found = /(?:^|[\s@=:(])(-?\d{1,2}\.\d{3,})\s*(?:,|%2C)\s*(-?\d{1,3}\.\d{3,})/i.exec(text);
   const lat = Number(found?.[1]);
   const lng = Number(found?.[2]);
   if (found && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng };
+  return null;
 }
 
 /** “vị trí của tôi”, “định vị”, “toạ độ 10.77, 106.70”: câu chỉ nói về vị trí. */
@@ -16,7 +17,7 @@ export const asksPlace = (text: string) =>
     text.normalize('NFC'),
   );
 
-export function savedPlace(storage: Pick<Storage, 'getItem'> = localStorage): Place | undefined {
+export function savedPlace(storage: Pick<Storage, 'getItem'> = localStorage): Place | null {
   try {
     const value = JSON.parse(storage.getItem(KEY) || 'null');
     if (
@@ -25,18 +26,19 @@ export function savedPlace(storage: Pick<Storage, 'getItem'> = localStorage): Pl
     )
       return value;
   } catch {
-    return;
+    return null;
   }
+  return null;
 }
 
-export function savePlace(place: Place | undefined) {
-  if (place && (place.address || place.name || place.phone || place.time || place.lat !== undefined))
+export function savePlace(place: Place | null = null) {
+  if (place && (place.address || place.name || place.phone || place.time || place.lat != null))
     localStorage.setItem(KEY, JSON.stringify(place));
   else localStorage.removeItem(KEY);
 }
 
 export const placeText = ({ address, lat, lng, time }: Place) =>
-  [address, lat !== undefined && `(${lat.toFixed(5)}, ${lng!.toFixed(5)})`, time && `· giao lúc ${time}`]
+  [address, lat != null && `(${lat.toFixed(5)}, ${lng!.toFixed(5)})`, time && `· giao lúc ${time}`]
     .filter(Boolean)
     .join(' ');
 

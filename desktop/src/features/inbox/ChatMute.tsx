@@ -9,25 +9,29 @@ const minutes = [15, 30, 60, 480, 1440];
 const timeButton =
   'h-10 rounded-[9px] border border-(--line) bg-(--surface) text-sm! text-inherit! hover:bg-(--blue-soft) hover:text-(--blue)!';
 
-export function ChatMute({ scope }: { scope: string }) {
+function muteScope(scope: string) {
   // Zalo's combined inbox prefixes other accounts' thread IDs with the owner.
   const [account, thread] = JSON.parse(scope) as [string, string];
   const prefix = account.slice(5) + ':';
-  const key =
-    account.startsWith('zalo:') && thread.startsWith(prefix)
-      ? JSON.stringify([account, thread.slice(prefix.length)])
-      : scope;
+  return account.startsWith('zalo:') && thread.startsWith(prefix)
+    ? JSON.stringify([account, thread.slice(prefix.length)])
+    : scope;
+}
+
+function muteTitle(until: number | null) {
+  if (until === 0) return 'Đã tắt đến khi bật lại';
+  if (!until) return 'Tắt thông báo';
+  return 'Đã tắt đến ' + new Date(until).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+export function ChatMute({ scope }: { scope: string }) {
+  const key = muteScope(scope);
   const dialog = useRef<HTMLDialogElement>(null);
   const [until, update] = useState(() => muteUntil(key));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const muted = until !== undefined;
-  const title =
-    until === 0
-      ? 'Đã tắt đến khi bật lại'
-      : until
-        ? 'Đã tắt đến ' + new Date(until).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })
-        : 'Tắt thông báo';
+  const muted = until != null;
+  const title = muteTitle(until);
 
   useEffect(() => {
     if (!until) return;
@@ -47,7 +51,7 @@ export function ChatMute({ scope }: { scope: string }) {
   }, [key, until]);
 
   async function save(end?: number) {
-    if (end !== undefined && end !== 0 && !(end > Date.now())) {
+    if (end != null && end !== 0 && !(end > Date.now())) {
       setError('Hãy chọn thời điểm trong tương lai.');
       return;
     }

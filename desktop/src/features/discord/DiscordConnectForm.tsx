@@ -1,7 +1,7 @@
 import { ui } from '@/components/ui';
 import { openDiscordPersonal } from '@/features/discord/Discord';
 import { connectPersonal } from '@/features/messenger/MessengerConnectForm';
-import { listen } from '@/features/ai/cliBridge';
+import { listen } from '@/shared/cliBridge';
 import { useEffect, useState } from 'react';
 
 // Personal accounts only: Lumina never sees a password or token, each account signs in inside its own discord.com window.

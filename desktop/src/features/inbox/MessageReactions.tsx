@@ -94,17 +94,17 @@ export function MessageReactions({
   }
 
   const label = action === 'unlike' ? 'Bỏ thích' : action === 'like' ? 'Thích' : 'Thả cảm xúc';
-  return (
-    <>
+  function renderReactionSummary() {
+    return (
       <button
         type="button"
         ref={trigger}
         className={triggerBase + ' ' + triggerPlace(own, media)}
-        data-liked={action === 'unlike' ? '' : undefined}
-        data-visible={display.size || busy || error || position ? '' : undefined}
+        {...(action === 'unlike' && { 'data-liked': '' })}
+        {...((display.size || busy || error || position) && { 'data-visible': '' })}
         aria-label={label}
         aria-expanded={!!position}
-        aria-haspopup={action === 'open' ? 'true' : undefined}
+        {...(action === 'open' && { 'aria-haspopup': 'true' })}
         disabled={busy}
         title={label}
         onClick={(event) => {
@@ -135,6 +135,11 @@ export function MessageReactions({
           <Icon name="thumb" size={15} />
         )}
       </button>
+    );
+  }
+  return (
+    <>
+      {renderReactionSummary()}
       {error && (
         <span className="block rounded-[5px] bg-white px-1.5 py-[3px] text-xs text-[#b91c1c]" role="alert">
           Không thể thả cảm xúc

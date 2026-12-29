@@ -1,8 +1,9 @@
+import { appConfig } from '../../shared/config.ts';
 import { SHOPS } from '@/features/chat/shopping';
 import { confirmDialog } from '@/shared/confirm';
 import { ui } from '@/components/ui';
 import { LogoutButton } from '@/features/settings/LogoutButton';
-import { invoke as cliInvoke } from '@/features/ai/cliBridge';
+import { invoke as cliInvoke } from '@/shared/cliBridge';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 const row =
@@ -15,8 +16,8 @@ const info =
   'grid min-w-0 flex-[1_1_175px] gap-[5px] [overflow-wrap:anywhere] [&_strong]:text-[17px] [&_strong]:text-[#101828] [&_strong]:[overflow-wrap:anywhere] dark:[&_strong]:text-(--ink) [&_span]:flex [&_span]:items-center [&_span]:gap-[7px] [&_span]:text-[15px] [&_span]:text-[#475467] [&_span]:[overflow-wrap:anywhere] dark:[&_span]:text-(--ink) [&_small]:text-sm [&_small]:text-[#667085] dark:[&_small]:text-(--muted) [&_i]:size-2 [&_i]:rounded-full [&_i]:bg-[#98a2b3] [&_i.connected]:bg-[#12b76a] [&_.ai-usage]:text-sm [&_.ai-usage]:text-(--muted) dark:[&_.ai-usage]:text-(--ink)';
 // Shopee/ShopeeFood mở bằng trình duyệt mặc định (Shopee chặn Trình duyệt Lumina ở trang xác minh); app không đọc được phiên đó.
 const EXTERNAL_SITES: Record<string, string> = {
-  shopee: 'https://shopee.vn/',
-  shopeefood: 'https://shopeefood.vn/',
+  shopee: appConfig.urls.shopeeHome,
+  shopeefood: appConfig.urls.shopeeFoodHome,
 };
 // Nút chính trong thanh công cụ.
 const toolBtn =
@@ -73,6 +74,8 @@ type WebProfile = {
   id: string;
   name: string;
   loggedOut?: boolean;
+  loginConfirmed?: boolean;
+  mcpLoginConfirmed?: boolean;
   playwright?: boolean;
   instagramVerified?: boolean;
   account?: { name: string; at: number };
@@ -115,6 +118,7 @@ export function AccountManager({
   const [error, setError] = useState('');
   const [link, setLink] = useState<{ id: string; code: string } | null>(null);
   const [opening, setOpening] = useState(false);
+  const [loginConfirmationId, setLoginConfirmationId] = useState<string | null>(null);
   const openingRef = useRef(false);
   const pendingProfile = useRef<{ id: string; name: string } | null>(null);
   const [instagramCheck, setInstagramCheck] = useState<{ id: string; name: string } | null>(null);
@@ -123,12 +127,18 @@ export function AccountManager({
   >('idle');
   const instagramVersion = useRef(0);
   const input = useRef<HTMLInputElement>(null);
+  const usesShoppingMcp = service === 'tiktok' || service === 'tiktokshop';
+  const confirmationField = usesShoppingMcp ? 'mcpLoginConfirmed' : 'loginConfirmed';
+  const isShop = !usesShoppingMcp && service in SHOPS;
+  const external = Object.hasOwn(EXTERNAL_SITES, service);
+  const usesServiceProfile = !isShop && !external && service !== 'messenger';
   useEffect(() => {
     if (form) input.current?.focus();
   }, [form]);
   function store(rows: WebProfile[]) {
     try {
       localStorage.setItem(key, JSON.stringify(rows));
+      if (usesShoppingMcp) window.dispatchEvent(new Event('lumina-shopping-profiles-changed'));
       setProfiles(rows);
       return true;
     } catch {
@@ -141,47 +151,53 @@ export function AccountManager({
     let active = true;
     let busy = false;
     const version = instagramVersion.current;
+    function confirmInstagramSession(instagramCheck: { id: string; name: string }) {
+      const rows = readProfiles(key);
+      const existing = rows.some((row) => row.id === instagramCheck.id);
+      const next = existing
+        ? rows.map((row) =>
+            row.id === instagramCheck.id ? { ...row, instagramVerified: true, loggedOut: false } : row,
+          )
+        : [...rows, { ...instagramCheck, instagramVerified: true }];
+      if (store(next)) {
+        pendingProfile.current = null;
+        setInstagramStatus('idle');
+        setInstagramCheck(null);
+      }
+    }
+    function rejectInstagramSession(instagramCheck: { id: string }) {
+      const rows = readProfiles(key);
+      const wasConfirmed = rows.some((row) => row.id === instagramCheck.id && (row.instagramVerified || row.loggedOut));
+      if (rows.some((row) => row.id === instagramCheck.id && row.instagramVerified))
+        store(
+          rows.map((row) =>
+            row.id === instagramCheck.id ? { ...row, instagramVerified: false, loggedOut: true } : row,
+          ),
+        );
+      setInstagramStatus(wasConfirmed ? 'login_required' : 'waiting');
+    }
+    function applyInstagramStatus(status: string, profile: { id: string; name: string }) {
+      const actions = new Map<string, () => void>([
+        ['authenticated', () => confirmInstagramSession(profile)],
+        ['login_required', () => rejectInstagramSession(profile)],
+        ['waiting', () => setInstagramStatus('waiting')],
+        ['closed', () => finishInstagramCheck('closed')],
+      ]);
+      const action = actions.get(status);
+      if (action) action();
+      else finishInstagramCheck('unverified');
+    }
+    function finishInstagramCheck(status: 'closed' | 'unverified') {
+      setInstagramStatus(status);
+      setInstagramCheck(null);
+    }
     async function check() {
       if (busy || !instagramCheck) return;
       busy = true;
       try {
         const status = await invoke<string>('instagram_profile_status', { id: instagramCheck.id });
         if (!active || version !== instagramVersion.current) return;
-        if (status === 'authenticated') {
-          const rows = readProfiles(key);
-          const existing = rows.some((row) => row.id === instagramCheck.id);
-          const next = existing
-            ? rows.map((row) =>
-                row.id === instagramCheck.id ? { ...row, instagramVerified: true, loggedOut: false } : row,
-              )
-            : [...rows, { ...instagramCheck, instagramVerified: true }];
-          if (store(next)) {
-            pendingProfile.current = null;
-            setInstagramStatus('idle');
-            setInstagramCheck(null);
-          }
-        } else if (status === 'closed') {
-          setInstagramStatus('closed');
-          setInstagramCheck(null);
-        } else if (status === 'login_required') {
-          const rows = readProfiles(key);
-          const wasConfirmed = rows.some(
-            (row) => row.id === instagramCheck.id && (row.instagramVerified || row.loggedOut),
-          );
-          if (rows.some((row) => row.id === instagramCheck.id && row.instagramVerified))
-            store(
-              rows.map((row) =>
-                row.id === instagramCheck.id ? { ...row, instagramVerified: false, loggedOut: true } : row,
-              ),
-            );
-          setInstagramStatus(wasConfirmed ? 'login_required' : 'waiting');
-        } else {
-          if (status === 'waiting') setInstagramStatus('waiting');
-          else {
-            setInstagramStatus('unverified');
-            setInstagramCheck(null);
-          }
-        }
+        applyInstagramStatus(status, instagramCheck);
       } catch {
         if (active && version === instagramVersion.current) {
           setInstagramStatus('unverified');
@@ -198,6 +214,43 @@ export function AccountManager({
       clearInterval(timer);
     };
   }, [instagramCheck, key, service]);
+  async function launchProfileWindow(id: string, playwright: boolean, targetService: string) {
+    // The Lumina browser profile is run by the CLI; web view profiles need the native app.
+    if (targetService === 'messenger' && playwright) await cliInvoke('messenger_web_profile_open', { id });
+    else if (usesShoppingMcp && targetService === service)
+      await cliInvoke('shop_mcp_open', { shop: service, accountId: id });
+    else if (Object.hasOwn(EXTERNAL_SITES, targetService))
+      await invoke('open_external_link', { url: EXTERNAL_SITES[targetService] });
+    // Sàn mua sắm đăng nhập trong Trình duyệt Lumina để trợ lý thao tác được trên đúng tài khoản.
+    else if (targetService in SHOPS) await cliInvoke('shop_browser_open', { shop: targetService, id });
+    else await invoke('open_service_profile', { service: targetService, id, playwright });
+  }
+  function updateLoginConfirmation(id: string, targetService: string) {
+    if (usesServiceProfile && service !== 'instagram' && targetService === service) {
+      const rows = readProfiles(key).map((row) =>
+        row.id === id ? { ...row, [confirmationField]: false, loggedOut: false } : row,
+      );
+      if (!store(rows)) return false;
+      setLoginConfirmationId(id);
+    } else if (
+      !usesServiceProfile &&
+      service !== 'instagram' &&
+      profiles.some((row) => row.id === id && row.loggedOut)
+    ) {
+      store(profiles.map((row) => (row.id === id ? { ...row, loggedOut: false } : row)));
+    }
+    return true;
+  }
+  function beginInstagramCheck(id: string) {
+    if (service === 'instagram') {
+      const profile =
+        pendingProfile.current?.id === id ? pendingProfile.current : readProfiles(key).find((row) => row.id === id);
+      if (profile) {
+        setInstagramStatus('waiting');
+        setInstagramCheck({ id: profile.id, name: profile.name });
+      }
+    }
+  }
   async function open(id: string, playwright = false, targetService = service): Promise<boolean> {
     if (openingRef.current) return false;
     if (service === 'instagram') {
@@ -209,24 +262,9 @@ export function AccountManager({
     setOpening(true);
     setError('');
     try {
-      // The Lumina browser profile is run by the CLI; web view profiles need the native app.
-      if (targetService === 'messenger' && playwright) await cliInvoke('messenger_web_profile_open', { id });
-      else if (targetService in EXTERNAL_SITES)
-        await invoke('open_external_link', { url: EXTERNAL_SITES[targetService] });
-      // Sàn mua sắm đăng nhập trong Trình duyệt Lumina để trợ lý thao tác được trên đúng tài khoản.
-      else if (targetService in SHOPS) await cliInvoke('shop_browser_open', { shop: targetService, id });
-      else await invoke('open_service_profile', { service: targetService, id, playwright });
-      if (service !== 'instagram' && profiles.some((row) => row.id === id && row.loggedOut)) {
-        store(profiles.map((row) => (row.id === id ? { ...row, loggedOut: false } : row)));
-      }
-      if (service === 'instagram') {
-        const profile =
-          pendingProfile.current?.id === id ? pendingProfile.current : readProfiles(key).find((row) => row.id === id);
-        if (profile) {
-          setInstagramStatus('waiting');
-          setInstagramCheck({ id: profile.id, name: profile.name });
-        }
-      }
+      await launchProfileWindow(id, playwright, targetService);
+      if (!updateLoginConfirmation(id, targetService)) return false;
+      beginInstagramCheck(id);
       return true;
     } catch (error) {
       setError(typeof error === 'string' && error ? error : 'Không mở được cửa sổ đăng nhập. Hãy thử lại.');
@@ -256,8 +294,6 @@ export function AccountManager({
     while (used.has(`hồ sơ instagram ${number}`)) number++;
     void createProfile(pendingProfile.current?.name ?? `Hồ sơ Instagram ${number}`);
   }
-  const isShop = service in SHOPS;
-  const external = service in EXTERNAL_SITES;
   function saveName() {
     const next = renaming?.name.trim();
     if (!renaming || !next) return;
@@ -282,9 +318,118 @@ export function AccountManager({
     while (used.has(`Tài khoản ${number}`)) number++;
     void createProfile(pendingProfile.current?.name ?? `Tài khoản ${number}`);
   }
-  return (
-    <>
-      {!hideToolbar && (
+  function profileDetail(row: WebProfile) {
+    if (row.loggedOut)
+      return usesServiceProfile
+        ? 'Đã xóa phiên web lưu trong Lumina · dịch vụ có thể còn đăng nhập ở nơi khác'
+        : 'Đã đăng xuất';
+    if (external)
+      return row.account
+        ? `Shopee: ${row.account.name} · Đọc từ Chrome lúc ${new Date(row.account.at).toLocaleString('vi-VN')}`
+        : 'Tên lưu trong Lumina · Chưa xác nhận đăng nhập';
+    if (service === 'instagram') return 'Đã xác nhận trước đó · Hồ sơ web riêng';
+    return profileSessionLabel(row);
+  }
+  function profileSessionLabel(row: WebProfile) {
+    if (usesServiceProfile)
+      return row[confirmationField] === true
+        ? 'Đã đăng nhập · do bạn xác nhận trong Lumina'
+        : 'Hồ sơ web riêng · chưa xác nhận trạng thái đăng nhập';
+    return row.playwright || isShop ? 'Hồ sơ Trình duyệt Lumina riêng' : 'Hồ sơ web riêng';
+  }
+
+  function serviceActions(row: WebProfile) {
+    return service === 'instagram' && row.instagramVerified && !row.loggedOut ? (
+      <LogoutButton
+        label="Xóa phiên web riêng đã lưu trong Lumina?"
+        logout={async () => {
+          await invoke('logout_service_profile', { service, id: row.id });
+          store(
+            readProfiles(key).map((item) =>
+              item.id === row.id ? { ...item, instagramVerified: false, loggedOut: true } : item,
+            ),
+          );
+        }}
+      />
+    ) : service !== 'instagram' && row[confirmationField] === true && !row.loggedOut ? (
+      <LogoutButton
+        label="Xóa phiên web riêng đã lưu trong Lumina?"
+        logout={async () => {
+          if (usesShoppingMcp) await cliInvoke('shop_mcp_logout', { shop: service, accountId: row.id });
+          else await invoke('logout_service_profile', { service, id: row.id });
+          setLoginConfirmationId((current) => (current === row.id ? null : current));
+          store(
+            readProfiles(key).map((item) =>
+              item.id === row.id ? { ...item, [confirmationField]: false, loggedOut: true } : item,
+            ),
+          );
+        }}
+      />
+    ) : loginConfirmationId === row.id && service !== 'instagram' && !row.loggedOut ? (
+      <button
+        type="button"
+        className={ui.btnSecondary}
+        onClick={() => {
+          if (
+            store(
+              readProfiles(key).map((item) =>
+                item.id === row.id ? { ...item, [confirmationField]: true, loggedOut: false } : item,
+              ),
+            )
+          )
+            setLoginConfirmationId(null);
+        }}
+      >
+        Đã đăng nhập
+      </button>
+    ) : (
+      <button type="button" className={ui.btnSecondary} disabled={opening} onClick={() => void open(row.id)}>
+        Đăng nhập
+      </button>
+    );
+  }
+  function browserActions(row: WebProfile) {
+    return (
+      <>
+        <button
+          type="button"
+          className={ui.btnSecondary}
+          disabled={opening}
+          onClick={() => void open(row.id, row.playwright)}
+        >
+          {row.loggedOut ? 'Đăng nhập' : 'Mở'}
+        </button>
+        {external && (
+          <button type="button" className={ui.btnSecondary} onClick={() => setRenaming({ id: row.id, name: row.name })}>
+            Đổi tên
+          </button>
+        )}
+        {service === 'shopee' && (
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            disabled={!isTauri() || !!link}
+            onClick={() => void readAccount(row.id)}
+          >
+            Lấy tên từ Chrome
+          </button>
+        )}
+        {service === 'facebook' && (
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            disabled={opening}
+            onClick={() => void open(row.id, false, 'facebook_groups_shared')}
+          >
+            Mở Nhóm
+          </button>
+        )}
+      </>
+    );
+  }
+  function renderProfileActions() {
+    return (
+      !hideToolbar && (
         <div className={toolbar}>
           <strong>Tài khoản {title}</strong>
           <div className={actions}>
@@ -330,14 +475,14 @@ export function AccountManager({
             )}
           </div>
         </div>
-      )}
-      {external && (
-        <p className="m-0 mb-3.5 text-sm text-(--muted)">
-          {title} mở bằng trình duyệt mặc định của máy. Lumina không đọc được tài khoản bạn đăng nhập ở đó và không xác
-          nhận là đã kết nối.
-        </p>
-      )}
-      {form && !hideToolbar && (
+      )
+    );
+  }
+
+  function renderProfileNameForm() {
+    return (
+      form &&
+      !hideToolbar && (
         <form
           className={createForm}
           onSubmit={(event) => {
@@ -360,17 +505,20 @@ export function AccountManager({
             {opening ? 'Đang mở…' : 'Đăng nhập'}
           </button>
           <small>
-            {service === 'messenger' ? 'Mở Trình duyệt Lumina riêng.' : 'Đăng nhập trực tiếp trong cửa sổ riêng.'} Phiên
-            web này chỉ dùng trên trang của dịch vụ.
+            {service === 'messenger' || usesShoppingMcp || service === 'whatsapp'
+              ? 'Mở Trình duyệt Lumina riêng cho tài khoản này.'
+              : 'Đăng nhập trong cửa sổ web riêng cho tài khoản này.'}{' '}
+            Phiên chỉ dùng trên trang của dịch vụ; Lumina không gửi mật khẩu.
           </small>
         </form>
-      )}
-      {opening && (
-        <p role="status" className="my-2 text-sm text-(--muted)">
-          Đang mở cửa sổ đăng nhập…
-        </p>
-      )}
-      {service === 'instagram' && instagramStatus !== 'idle' && (
+      )
+    );
+  }
+
+  function renderProfileNotice() {
+    return (
+      service === 'instagram' &&
+      instagramStatus !== 'idle' && (
         <p role="status" className="my-2 text-sm text-(--muted)">
           {instagramStatus === 'closed'
             ? 'Cửa sổ đã đóng; chưa xác nhận đăng nhập.'
@@ -380,12 +528,39 @@ export function AccountManager({
                 ? 'Chưa xác minh được phiên Instagram. Hãy nhấn Đăng nhập để thử lại.'
                 : 'Đang chờ đăng nhập Instagram.'}
         </p>
-      )}
-      {error && (
-        <p role="alert" className="m-0 my-3 text-sm text-[#b42318]">
-          {error}
-        </p>
-      )}
+      )
+    );
+  }
+
+  function renderProfileStatus() {
+    return (
+      <>
+        {external && (
+          <p className="m-0 mb-3.5 text-sm text-(--muted)">
+            {title} mở bằng trình duyệt mặc định của máy. Lumina không đọc được tài khoản bạn đăng nhập ở đó và không
+            xác nhận là đã kết nối.
+          </p>
+        )}
+        {renderProfileNameForm()}
+        {opening && (
+          <p role="status" className="my-2 text-sm text-(--muted)">
+            Đang mở cửa sổ đăng nhập…
+          </p>
+        )}
+        {renderProfileNotice()}
+        {error && (
+          <p role="alert" className="m-0 my-3 text-sm text-[#b42318]">
+            {error}
+          </p>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {renderProfileActions()}
+      {renderProfileStatus()}
       {link && (
         <p role="status" className="my-2 text-sm [overflow-wrap:anywhere] text-(--muted)">
           Mở tab shopee.vn trong Chrome, bấm tiện ích “Lumina · Shopee” và dán mã (hết hạn sau 3 phút):{' '}
@@ -426,57 +601,16 @@ export function AccountManager({
               icon={icon}
               key={row.id}
               name={row.name}
-              detail={
-                row.loggedOut
-                  ? 'Đã đăng xuất'
-                  : external
-                    ? row.account
-                      ? `Shopee: ${row.account.name} · Đọc từ Chrome lúc ${new Date(row.account.at).toLocaleString('vi-VN')}`
-                      : 'Tên lưu trong Lumina · Chưa xác nhận đăng nhập'
-                    : service === 'instagram'
-                      ? 'Đã xác nhận trước đó · Hồ sơ web riêng'
-                      : row.playwright || isShop
-                        ? 'Hồ sơ Trình duyệt Lumina riêng'
-                        : 'Hồ sơ web riêng'
+              extra={
+                loginConfirmationId === row.id && service !== 'instagram' ? (
+                  <small>
+                    Đăng nhập trong cửa sổ riêng, rồi xác nhận tại đây để Lumina lưu trạng thái bạn khai báo.
+                  </small>
+                ) : null
               }
+              detail={profileDetail(row)}
             >
-              <button
-                type="button"
-                className={ui.btnSecondary}
-                disabled={opening}
-                onClick={() => void open(row.id, row.playwright)}
-              >
-                {row.loggedOut ? 'Đăng nhập' : 'Mở'}
-              </button>
-              {external && (
-                <button
-                  type="button"
-                  className={ui.btnSecondary}
-                  onClick={() => setRenaming({ id: row.id, name: row.name })}
-                >
-                  Đổi tên
-                </button>
-              )}
-              {service === 'shopee' && (
-                <button
-                  type="button"
-                  className={ui.btnSecondary}
-                  disabled={!isTauri() || !!link}
-                  onClick={() => void readAccount(row.id)}
-                >
-                  Lấy tên từ Chrome
-                </button>
-              )}
-              {service === 'facebook' && (
-                <button
-                  type="button"
-                  className={ui.btnSecondary}
-                  disabled={opening}
-                  onClick={() => void open(row.id, false, 'facebook_groups_shared')}
-                >
-                  Mở Nhóm
-                </button>
-              )}
+              {usesServiceProfile ? serviceActions(row) : browserActions(row)}
               {service === 'messenger' && !row.loggedOut && (
                 <LogoutButton
                   label="Xóa phiên web trên máy này?"
@@ -487,29 +621,31 @@ export function AccountManager({
                   }}
                 />
               )}
-              <button
-                type="button"
-                className={ui.btnSecondary}
-                onClick={async () => {
-                  if (
-                    await confirmDialog(
-                      'Gỡ hồ sơ khỏi danh sách? Hãy đăng xuất trong cửa sổ dịch vụ trước. Dữ liệu phiên web vẫn còn trên máy.',
-                    )
-                  ) {
-                    if (service === 'instagram') {
-                      if (pendingProfile.current?.id === row.id) pendingProfile.current = null;
-                      if (instagramCheck?.id === row.id) {
-                        instagramVersion.current++;
-                        setInstagramCheck(null);
-                        setInstagramStatus('idle');
+              {!usesServiceProfile && (
+                <button
+                  type="button"
+                  className={ui.btnSecondary}
+                  onClick={async () => {
+                    if (
+                      await confirmDialog(
+                        'Gỡ hồ sơ khỏi danh sách? Hãy đăng xuất trong cửa sổ dịch vụ trước. Dữ liệu phiên web vẫn còn trên máy.',
+                      )
+                    ) {
+                      if (service === 'instagram') {
+                        if (pendingProfile.current?.id === row.id) pendingProfile.current = null;
+                        if (instagramCheck?.id === row.id) {
+                          instagramVersion.current++;
+                          setInstagramCheck(null);
+                          setInstagramStatus('idle');
+                        }
                       }
+                      store(profiles.filter((webProfile) => webProfile.id !== row.id));
                     }
-                    store(profiles.filter((webProfile) => webProfile.id !== row.id));
-                  }
-                }}
-              >
-                Gỡ
-              </button>
+                  }}
+                >
+                  Gỡ
+                </button>
+              )}
             </AccountRow>
           ),
         )}

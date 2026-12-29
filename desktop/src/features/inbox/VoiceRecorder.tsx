@@ -13,7 +13,7 @@ export function VoiceRecorder({ disabled }: { disabled: boolean }) {
   if (
     !target ||
     !navigator.mediaDevices?.getUserMedia ||
-    typeof MediaRecorder === 'undefined' ||
+    !('MediaRecorder' in globalThis) ||
     !MediaRecorder.isTypeSupported?.('audio/mp4')
   )
     return null;
@@ -30,8 +30,8 @@ function RecordingControls({ disabled, send }: { disabled: boolean; send: (files
   useEffect(() => {
     setHost(anchor.current?.closest('[data-composer-box]') ?? null);
   }, []);
-  const [recorder, setRecorder] = useState<MediaRecorder>();
-  const [clip, setClip] = useState<{ file: File; url: string }>();
+  const [recorder, setRecorder] = useState<MediaRecorder | null>(null);
+  const [clip, setClip] = useState<{ file: File; url: string } | null>(null);
   const [status, setStatus] = useState('');
   const [seconds, setSeconds] = useState(0);
   useEffect(() => () => session.current?.abort(), []);
@@ -44,9 +44,9 @@ function RecordingControls({ disabled, send }: { disabled: boolean; send: (files
   function reset() {
     session.current?.abort();
     session.current = null;
-    setRecorder(undefined);
+    setRecorder(null);
     setStatus('');
-    setClip(undefined);
+    setClip(null);
     setSeconds(0);
     sendOnStop.current = false;
   }

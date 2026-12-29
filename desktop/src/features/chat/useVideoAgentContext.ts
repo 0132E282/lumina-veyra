@@ -37,9 +37,13 @@ export function useVideoAgentContext(
       parts.push(
         `Khung hình: ${project.aspectRatio}. Loại: ${VIDEO_TYPE_LABELS[project.videoType ?? 'story']}. Thời lượng: AI tự chọn phù hợp nội dung (khoảng 30–90 giây).${project.audience ? ` Người xem: ${project.audience}.` : ''}${project.style ? ` Phong cách: ${project.style}.` : ''}`,
       );
-      if (project.script) parts.push(`Kịch bản đã chốt:\n${project.script}`);
-      if (project.characterDescription) parts.push(`Nhân vật:\n${project.characterDescription}`);
-      if (project.settingDescription) parts.push(`Bối cảnh:\n${project.settingDescription}`);
+      for (const [label, value] of [
+        ['Kịch bản đã chốt', project.script],
+        ['Nhân vật', project.characterDescription],
+        ['Bối cảnh', project.settingDescription],
+      ]) {
+        if (value) parts.push(`${label}:\n${value}`);
+      }
       if (project.scenes?.length)
         parts.push(`Danh sách video (${project.scenes.length}):\n${formatScenes(project.scenes)}`);
       parts.push(`Ảnh tham chiếu: ${project.referenceAssets?.length ?? 0}.`);
@@ -53,19 +57,16 @@ export function useVideoAgentContext(
         const outputs = [project.script ?? '', project.characterDescription ?? '', project.settingDescription ?? ''];
         const hasImage = (role: 'character' | 'setting') =>
           (project.referenceAssets ?? []).some((asset) => asset.role === role);
-        const index = !project.script
-          ? 0
-          : !project.characterDescription
-            ? 1
-            : !project.settingDescription
-              ? 2
-              : !hasImage('character')
-                ? 3
-                : !hasImage('setting')
-                  ? 4
-                  : !project.scenes?.length
-                    ? 5
-                    : 6;
+        const complete = [
+          project.script,
+          project.characterDescription,
+          project.settingDescription,
+          hasImage('character'),
+          hasImage('setting'),
+          project.scenes?.length,
+        ];
+        const missing = complete.findIndex((value) => !value);
+        const index = missing < 0 ? complete.length : missing;
         return { index, outputs: [...outputs, '', '', ''].slice(0, index) };
       },
       steps: [
@@ -74,11 +75,11 @@ export function useVideoAgentContext(
           prompt: (_, idea) => ({
             kind: 'video_script',
             idea,
-            style: chosenStyle && { label: chosenStyle.label, direction: chosenStyle.direction },
+            ...(chosenStyle && { style: { label: chosenStyle.label, direction: chosenStyle.direction } }),
             styleLabels: VIDEO_STYLES.map((style) => style.label),
           }),
           apply: async (answer) => {
-            const picked = chosenStyle ? undefined : parseStyle(answer);
+            const picked = chosenStyle ? null : parseStyle(answer);
             await onUpdate({
               script: picked ? answer.replace(/^\s*(?:\*\*)?PHONG CÁCH[^\n]*\n?/i, '').trim() : answer,
               ...(picked ? { style: picked.label } : {}),
@@ -112,12 +113,12 @@ export function useVideoAgentContext(
         {
           label: 'Vẽ nhân vật',
           hint: 'AI vẽ ảnh nhân vật theo phong cách đã chọn (cần Codex hoặc Claude cùng Node); đã có ảnh nhân vật thì bỏ qua. Ảnh này được dùng làm mẫu cho mọi video.',
-          apply: async () => (drawer ? await drawer.current('character') : undefined),
+          apply: async () => drawer?.current('character'),
         },
         {
           label: 'Vẽ bối cảnh',
           hint: 'AI vẽ ảnh bối cảnh theo phong cách đã chọn; đã có ảnh bối cảnh thì bỏ qua.',
-          apply: async () => (drawer ? await drawer.current('setting') : undefined),
+          apply: async () => drawer?.current('setting'),
         },
         {
           label: 'Chia thành các video',
@@ -203,7 +204,8 @@ export function useVideoAgentContext(
             (project.referenceAssets ?? []).some((asset) => asset.role === 'setting');
           if (!hasCast || !hasSetting) {
             await onUpdate({ scenes });
-            return `Đã đưa ${scenes.length} video vào khung Media. Chưa có ${!hasCast ? 'nhân vật' : 'bối cảnh'}: bấm "Chạy cả quy trình" để nhập ảnh hoặc cho AI tạo ${!hasCast ? 'nhân vật' : 'bối cảnh'} trước, rồi mới tạo video.`;
+            const missing = !hasCast ? 'nhân vật' : 'bối cảnh';
+            return `Đã đưa ${scenes.length} video vào khung Media. Chưa có ${missing}: bấm "Chạy cả quy trình" để nhập ảnh hoặc cho AI tạo ${missing} trước, rồi mới tạo video.`;
           }
           // The list goes into Media first, so the videos land there (and on the timeline) as each one is made.
           await onUpdate({ scenes });

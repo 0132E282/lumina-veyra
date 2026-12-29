@@ -55,9 +55,10 @@ test('denials override account default but not unrelated conversations', () => {
   assert.deepEqual(zaloThreadDenials([...values.keys()], store, () => true), [{account:'111',threadId:'222',group:false}]);
   values.set('lumina.thread.readonly.v1.' + key2, '1');
   assert.deepEqual(zaloThreadDenials([...values.keys()], store, () => true), [{account:'111',threadId:'222',group:false},{account:'111',threadId:'222',group:true}]);
-  assert.deepEqual(zaloThreadDenials([...values.keys()], store, () => false).map(x => x.account).sort(), ['111','111','333'], 'unknown explicit model is denied even with account-wide permission');
+  const deniedAccounts = (allow) => zaloThreadDenials([...values.keys()], store, () => allow).map(x => x.account).sort();
+  assert.deepEqual(deniedAccounts(false), ['111','111','333'], 'unknown explicit model is denied even with account-wide permission');
   values.set(config + key3, '{invalid');
-  assert.deepEqual(zaloThreadDenials([...values.keys()], store, () => true).map(x => x.account).sort(), ['111','111','333']);
+  assert.deepEqual(deniedAccounts(true), ['111','111','333']);
 });
 
 test('account-authorized explicitly enabled thread works with default-off account', () => {
@@ -70,7 +71,7 @@ test('account-authorized explicitly enabled thread works with default-off accoun
 test('background account list keys do not alter the provider thread scope', () => {
   assert.equal(zaloPermissionThread({accountId:'444',group:true,threadId:'222'}), 'group:222');
   assert.equal(zaloPermissionThread({accountId:'111',group:false,threadId:'222'}), 'user:222');
-  assert.equal(zaloPermissionThread({group:true,threadId:'not-an-id'}), undefined);
+  assert.equal(zaloPermissionThread({group:true,threadId:'not-an-id'}), null);
 });
 
 test('legacy saved write remains account-dependent until scoped write is saved', () => {

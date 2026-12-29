@@ -31,7 +31,7 @@ try {
   await page.evaluate(()=>window.resolvePreview('Dòng một\n<script>window.bad=1</script>\nDòng ba'));
   await zalo.getByLabel('Nội dung xem trước').waitFor();
   assert.equal(await zalo.locator('li').count(),3);
-  assert.equal(await page.evaluate(()=>window.bad),undefined,'untrusted text is never executed');
+  assert.equal(await page.evaluate(()=>Object.hasOwn(window,'bad')),false,'untrusted text is never executed');
   await zalo.getByText('<script>window.bad=1</script>',{exact:true}).waitFor();
   await page.screenshot({path:'.agents/storage/chat-txt-preview/after.png'});
   await zalo.getByRole('button',{name:'Ẩn',exact:true}).click();

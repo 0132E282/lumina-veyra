@@ -1,10 +1,19 @@
+import { appConfig } from '../../shared/config.ts';
 import { appsOff } from '@/features/settings/app-switch';
 import { PickQr } from '@/features/shopping/ShopQr';
 import { ProductPicker } from '@/features/shopping/ProductPicker';
 import { shopLink } from '@/features/shopping/qr';
 import { linksIn } from '@/features/shopping/suggest';
 import { asksPlace, locate, parseCoords, placeText, savedPlace, savePlace } from '@/features/chat/location';
-import { SHOPS, asksRide, rideNote, shoppingNote, shoppingRequest } from '@/features/chat/shopping';
+import {
+  SHOPS,
+  isTikTokShop,
+  asksRide,
+  rideNote,
+  shoppingNote,
+  shoppingRequest,
+  type Shop,
+} from '@/features/chat/shopping';
 import { personaNote, useAgentProfile } from '@/features/chat/agent-profile';
 import { DeleteChatDialog } from '@/features/chat/DeleteChatDialog';
 import { Icon } from '@/components/Icon';
@@ -120,6 +129,21 @@ const sendBtn =
   reset +
   ' inline-flex size-10 flex-none items-center justify-center rounded-full border-0 bg-[#1767e7] p-2 text-white disabled:bg-(--soft) disabled:text-(--muted)';
 const detailText = 'my-2 text-(--muted)';
+function sourceKind(source: Source) {
+  if (source.channel === 'mail') return 'Thư';
+  return source.group ? 'Nhóm' : 'Cá nhân';
+}
+
+const channelTags: Partial<Record<Source['channel'], string>> = { mail: 'email', messenger: 'message' };
+const mentionChannels: Record<string, string> = { email: 'mail', message: 'messenger' };
+const mentionLabels: Record<string, string> = {
+  message: 'Messenger',
+  zalo: 'Zalo',
+  linkedin: 'LinkedIn',
+  discord: 'Discord',
+  email: 'Email',
+};
+
 const SOURCE_LOGOS: Record<Source['channel'], string> = {
   zalo: '/brand-icons/zalo.png',
   messenger: '/brand-icons/messenger.svg',
@@ -151,25 +175,100 @@ function load(key: string): Chat[] {
   }
 }
 
-type StartProps = { initial?: AIStart; consume: (value: undefined) => void };
+type StartProps = { initial?: AIStart | null; consume: () => void };
+function defaultChatTask(task: string, files: File[]) {
+  return task || (files.length ? 'Đọc tệp đính kèm và tóm tắt.' : '');
+}
+
+function referenceSteps(reference: string | null) {
+  return reference ? [`Đọc dữ liệu: ${reference}`] : [];
+}
+
+function draftCommand(draft: string, sourceId: string, tag: string) {
+  const start = sourceId && tag ? draft.indexOf(tag) : -1;
+  const end = start + tag.length;
+  const plain = start < 0 ? draft : draft.slice(0, start) + draft.slice(end);
+  const command = parseCommand(plain);
+  const commandText = command.instruction || command.local ? (draft.match(/^\s*\/\w+/)?.[0] ?? '') : '';
+  return { start, end, plain, command, commandText };
+}
+
+function cycleSelection(index: number, key: string, count: number) {
+  return (index + (key === 'ArrowDown' ? 1 : -1) + count) % count;
+}
+
+function deliveryLocation(place: ReturnType<typeof savedPlace>) {
+  return place ? placeText(place) : '';
+}
+
+function availableShops(requested: Shop[]) {
+  const off = new Set(appsOff());
+  const account: Shop[] = [],
+    other: Shop[] = [];
+  let accountCount = 0;
+  for (const shop of requested) {
+    const usesAccount = isTikTokShop(shop);
+    if (usesAccount) accountCount++;
+    if (!off.has(shop)) (usesAccount ? account : other).push(shop);
+  }
+  return {
+    account,
+    other,
+    onlyAccount: accountCount > 0 && accountCount === requested.length,
+    hasAccount: accountCount > 0,
+  };
+}
+
+function shoppingPicks(query: string, answer: string, otherShops: Shop[], hasAccountShop: boolean) {
+  const searches = otherShops.map((shop) => ({
+    label: `Tìm “${query}” trên ${SHOPS[shop].name}`,
+    link: shopLink(shop, query),
+    direct: false,
+    shop,
+    name: query,
+  }));
+  const suggested = linksIn(answer)
+    .filter((pick) => !hasAccountShop || !isTikTokShop(pick.shop))
+    .map((pick) => ({ ...pick, label: `AI gợi ý · ${pick.label}` }));
+  return [...suggested, ...searches];
+}
+
+function accountShopCards(
+  request: NonNullable<ReturnType<typeof shoppingRequest>>,
+  enabled: Shop[],
+  claimSearch?: (shop: Shop) => boolean,
+) {
+  if (request.compare && enabled.length > 1) {
+    return enabled.map((shop) => (
+      <ProductPicker key={shop} shops={[shop]} query={request.query} compare claimSearch={claimSearch} />
+    ));
+  }
+  return <ProductPicker shops={enabled} query={request.query} compare={request.compare} claimSearch={claimSearch} />;
+}
+
 /** Câu mua sắm: bấm một món trong câu trả lời (hoặc trang tìm của sàn) để lấy mã QR. */
-function TurnQr({ question, answer }: { question: string; answer: string }) {
+function TurnQr({
+  question,
+  answer,
+  claimSearch,
+}: {
+  question: string;
+  answer: string;
+  claimSearch?: (shop: Shop) => boolean;
+}) {
   const request = shoppingRequest(question);
   if (!request) return null;
-  const searches = request.shops
-    .filter((shop) => !appsOff().includes(shop))
-    .map((shop) => ({
-      label: `Tìm “${request.query}” trên ${SHOPS[shop].name}`,
-      link: shopLink(shop, request.query),
-      direct: false,
-      shop,
-      name: request.query,
-    }));
-  const suggested = linksIn(answer).map((pick) => ({ ...pick, label: `AI gợi ý · ${pick.label}` }));
-  const picks = [...suggested, ...searches];
+  const shops = availableShops(request.shops);
+  if (shops.onlyAccount) return accountShopCards(request, shops.account, claimSearch);
+  const accountShops = shops.account,
+    otherShops = shops.other;
+  const picks = shoppingPicks(request.query, answer, otherShops, shops.hasAccount);
   return (
     <div className="flex flex-col gap-2">
-      <ProductPicker shops={request.shops.filter((shop) => !appsOff().includes(shop))} query={request.query} />
+      <ProductPicker shops={otherShops} query={request.query} />
+      {accountShops.map((shop) => (
+        <ProductPicker key={shop} shops={[shop]} query={request.query} claimSearch={claimSearch} />
+      ))}
       {picks.length > 0 && <PickQr picks={picks} />}
     </div>
   );
@@ -186,6 +285,23 @@ export default function AIWorkspace(props: StartProps) {
       ? JSON.stringify([sessionKey(option.provider), identity])
       : 'offline';
   return <Workspace {...props} key={account} storageKey={'lumina.ai.chats.v1.' + account} />;
+}
+
+function activeMention(prefix: string, insertedAt: number) {
+  const mention = parseMention(prefix);
+  return mention && mention.start !== insertedAt ? mention : null;
+}
+
+function hasAddressedDraft(chat?: Chat) {
+  return !!chat?.turns.some((turn) => turn.writing && turn.targetId);
+}
+
+function currentProject(draftProject: string, chat?: Chat) {
+  return chat ? (chat.project ?? '') : draftProject;
+}
+
+function failureMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: string }) {
@@ -227,9 +343,8 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     setCursorState(value);
   }
   const mirror = useRef<HTMLDivElement>(null);
-  const start = sourceId && tag ? draft.indexOf(tag) : -1;
-  const end = start + tag.length;
-  const staging = useStagedFiles(undefined, selected ?? '');
+  const { start, end, plain, command, commandText } = draftCommand(draft, sourceId, tag);
+  const staging = useStagedFiles(null, selected ?? '');
   const picker = useRef<HTMLInputElement>(null);
   // Thời điểm mở chế độ nói; 0 là đang gõ chữ.
   const [talking, setTalking] = useState(0);
@@ -240,33 +355,33 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   const [sending, setSending] = useState(false);
   const processing = useRef(false);
   /** Câu đang xử lý đã được lấy khỏi ô nhập; `done` khi đã vào lịch sử chat. */
-  const taken = useRef<Omit<Queued, 'key'> & { done?: boolean }>(undefined);
+  const taken = useRef<(Omit<Queued, 'key'> & { done?: boolean }) | null>(null);
   function takeFiles(files: File[]) {
     const { accepted, refused } = pickFiles(files, staging.staged.filter(isImage).length);
     if (accepted.length) staging.add(accepted);
     setWarning(refused);
   }
   const drop = useDropPaste({ onFiles: takeFiles });
-  const plain = start < 0 ? draft : draft.slice(0, start) + draft.slice(end);
-  const command = parseCommand(plain);
-  const commandText = command.instruction || command.local ? (draft.match(/^\s*\/\w+/)?.[0] ?? '') : '';
-  const [review, setReview] = useState<{ turn: Turn; target: Source }>();
+  const [review, setReview] = useState<{ turn: Turn; target: Source } | null>(null);
   const prefix = draft.slice(0, cursor);
-  const lookup = parseMention(prefix);
-  const mention = lookup && lookup.start !== start ? lookup : undefined;
+  const mention = activeMention(prefix, start);
   const choosePlatform = !sourceId && /^\/(message|write)\s+$/i.test(draft);
   const slash = /^\/\w*$/.test(prefix) && prefix === draft;
   const snapshot = useSyncExternalStore(subscribeSources, sourceSnapshot);
   const [chats, setChats] = useState(() => load(storageKey));
   const chat = chats.find((chat) => chat.id === selected);
-  const listing = !!mention || !!sourceId || !!chat?.turns.some((turn) => turn.writing && turn.targetId);
+  const listing = !!mention || !!sourceId || hasAddressedDraft(chat);
   const sources = useMemo(() => (listing ? (snapshot?.() ?? []) : []), [snapshot, listing]);
   const byId = useMemo(() => new Map(sources.map((row) => [row.id, row])), [sources]);
   const source = byId.get(sourceId);
-  const matches = !dismissed && mention ? findSources(sources, mention, command.name) : [];
-  const actions = !dismissed && slash ? commands.filter(([name]) => name.startsWith(prefix)) : [];
-  const count = matches.length + actions.length;
-  const active = index < count ? index : 0;
+  const { matches, actions, count, active } = commandOptions();
+  function commandOptions() {
+    const matches = !dismissed && mention ? findSources(sources, mention, command.name) : [];
+    const actions = !dismissed && slash ? commands.filter(([name]) => name.startsWith(prefix)) : [];
+    const count = matches.length + actions.length;
+    const active = index < count ? index : 0;
+    return { matches, actions, count, active };
+  }
   function replaceDraft(text: string, position = text.length) {
     setDraft(text);
     setCursor(position);
@@ -284,14 +399,17 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     setSourceId(initial.sourceId);
     setTag(token);
     replaceDraft(initial.draft.trimEnd() + ' ' + token + ' ');
-    consume(undefined);
+    consume();
   }, [initial, consume]);
+  function chooseSlashCommand(action: string) {
+    const local = parseCommand(action).local;
+    if (local) setSourceId('');
+    replaceDraft(action + (local ? ' @' : ' '));
+  }
   function choose(index: number) {
     const action = actions[index];
     if (action) {
-      const local = parseCommand(action[0]).local;
-      if (local) setSourceId('');
-      replaceDraft(action[0] + (local ? ' @' : ' '));
+      chooseSlashCommand(action[0]);
     } else if (matches[index] && mention) {
       const row = matches[index];
       const token = '@' + row.name;
@@ -321,7 +439,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   const [draftProject, setDraftProject] = useState('');
   /** Đang mở popup tạo project. */
   const [naming, setNaming] = useState(false);
-  const project = chat ? (chat.project ?? '') : draftProject;
+  const project = currentProject(draftProject, chat);
   const [warning, setWarning] = useState('');
   const last = chat?.turns.at(-1);
   const connect = useRef<HTMLDialogElement>(null);
@@ -401,7 +519,13 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       projects: work.projects.filter((item) => item !== name),
       tasks: work.tasks.map((task) => (task.project === name ? { ...task, project: '' } : task)),
     });
-    save(chats.map((item) => (item.project === name ? { ...item, project: undefined } : item)));
+    save(
+      chats.map((item) => {
+        if (item.project !== name) return item;
+        const { project: removedProject, ...chat } = item;
+        return chat;
+      }),
+    );
     if (draftProject === name) setDraftProject('');
   }
   function open(id: string) {
@@ -417,11 +541,26 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     input.current?.focus();
     requestAnimationFrame(() => input.current?.setSelectionRange(entry.cursor, entry.cursor));
   }
-  function answerAsWork(plain: string, source: Source | undefined, answer: string, taskId?: string) {
+  const pendingProductSearch = useRef<{ time: number; started: Set<Shop> } | null>(null);
+  function answerAsWork(
+    plain: string,
+    source: Source | null,
+    answer: string,
+    taskId: string | null = null,
+    model = 'Công việc',
+  ) {
     const id = chat?.id ?? crypto.randomUUID();
-    const reference = source ? '@' + source.name + ' · ' + source.owner : undefined;
+    const reference = source ? '@' + source.name + ' · ' + source.owner : null;
     const question = [reference, plain.trim()].filter(Boolean).join(' ');
-    const turn: Turn = { question, reference, answer, model: 'Công việc', time: Date.now(), taskId };
+    const turn: Turn = {
+      question,
+      ...(reference && { reference }),
+      answer,
+      model,
+      time: Date.now(),
+      ...(taskId && { taskId }),
+    };
+    if (model === 'Mua sắm') pendingProductSearch.current = { time: turn.time, started: new Set() };
     const turns = [...(chat?.turns ?? []), turn];
     if (!chat) moveComposerDraft(session, selectedRef.current, id);
     select(id);
@@ -447,17 +586,12 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     saveWork({ ...work, tasks: work.tasks.map((item) => (item.id === task.id ? { ...item, ai, title } : item)) });
     if ('when' in ai && passedToday(ai.when.time, new Date())) markSent(task.id, new Date().toDateString());
     const { label, trigger } = info(ai);
-    answerAsWork(
-      said,
-      undefined,
-      `Đã sửa công việc.\n${label}: ${trigger}\nYêu cầu hiện tại: ${ai.instruction}`,
-      task.id,
-    );
+    answerAsWork(said, null, `Đã sửa công việc.\n${label}: ${trigger}\nYêu cầu hiện tại: ${ai.instruction}`, task.id);
   }
   const askWhich = (said: string, tasks: Task[]) =>
-    answerAsWork(said, undefined, whichJob(tasks.map((task) => ({ ...info(task.ai!), title: task.title }))));
-  /** Câu người dùng gõ → skill (tên, mô tả, prompt). AI không trả lời được thì giữ câu gốc; bấm dừng thì undefined. */
-  async function writeSkill(text: string): Promise<Skill | undefined> {
+    answerAsWork(said, null, whichJob(tasks.map((task) => ({ ...info(task.ai!), title: task.title }))));
+  /** Câu người dùng gõ → skill (tên, mô tả, prompt). AI không trả lời được thì giữ câu gốc; bấm dừng thì trả null. */
+  async function writeSkill(text: string): Promise<Skill | null> {
     if (!(ready && option) && !google) return parseSkill('', text);
     takeComposer();
     const writing = new AbortController();
@@ -465,9 +599,9 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     setProgress('Đang viết prompt…');
     try {
       const answer = await askModel(promptRequest(text), writing.signal);
-      return writing.signal.aborted ? undefined : parseSkill(answer, text);
+      return writing.signal.aborted ? null : parseSkill(answer, text);
     } catch {
-      return writing.signal.aborted ? undefined : parseSkill('', text);
+      return writing.signal.aborted ? null : parseSkill('', text);
     } finally {
       job.current = null;
       setProgress('');
@@ -478,8 +612,8 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     const tasks = aiTasks();
     const task =
       tasks.find((item) => item.id === change.taskId) ??
-      (change.asked ? [...tasks].reverse().find((item) => item.title === change.asked.slice(0, 200)) : undefined) ??
-      (tasks.length === 1 ? tasks[0] : undefined);
+      (change.asked ? [...tasks].reverse().find((item) => item.title === change.asked.slice(0, 200)) : null) ??
+      (tasks.length === 1 ? tasks[0] : null);
     if (task) {
       const next = await editedJob(task.ai!, task.title, change.change, writeSkill, change.time);
       if (next) applyJob(task, next.ai, change.change, next.title);
@@ -487,8 +621,54 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     else return false;
     return true;
   }
+  function firstJobNote(id: string, job: AiJob, source: Source | null) {
+    const now = new Date();
+    let note =
+      'Chỉ trả lời tin đến từ bây giờ; trong nhóm chỉ khi được nhắc tên. Messenger chỉ tự trả lời khi hội thoại đã được mở trong Hộp thư.';
+    if (job.kind === 'watch') note = 'Chỉ tính tin đến từ bây giờ.';
+    else if (job.kind !== 'reply') {
+      note = `Lần đầu: ${firstRun(job.when, now)}.`;
+      // Giờ hôm nay đã qua: đánh dấu để không chạy bù ngay khi vừa tạo.
+      if (passedToday(job.when.time, now)) markSent(id, now.toDateString());
+    } else if (source?.last) markSent(id, stamp(source.last));
+    return note;
+  }
+
+  function handleExistingJob(job: AiJob, instruction: string, title: string, answerWith: (text: string) => void) {
+    // Mỗi hội thoại chỉ một việc tự trả lời, để một tin không bị trả lời hai lần.
+    const key = (item: AiJob) => (item.kind === 'reply' ? 'reply:' + item.to : JSON.stringify(item));
+    // Đã có việc cùng loại cho cùng người nhận: cập nhật việc đó, không tạo việc thứ hai.
+    const same = aiTasks().filter(
+      (task) => task.ai!.kind === job.kind && 'to' in job && 'to' in task.ai! && task.ai.to === job.to,
+    );
+    if (same.length === 1 && key(same[0]!.ai!) !== key(job)) {
+      applyJob(same[0]!, job, instruction, title);
+      return true;
+    }
+    if (same.length > 1) {
+      askWhich(instruction, same);
+      return true;
+    }
+    if (work.tasks.some((task) => !task.done && task.ai && key(task.ai) === key(job))) {
+      answerWith('Việc này đã được giao rồi, xem ở mục Công việc.');
+      return true;
+    }
+    return false;
+  }
+
+  async function prepareJob(job: AiJob, instruction: string) {
+    let skill = parseSkill('', instruction);
+    if (job.kind === 'message' || job.kind === 'reply' || job.kind === 'post' || job.kind === 'mail') {
+      const written = await writeSkill(instruction);
+      if (!written) return null;
+      skill = written;
+      job = { ...job, instruction: skill.instruction, description: skill.description };
+    }
+    return { skill, job };
+  }
+
   /** Giao việc cho AI. App tự làm và trả lời, không hỏi AI để tránh nói đã làm khi chưa làm. */
-  async function assign(intent: Intent, plain: string, source: Source | undefined) {
+  async function assign(intent: Intent, plain: string, source: Source | null) {
     const answerWith = (answer: string, taskId?: string) => answerAsWork(plain, source, answer, taskId);
     if (intent.kind === 'error') return answerWith('Chưa giao được việc. ' + intent.error);
     const instruction = plain.trim().slice(0, 2000);
@@ -496,28 +676,16 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     try {
       job = await actionFor(intent.kind).create({ intent, source, instruction });
     } catch (error) {
-      return answerWith('Chưa giao được việc. ' + (error instanceof Error ? error.message : String(error)));
+      return answerWith('Chưa giao được việc. ' + failureMessage(error));
     }
     // Giờ và người nhận đã nằm trong lịch; phần lưu cho AI chỉ là việc cần làm.
-    let skill = parseSkill('', instruction);
-    if (job.kind === 'message' || job.kind === 'reply' || job.kind === 'post' || job.kind === 'mail') {
-      const written = await writeSkill(instruction);
-      if (!written) return;
-      skill = written;
-      job = { ...job, instruction: skill.instruction, description: skill.description };
-    }
+    const prepared = await prepareJob(job, instruction);
+    if (!prepared) return;
+    const { skill } = prepared;
+    job = prepared.job;
     const { label, trigger, risky } = info(job);
     const summary = `${skill.title}\n${label}: ${trigger}\nPrompt:\n${skill.instruction}`;
-    // Mỗi hội thoại chỉ một việc tự trả lời, để một tin không bị trả lời hai lần.
-    const key = (item: AiJob) => (item.kind === 'reply' ? 'reply:' + item.to : JSON.stringify(item));
-    // Đã có việc cùng loại cho cùng người nhận: cập nhật việc đó, không tạo việc thứ hai.
-    const same = aiTasks().filter(
-      (task) => task.ai!.kind === job.kind && 'to' in job && 'to' in task.ai! && task.ai.to === job.to,
-    );
-    if (same.length === 1 && key(same[0]!.ai!) !== key(job)) return applyJob(same[0]!, job, instruction, skill.title);
-    if (same.length > 1) return askWhich(instruction, same);
-    if (work.tasks.some((task) => !task.done && task.ai && key(task.ai) === key(job)))
-      return answerWith('Việc này đã được giao rồi, xem ở mục Công việc.');
+    if (handleExistingJob(job, instruction, skill.title, answerWith)) return;
     if (risky && !(await confirmDialog(`Giao AI làm, không hỏi lại trước mỗi lần gửi?\n\n${summary}`))) return;
     const task = {
       id: crypto.randomUUID(),
@@ -528,15 +696,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       from: '',
       ai: job,
     };
-    const now = new Date();
-    let note =
-      'Chỉ trả lời tin đến từ bây giờ; trong nhóm chỉ khi được nhắc tên. Messenger chỉ tự trả lời khi hội thoại đã được mở trong Hộp thư.';
-    if (job.kind === 'watch') note = 'Chỉ tính tin đến từ bây giờ.';
-    else if (job.kind !== 'reply') {
-      note = `Lần đầu: ${firstRun(job.when, now)}.`;
-      // Giờ hôm nay đã qua: đánh dấu để không chạy bù ngay khi vừa tạo.
-      if (passedToday(job.when.time, now)) markSent(task.id, now.toDateString());
-    } else if (source?.last) markSent(task.id, stamp(source.last));
+    const note = firstJobNote(task.id, job, source);
     saveWork({ ...work, tasks: [...work.tasks, task] });
     const assigned = `Đã giao, xem ở mục Công việc.\n${summary}\n${note} App phải đang chạy.`;
     const update = answerWith(assigned, task.id);
@@ -564,7 +724,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       report(taskId, text);
       finish(text);
     } catch (error) {
-      finish(controller.signal.aborted ? 'Đã dừng.' : error instanceof Error ? error.message : String(error));
+      finish(controller.signal.aborted ? 'Đã dừng.' : failureMessage(error));
     } finally {
       job.current = null;
       setProgress('');
@@ -598,107 +758,305 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       await handle();
     } finally {
       const unsent = taken.current;
-      taken.current = undefined;
+      taken.current = null;
       // Chưa gửi được thì trả câu về ô nhập, trừ khi người dùng đang gõ câu khác.
       if (unsent && !unsent.done && !composerDraft(session, selectedRef.current).text) fillComposer(unsent);
       processing.current = false;
       setSending(false);
     }
   }
-  async function handle() {
+  function clearChatCommand() {
     if (command.name === 'clear') {
       // Đoạn cũ vẫn nằm trong lịch sử; chỉ bắt đầu lại ngữ cảnh.
       replaceDraft('');
       setSourceId('');
       setTag('');
       staging.staged.forEach(() => staging.remove(0));
-      return newChatIn(project);
+      newChatIn(project);
+      return true;
     }
+    return false;
+  }
+
+  function needsSourceSelection() {
     if (parseMention(plain) || (sourceId && (!source || start < 0))) {
       setWarning('Chọn lại hồ sơ hoặc nhóm trong danh sách @.');
-      return;
+      return true;
     }
     if (command.name === 'message' && !source) {
       replaceDraft('/message @' + (command.task ? ' ' + command.task : ''), '/message @'.length);
-      return;
+      return true;
     }
     if (command.name === 'message' && !source?.send) {
       setWarning('Chọn hội thoại có thể nhắn tin.');
-      return;
+      return true;
     }
+    return false;
+  }
+
+  function handleLocalCommand() {
     if (command.local) {
       if (!source) replaceDraft('/' + command.name + ' @');
-      return;
+      return true;
     }
     if (command.name && !command.instruction) {
       setWarning('Gõ / để xem các lệnh hỗ trợ.');
-      return;
+      return true;
     }
-    const files = staging.staged;
-    const typed = source || command.name ? undefined : typedTarget(plain, sourceSnapshot()?.() ?? []);
-    const to = source ?? typed?.row;
-    const said = typed?.rest ?? plain;
-    const intent = command.name || files.length ? undefined : readIntent(said, !!to, new Date());
-    if (intent) return assign(intent, said, to);
-    // Nói thêm về việc vừa giao (“không trùng câu”, “đổi sang 7h”): sửa luôn việc đó.
+    return false;
+  }
+
+  function handleProductLinks(files: File[]) {
+    const products = !source && !command.name && !files.length ? shoppingRequest(plain) : null;
+    if (!products) return false;
+    const { account: enabled, other, hasAccount } = availableShops(products.shops);
+    if (hasAccount && !other.length) {
+      const answer = enabled.length
+        ? `Mở liên kết để xem “${products.query}” trên ${enabled.map((shop) => SHOPS[shop].name).join(', ')}.`
+        : 'Kênh mua sắm đang tắt trong Cài đặt.';
+      answerAsWork(plain, null, answer, null, 'Mua sắm');
+      return true;
+    }
+    return false;
+  }
+
+  async function editNumberedJob() {
     const picked = pickJob(plain, chat?.turns ?? []);
     if (picked) {
       const tasks = aiTasks();
       const task = tasks[picked.index];
-      if (!task) return setWarning('Không có số đó trong danh sách.');
+      if (!task) {
+        setWarning('Không có số đó trong danh sách.');
+        return true;
+      }
       const next = await editedJob(task.ai!, task.title, picked.change, writeSkill);
       if (next) applyJob(task, next.ai, picked.change, next.title);
-      return;
+      return true;
     }
-    const changed = !command.name && !files.length ? amendment(plain, chat?.turns ?? []) : undefined;
-    if (changed && (await amend(changed))) return;
+    return false;
+  }
+
+  function reviewLastDraft(files: File[]) {
     // “gửi đi” sau một bản nháp: mở xác nhận gửi đúng bản nháp đó, không soạn lại.
     const drafted = chat?.turns.at(-1);
     if (drafted?.writing && drafted.answer && !drafted.error && !files.length && asksToRun(plain)) {
       const target = sourceSnapshot()?.().find((row) => row.id === drafted.targetId);
-      if (!target?.send) return setWarning('Không còn thấy người nhận của bản nháp. Hãy chọn lại bằng @.');
+      if (!target?.send) {
+        setWarning('Không còn thấy người nhận của bản nháp. Hãy chọn lại bằng @.');
+        return true;
+      }
       replaceDraft('');
-      return setReview({ turn: drafted, target });
+      setReview({ turn: drafted, target });
+      return true;
     }
+    return false;
+  }
+
+  async function repeatPreviousJob(files: File[]) {
     // Câu nói tiếp (“rồi”, “tạo công việc đi”…): app tự làm lại yêu cầu trước, không để AI trả lời hướng dẫn.
-    const again = !command.name && !files.length ? followUp(plain, chat?.turns ?? []) : undefined;
+    const again = !command.name && !files.length ? followUp(plain, chat?.turns ?? []) : null;
     const repeated = again && readIntent(again.asked, !!again.reference, new Date());
     if (again && repeated) {
       const rows = sourceSnapshot()?.() ?? [];
       const target = source ?? rows.find((row) => '@' + row.name + ' · ' + row.owner === again.reference);
-      return assign(repeated, again.asked, target);
+      await assign(repeated, again.asked, target ?? null);
+      return true;
     }
+    return false;
+  }
+
+  async function planAutomation(said: string, to: Source | null, files: File[]) {
     // Câu giao việc viết kiểu khác: cho AI chọn sự kiện và hành động trong danh mục của app.
     if (!command.name && !files.length && looksLikeAutomation(said) && ((ready && option) || google)) {
       takeComposer();
       const planning = new AbortController();
       job.current = planning;
       setProgress('Đang hiểu yêu cầu…');
+      let assignment: ReturnType<typeof assign> | null = null;
       try {
         const answer = await askModel(planJob(said, to?.name, new Date()), planning.signal);
         const planned = parseJob(answer, said);
-        if (planned) return assign(planned, said, to);
+        if (planned) assignment = assign(planned, said, to);
       } catch {
         /* AI không trả lời được thì xử lý như câu thường. */
       } finally {
         job.current = null;
         setProgress('');
       }
-      if (planning.signal.aborted) return;
+      if (assignment) {
+        await assignment;
+        return true;
+      }
+      return planning.signal.aborted;
     }
-    if (!command.name && !files.length && isRetry(plain))
-      return setWarning('Chưa thấy yêu cầu nào để làm lại. Ví dụ: @người lên lịch 6h sáng hàng ngày chúc…');
+    return false;
+  }
+
+  async function handlePlaceOrRetry(files: File[]) {
+    if (!command.name && !files.length && isRetry(plain)) {
+      setWarning('Chưa thấy yêu cầu nào để làm lại. Ví dụ: @người lên lịch 6h sáng hàng ngày chúc…');
+      return true;
+    }
     if (!command.name && !files.length && !source && asksPlace(plain)) {
       takeComposer();
       try {
         const coords = parseCoords(plain) ?? (await locate());
         const place = { ...savedPlace(), address: savedPlace()?.address ?? '', ...coords };
         savePlace(place);
-        return answerAsWork(plain, undefined, `Đã lưu vị trí ${placeText(place)}. Mình dùng nó khi mua sắm.`);
+        answerAsWork(plain, null, `Đã lưu vị trí ${placeText(place)}. Mình dùng nó khi mua sắm.`);
       } catch (error) {
-        return answerAsWork(plain, undefined, error instanceof Error ? error.message : 'Không lấy được vị trí.');
+        answerAsWork(plain, null, error instanceof Error ? error.message : 'Không lấy được vị trí.');
       }
+      return true;
     }
+    return false;
+  }
+
+  function jobRequest(files: File[]) {
+    const typed = source || command.name ? null : typedTarget(plain, sourceSnapshot()?.() ?? []);
+    const to = source ?? typed?.row ?? null;
+    const said = typed?.rest ?? plain;
+    const intent = command.name || files.length ? null : readIntent(said, !!to, new Date());
+    return { intent, said, to };
+  }
+
+  async function handleWorkCommands(files: File[]) {
+    const { intent, said, to } = jobRequest(files);
+    if (intent) {
+      await assign(intent, said, to);
+      return true;
+    }
+    if (await editNumberedJob()) return true;
+    const changed = !command.name && !files.length ? amendment(plain, chat?.turns ?? []) : null;
+    if (changed && (await amend(changed))) return true;
+    if (reviewLastDraft(files) || (await repeatPreviousJob(files))) return true;
+    return resolveAutomation(said, to, files);
+  }
+
+  async function resolveAutomation(said: string, to: Source | null, files: File[]) {
+    if (await planAutomation(said, to, files)) return true;
+    return handlePlaceOrRetry(files);
+  }
+
+  async function handle() {
+    if (clearChatCommand() || needsSourceSelection() || handleLocalCommand()) return;
+    const files = staging.staged;
+    if (handleProductLinks(files) || (await handleWorkCommands(files))) return;
+    await sendWorkspacePrompt(files);
+  }
+
+  function projectPrompt() {
+    if (project) {
+      const todo = work.tasks.filter((item) => item.project === project && !item.done).map((item) => item.title);
+      return (
+        `\n\nĐang làm việc trong project “${project}”.` +
+        (todo.length ? `\nViệc chưa xong: ${todo.slice(0, 30).join('; ')}` : '')
+      );
+    }
+    return '';
+  }
+
+  function shoppingContext(files: File[]) {
+    const shop = !command.name && !source && !files.length ? shoppingRequest(plain) : null;
+    if (shop) {
+      let note = shoppingNote(
+        shop.shops.filter((id) => !isTikTokShop(id)),
+        shop.compare,
+        appsOff(),
+      );
+      if (shop.shops.some(isTikTokShop)) {
+        note +=
+          '\n(TikTok và TikTok Shop chỉ cung cấp liên kết tìm kiếm trong hồ sơ đã chọn. Bỏ qua hai sàn này khi tra sản phẩm, giá và lập bảng so sánh.)';
+      }
+      const place = savedPlace();
+      if (place && !shop.shops.some(isTikTokShop)) note += `\n(Vị trí giao hàng: ${placeText(place)}.)`;
+      return note;
+    }
+    if (!command.name && !source && !files.length && asksRide(plain)) {
+      const place = savedPlace();
+      return rideNote(deliveryLocation(place));
+    }
+    return null;
+  }
+
+  async function queryChatData(shopping: boolean, controller: AbortController) {
+    const last = chat?.turns.at(-1);
+    const followUp = !!last?.reference && /^(Đọc|Xem danh sách) /.test(last.reference);
+    if (!source && !shopping && ((ready && option) || google) && (followUp || needsData(plain))) {
+      setProgress('Đang tìm dữ liệu…');
+      const previous = followUp ? `${last.question}\n${last.answer}` : '';
+      const call = parseCall(await askModel(planPrompt(plain, previous), controller.signal));
+      return runRead(call, snapshot?.() ?? [], localStorage);
+    }
+    return null;
+  }
+
+  function completeTask(task: string, attachedText: string) {
+    // Lịch và việc gửi tin do app làm; AI trong chat không được nhận là đã làm.
+    if (!command.name) task += '\n\n(Câu này chưa tạo lịch và chưa gửi gì: đừng nói là đã làm.)';
+    task += attachedText;
+    if (!command.name) task += ABILITIES + personaNote(agent);
+    if (asksForFile(plain)) task += FILE_HINT;
+    return task;
+  }
+
+  async function prepareWorkspacePrompt(
+    files: File[],
+    instruction: typeof command.instruction,
+    controller: AbortController,
+  ) {
+    let prompt: string;
+    let reference = source ? '@' + source.name + ' · ' + source.owner : null;
+    let question: string;
+    let images: string[] = [];
+    let shopping = false;
+    try {
+      // Quyền đọc theo tài khoản rồi tới hội thoại. @ đọc một hội thoại, không @ thì AI chọn hàm truy vấn.
+      if (source && !canRead(localStorage, source)) {
+        setWarning('AI chưa được đọc hội thoại này. Hãy bật trong Cài đặt tài khoản hoặc hội thoại.');
+        return null;
+      }
+      const reading = source && readOne(source, command.task);
+      let task = defaultChatTask(command.task, files);
+      const attached = await readAttachments(files);
+      images = attached.images;
+      if (images.length && (google || option?.provider !== 'codex')) {
+        setWarning('Ảnh chỉ đính kèm được khi chọn ChatGPT (Codex).');
+        return null;
+      }
+      task += projectPrompt();
+      const shopContext = shoppingContext(files);
+      shopping = shopContext !== null;
+      task += shopContext ?? '';
+      const found = await queryChatData(shopping, controller);
+      if (found) {
+        reference = found.label;
+        task += found.text;
+      }
+      task = completeTask(task, attached.text);
+      question = [reference, plain.trim(), ...files.map((file) => `📎 ${file.name || 'ảnh'}`)]
+        .filter(Boolean)
+        .join(' ');
+      prompt = await buildPrompt({
+        kind: 'workspace_chat',
+        history: (chat?.turns ?? []).map(({ question, answer, error }) => ({ question, answer, error })),
+        ...(instruction && { command: instruction }),
+        task,
+        ...(reading && {
+          source: { name: reading.name, group: reading.group, info: reading.info, lines: reading.lines },
+        }),
+      });
+      return { prompt, question, images, shopping, reference };
+    } catch (error) {
+      setWarning(error instanceof Error ? error.message : 'Không gửi được yêu cầu tới AI.');
+      return null;
+    } finally {
+      job.current = null;
+      setProgress('');
+    }
+  }
+
+  async function sendWorkspacePrompt(files: File[]) {
     const compose = !!source?.send && !command.name && asksToCompose(plain);
     const instruction = compose ? 'write' : command.instruction;
     if (!command.task && !files.length && !(source && instruction)) {
@@ -708,90 +1066,35 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     // Dựng prompt trước (CLI kiểm tra cả độ dài); giữ chỗ để không gửi hai lần trong lúc chờ.
     const controller = new AbortController();
     job.current = controller;
-    let prompt: string;
-    let reference = source && '@' + source.name + ' · ' + source.owner;
-    let question: string;
-    let images: string[] = [];
-    let shopping = false;
-    try {
-      // Quyền đọc theo tài khoản rồi tới hội thoại. @ đọc một hội thoại, không @ thì AI chọn hàm truy vấn.
-      if (source && !canRead(localStorage, source)) {
-        setWarning('AI chưa được đọc hội thoại này. Hãy bật trong Cài đặt tài khoản hoặc hội thoại.');
-        return;
-      }
-      const reading = source && readOne(source, command.task);
-      let task = command.task || (files.length ? 'Đọc tệp đính kèm và tóm tắt.' : '');
-      const attached = await readAttachments(files);
-      images = attached.images;
-      if (images.length && (google || option?.provider !== 'codex')) {
-        setWarning('Ảnh chỉ đính kèm được khi chọn ChatGPT (Codex).');
-        return;
-      }
-      if (project) {
-        const todo = work.tasks.filter((item) => item.project === project && !item.done).map((item) => item.title);
-        task +=
-          `\n\nĐang làm việc trong project “${project}”.` +
-          (todo.length ? `\nViệc chưa xong: ${todo.slice(0, 30).join('; ')}` : '');
-      }
-      const shop = !command.name && !source && !files.length ? shoppingRequest(plain) : undefined;
-      if (shop) {
-        shopping = true;
-        task += shoppingNote(shop.shops, shop.compare, appsOff());
-        const place = savedPlace();
-        if (place) task += `\n(Vị trí giao hàng: ${placeText(place)}.)`;
-      }
-      if (!shop && !command.name && !source && !files.length && asksRide(plain)) {
-        shopping = true;
-        const place = savedPlace();
-        task += rideNote(place ? placeText(place) : '');
-      }
-      const last = chat?.turns.at(-1);
-      const followUp = !!last?.reference && /^(Đọc|Xem danh sách) /.test(last.reference);
-      if (!source && !shopping && ((ready && option) || google) && (followUp || needsData(plain))) {
-        setProgress('Đang tìm dữ liệu…');
-        const previous = followUp ? `${last.question}\n${last.answer}` : '';
-        const call = parseCall(await askModel(planPrompt(plain, previous), controller.signal));
-        const found = runRead(call, snapshot?.() ?? [], localStorage);
-        if (found) {
-          reference = found.label;
-          task += found.text;
-        }
-      }
-      // Lịch và việc gửi tin do app làm; AI trong chat không được nhận là đã làm.
-      if (!command.name) task += '\n\n(Câu này chưa tạo lịch và chưa gửi gì: đừng nói là đã làm.)';
-      task += attached.text;
-      if (!command.name) task += ABILITIES + personaNote(agent);
-      if (asksForFile(plain)) task += FILE_HINT;
-      question = [reference, plain.trim(), ...files.map((file) => `📎 ${file.name || 'ảnh'}`)]
-        .filter(Boolean)
-        .join(' ');
-      prompt = await buildPrompt({
-        kind: 'workspace_chat',
-        history: (chat?.turns ?? []).map(({ question, answer, error }) => ({ question, answer, error })),
-        command: instruction,
-        task,
-        ...(reading && {
-          source: { name: reading.name, group: reading.group, info: reading.info, lines: reading.lines },
-        }),
-      });
-    } catch (error) {
-      setWarning(error instanceof Error ? error.message : 'Không gửi được yêu cầu tới AI.');
-      return;
-    } finally {
-      job.current = null;
-      setProgress('');
-    }
+    const prepared = await prepareWorkspacePrompt(files, instruction, controller);
+    if (!prepared) return;
     if (controller.signal.aborted) return;
     if (!ready || (!option && !google)) {
       connect.current?.showModal();
       return;
     }
+    await processReply(files, compose, controller, prepared);
+  }
+
+  function canSearchWeb(reference: string | null, shopping: boolean) {
+    // Chỉ mở web khi câu cần, và đoạn chat chưa chứa tin nhắn hay dữ liệu riêng nào.
+    const clean = !reference && !(chat?.turns ?? []).some((old) => old.reference || old.model === 'Công việc');
+    return clean && (shopping || [plain, ...(chat?.turns ?? []).map((old) => old.question)].some(wantsWeb));
+  }
+
+  async function processReply(
+    files: File[],
+    compose: boolean,
+    controller: AbortController,
+    prepared: NonNullable<Awaited<ReturnType<typeof prepareWorkspacePrompt>>>,
+  ) {
+    const { prompt, question, images, shopping, reference } = prepared;
     const id = chat?.id ?? crypto.randomUUID();
     const request = crypto.randomUUID();
     job.current = controller;
     const turn: Turn = {
       targetId: source?.id,
-      reference,
+      ...(reference !== null && { reference }),
       writing: compose || command.name === 'message' || command.name === 'write',
       question,
       answer: '',
@@ -802,61 +1105,77 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       { id, turns: [...(chat?.turns ?? []), { ...turn, answer, error }], ...(project && { project }) },
       ...chats.filter((chat) => chat.id !== id),
     ];
-    if (!chat) moveComposerDraft(session, selectedRef.current, id);
-    select(id);
-    takeComposer();
-    setWarning('');
-    setProgress('Đang gửi…');
-    files.forEach(() => staging.remove(0));
-    setChats(next(''));
+    startTurn();
     let answer = '';
-    const steps = reference ? [`Đọc dữ liệu: ${reference}`] : [];
+    const steps = referenceSteps(reference);
     const record = (name: string) => {
       if (steps.at(-1) === name) return;
       steps.push(name);
       turn.steps = [...steps];
       setChats(next(answer));
     };
-    // Chỉ mở web khi câu cần, và đoạn chat chưa chứa tin nhắn hay dữ liệu riêng nào.
-    const clean = !reference && !(chat?.turns ?? []).some((old) => old.reference || old.model === 'Công việc');
-    const web = clean && (shopping || [plain, ...(chat?.turns ?? []).map((old) => old.question)].some(wantsWeb));
-    try {
+    const web = canSearchWeb(reference, shopping);
+    function startTurn() {
+      if (!chat) moveComposerDraft(session, selectedRef.current, id);
+      select(id);
+      takeComposer();
+      setWarning('');
+      setProgress('Đang gửi…');
+      files.forEach(() => staging.remove(0));
+      setChats(next(''));
+    }
+    function saveReply() {
+      const done = next(answer);
+      save(done);
+      // Người dùng đã ra lệnh gửi: mở sẵn hộp xác nhận, không đợi họ bấm hay nhắn “làm đi”.
+      if (compose && source && asksToSendNow(plain) && selectedRef.current === id)
+        setReview({ turn: done[0]!.turns.at(-1)!, target: source });
+      if (taken.current) taken.current.done = true;
+    }
+    async function requestAnswer() {
       if (google) {
         setProgress('Đang suy nghĩ…');
         answer = await googleChat(google, prompt, controller.signal);
       } else if (option) {
         await startChat(request, option, ai.effort, prompt, images, web);
-        const stop = () => {
-          void cancelChat(request).catch(() => undefined);
-        };
-        if (controller.signal.aborted) stop();
-        else controller.signal.addEventListener('abort', stop, { once: true });
-        while (!controller.signal.aborted) {
-          const result = await pollChat(request);
-          if (controller.signal.aborted) break;
-          if (result.text && result.text !== answer) {
-            answer = result.text;
-            setChats(next(answer));
-          }
-          if (result.status === 'done') break;
-          if (result.status !== 'running') throw new Error(result.error || 'Đã dừng phản hồi.');
-          const known = result.activity?.startsWith('Đang ') ? result.activity.replace('…', '') : '';
-          record(known || (answer ? 'Viết câu trả lời' : 'Suy nghĩ'));
-          setProgress(known ? `${known}…` : answer ? 'Đang trả lời…' : 'Đang suy nghĩ…');
-          await new Promise((resolve) => setTimeout(resolve, 450));
-        }
+        bindChatCancellation();
+        await pollAnswer();
       }
+    }
+    function bindChatCancellation() {
+      const stop = () => {
+        void cancelChat(request).catch(() => {});
+      };
+      if (controller.signal.aborted) stop();
+      else controller.signal.addEventListener('abort', stop, { once: true });
+    }
+    function showActivity(activity: string | null) {
+      const known = activity?.startsWith('Đang ') ? activity.replace('…', '') : '';
+      record(known || (answer ? 'Viết câu trả lời' : 'Suy nghĩ'));
+      setProgress(known ? `${known}…` : answer ? 'Đang trả lời…' : 'Đang suy nghĩ…');
+    }
+    async function pollAnswer() {
+      while (!controller.signal.aborted) {
+        const result = await pollChat(request);
+        if (controller.signal.aborted) break;
+        if (result.text && result.text !== answer) {
+          answer = result.text;
+          setChats(next(answer));
+        }
+        if (result.status === 'done') break;
+        if (result.status !== 'running') throw new Error(result.error || 'Đã dừng phản hồi.');
+        showActivity(result.activity ?? null);
+        await new Promise((resolve) => setTimeout(resolve, 450));
+      }
+    }
+    try {
+      await requestAnswer();
       if (!answer.trim()) throw new Error('AI chưa trả về nội dung.');
       if (!controller.signal.aborted) {
-        const done = next(answer);
-        save(done);
-        // Người dùng đã ra lệnh gửi: mở sẵn hộp xác nhận, không đợi họ bấm hay nhắn “làm đi”.
-        if (compose && source && asksToSendNow(plain) && selectedRef.current === id)
-          setReview({ turn: done[0]!.turns.at(-1)!, target: source });
-        if (taken.current) taken.current.done = true;
+        saveReply();
       }
     } catch (error) {
-      if (!controller.signal.aborted) save(next(answer, error instanceof Error ? error.message : String(error)));
+      if (!controller.signal.aborted) save(next(answer, failureMessage(error)));
     } finally {
       if (controller.signal.aborted) save(next(answer, 'Đã dừng phản hồi.'));
       job.current = null;
@@ -880,7 +1199,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   }, [queue, sending, busy, spoken, draft, review, staging.staged.length]);
 
   function continueWriting(turn: Turn) {
-    const row = turn.targetId ? byId.get(turn.targetId) : undefined;
+    const row = turn.targetId ? byId.get(turn.targetId) : null;
     if (turn.targetId && !row) {
       setWarning('Hãy kết nối lại tài khoản của hội thoại này.');
       return;
@@ -923,7 +1242,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
         }
         disabled={busy}
         title={chat.turns[0]!.question}
-        aria-current={chat.id === selected ? 'true' : undefined}
+        {...(chat.id === selected && { 'aria-current': true })}
         onClick={() => open(chat.id)}
       >
         <span
@@ -956,9 +1275,9 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       </button>
     </div>
   );
-  return (
-    <main className="relative flex h-dvh bg-(--surface) text-sm text-(--ink) [--soft:#f2f5fa] [--composer:min(800px,calc(100%_-_48px))] max-[600px]:[--composer:calc(100%_-_28px)] dark:[--soft:#1d1d20]">
-      {history && (
+  function renderHistorySidebar() {
+    return (
+      history && (
         <aside className="flex w-[clamp(236px,20vw,272px)] flex-none flex-col border-r border-(--line) bg-[color-mix(in_srgb,var(--soft)_68%,var(--surface))] px-3.5 pb-3.5 max-[800px]:absolute max-[800px]:inset-y-0 max-[800px]:left-0 max-[800px]:z-[36] max-[800px]:shadow-[5px_0_22px_#0001]">
           <header className={panelHeader}>
             <strong>{agent.name}</strong>
@@ -999,7 +1318,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
               tint +
               ' mt-3 min-h-10 justify-start aria-[current=page]:bg-(--blue-soft) aria-[current=page]:font-semibold aria-[current=page]:text-(--blue)'
             }
-            aria-current={showTasks ? 'page' : undefined}
+            {...(showTasks && { 'aria-current': 'page' as const })}
             onClick={() => {
               setShowTasks(true);
               if (window.innerWidth <= 800) setHistory(false);
@@ -1069,533 +1388,335 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
             Kết nối AI
           </button>
         </aside>
-      )}
-      {naming && <NewProjectDialog onCreate={createProject} onCancel={() => setNaming(false)} />}
-      {showTasks && (
-        <WorkPanel work={work} onSave={saveWork} onShowHistory={history ? undefined : () => setHistory(true)} />
-      )}
-      <section
-        {...drop.handlers}
-        data-dragging={drop.dragging || undefined}
-        className="relative flex min-w-0 flex-1 flex-col"
-        hidden={showTasks}
-        style={showTasks ? { display: 'none' } : undefined}
-      >
-        <header className={panelHeader + ' justify-start px-[18px] max-[600px]:px-1.5'}>
+      )
+    );
+  }
+
+  function renderChatHeader() {
+    return (
+      <header className={panelHeader + ' justify-start px-[18px] max-[600px]:px-1.5'}>
+        {!history && (
+          <button className={headerBtn} aria-label="Hiện lịch sử" onClick={() => setHistory(true)}>
+            <Icon name="panel" />
+          </button>
+        )}
+        {google ? (
+          <button className={headerBtn} onClick={() => connect.current?.showModal()}>
+            Gemini · API
+          </button>
+        ) : (
+          <fieldset className="m-0 min-w-0 border-0 p-0" disabled={busy}>
+            <ModelPicker workspace onConnect={() => connect.current?.showModal()} />
+          </fieldset>
+        )}
+        {project && <strong className="ml-2 min-w-0 truncate">{project}</strong>}
+        <div className="ml-auto flex gap-1">
           {!history && (
-            <button className={headerBtn} aria-label="Hiện lịch sử" onClick={() => setHistory(true)}>
-              <Icon name="panel" />
-            </button>
-          )}
-          {google ? (
-            <button className={headerBtn} onClick={() => connect.current?.showModal()}>
-              Gemini · API
-            </button>
-          ) : (
-            <fieldset className="m-0 min-w-0 border-0 p-0" disabled={busy}>
-              <ModelPicker workspace onConnect={() => connect.current?.showModal()} />
-            </fieldset>
-          )}
-          {project && <strong className="ml-2 min-w-0 truncate">{project}</strong>}
-          <div className="ml-auto flex gap-1">
-            {!history && (
-              <button
-                className={headerBtn}
-                aria-label="Mở cuộc trò chuyện mới"
-                title="Cuộc trò chuyện mới"
-                disabled={busy}
-                onClick={() => newChatIn(project)}
-              >
-                <Icon name="plus" />
-              </button>
-            )}
             <button
               className={headerBtn}
-              aria-label="Thông tin cuộc trò chuyện"
-              aria-expanded={details}
-              onClick={() => setDetails(!details)}
+              aria-label="Mở cuộc trò chuyện mới"
+              title="Cuộc trò chuyện mới"
+              disabled={busy}
+              onClick={() => newChatIn(project)}
             >
-              <Icon name="info" />
+              <Icon name="plus" />
+            </button>
+          )}
+          <button
+            className={headerBtn}
+            aria-label="Thông tin cuộc trò chuyện"
+            aria-expanded={details}
+            onClick={() => setDetails(!details)}
+          >
+            <Icon name="info" />
+          </button>
+        </div>
+      </header>
+    );
+  }
+
+  function renderSelectedSource() {
+    return (
+      sourceId &&
+      command.local && (
+        <div className="mb-3 w-full rounded-[13px] bg-(--soft) px-3 pt-2 pb-3 wrap-anywhere">
+          <div className="flex items-center justify-between">
+            <strong>
+              {source
+                ? '@' + (channelTags[source.channel] ?? source.channel) + ' ' + source.name
+                : 'Nguồn không còn khả dụng'}
+            </strong>
+            <button
+              type="button"
+              className={btn}
+              aria-label="Bỏ nguồn"
+              onClick={() => {
+                setSourceId('');
+                replaceDraft(plain.trimEnd() + ' ');
+              }}
+            >
+              <Icon name="close" size={15} />
             </button>
           </div>
-        </header>
+          {source && (
+            <>
+              <small className="text-[13px] text-(--muted)">
+                {[sourceKind(source), source.owner, source.info].filter(Boolean).join(' · ')}
+              </small>
+              {command.name === 'read' && (
+                <details open>
+                  <summary className="mt-2 cursor-pointer text-[13px] font-medium">
+                    Chỉ xem trên máy · {source.lines.length}{' '}
+                    {source.channel === 'mail' ? 'thư đã tải' : 'dòng gần nhất'}
+                  </summary>
+                  <pre className="mb-0 max-h-[20vh] overflow-auto leading-[1.6] [font:inherit] whitespace-pre-wrap">
+                    {source.lines.join('\n') || 'Chưa có tin văn bản đã tải.'}
+                  </pre>
+                </details>
+              )}
+            </>
+          )}
+        </div>
+      )
+    );
+  }
+
+  function renderCommandMenu() {
+    return (
+      !dismissed &&
+      (mention || choosePlatform || !!actions.length) && (
         <div
+          data-ai-commands=""
           className={
-            'flex min-h-0 flex-1 flex-col ' +
-            (chat
-              ? 'pb-6'
-              : '@container overflow-auto pt-6 pb-[clamp(48px,12vh,128px)] bg-[radial-gradient(ellipse_480px_250px_at_50%_39%,color-mix(in_srgb,var(--blue)_5%,transparent),transparent)]')
+            'absolute inset-x-0 z-4 m-0 grid max-h-[min(230px,30vh)] grid-cols-[minmax(0,1fr)] gap-0.5 overflow-auto overscroll-contain rounded-[13px] border border-(--line) bg-(--surface) p-[7px] shadow-[0_8px_32px_#0002] ' +
+            (chat ? 'top-auto bottom-[calc(100%+8px)]' : 'top-[calc(100%+8px)] bottom-auto')
           }
+          onMouseDown={(event) => event.preventDefault()}
         >
-          {!chat ? (
-            <div className="mx-auto mt-auto mb-[30px] px-4 text-center">
-              <img className="mx-auto block size-[88px] @max-[720px]:size-[68px]" src={agent.avatar} alt="" />
-              <h1 className="m-0 mt-[15px] text-[clamp(25px,4.4cqi,38px)] leading-[1.25] font-semibold tracking-[-.035em] text-balance text-(--ink)">
-                {agent.greeting}
-              </h1>
-            </div>
-          ) : (
-            <div ref={log} className="flex-1 overflow-y-auto px-5" role="log" aria-label="Nội dung trò chuyện">
-              {chat.turns.map((turn) => {
-                const target = turn.targetId ? byId.get(turn.targetId) : undefined;
-                const reference = turn.reference ?? turn.question.match(/^@.+? · .+? · .+?(?= \/\w+\b)/)?.[0];
-                const question = reference ? turn.question.slice(reference.length).trimStart() : turn.question;
-                const cmd = question.match(/^\/\w+\b/)?.[0] ?? '';
-                return (
-                  <article key={turn.time} className="mx-auto mb-[26px] flex max-w-[780px] flex-col gap-3">
-                    <time className="self-center text-xs text-(--muted)">{clock.format(turn.time)}</time>
-                    <div
-                      className={
-                        bubble +
-                        ' max-w-[82%] self-end bg-[#087fe5] text-white [&_strong]:rounded-[5px] [&_strong]:bg-[#ffffff24] [&_strong]:px-1 [&_strong]:py-0.5 [&_strong]:font-semibold'
-                      }
-                    >
-                      {reference && (
-                        <>
-                          <strong>{reference}</strong>{' '}
-                        </>
-                      )}
-                      {cmd && <strong>{cmd}</strong>}
-                      {question.slice(cmd.length)}
-                    </div>
-                    <div className="flex max-w-[95%] items-start gap-2.5 self-start">
-                      <img className="mt-2 size-6 flex-none object-contain" src={agent.avatar} alt="" />
-                      <div className="min-w-0 py-2 text-[15px] leading-[1.6] wrap-anywhere whitespace-pre-wrap empty:hidden">
-                        {turn.steps && turn.steps.length > 0 && (
-                          <TurnSteps steps={turn.steps} running={busy && turn === last} />
-                        )}
-                        {turn.answer ? (
-                          <>
-                            <TypedAnswer id={turn.time} text={agentReplyText(turn.answer)} />
-                            <TurnQr question={turn.question} answer={turn.answer} />
-                          </>
-                        ) : (
-                          turn === last && progress && <ThinkingDots label={progress} />
-                        )}
-                      </div>
-                    </div>
-                    {turn.error && (
-                      <p className={alertText} role="alert">
-                        {turn.error}
-                      </p>
-                    )}
-                    <footer className="flex flex-wrap items-center gap-1 pl-[34px] text-xs text-(--muted)">
-                      {turn.writing && turn.answer && !turn.error && !busy && (
-                        <>
-                          {turn.sent ? (
-                            <span>Đã gửi</span>
-                          ) : (
-                            target?.send && (
-                              <button className={draftAction} onClick={() => setReview({ turn: turn, target })}>
-                                Gửi
-                              </button>
-                            )
-                          )}
-                          <button
-                            className={draftAction}
-                            disabled={!!turn.targetId && !target}
-                            onClick={() => continueWriting(turn)}
-                          >
-                            Viết tiếp
-                          </button>
-                        </>
-                      )}
-                      {turn.error && (
-                        <button
-                          className={btn + ' ' + tint}
-                          disabled={busy}
-                          onClick={() => {
-                            setSourceId('');
-                            setDraft(turn.question);
-                            input.current?.focus();
-                          }}
-                        >
-                          Soạn lại
-                        </button>
-                      )}
-                    </footer>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-          {warning && (
-            <p className={alertText} role="alert">
-              {warning}
-            </p>
-          )}
-          <QueuedMessages
-            queue={queue}
-            onRemove={(key) => setQueue(queue.filter((item) => item.key !== key))}
-            onEdit={(item) => {
-              if (draft) return setWarning('Ô nhập đang có chữ, gửi hoặc xóa trước khi sửa tin chờ.');
-              setQueue(queue.filter((other) => other.key !== item.key));
-              fillComposer(item);
-              input.current?.focus();
-            }}
-          />
-          <form
-            className={
-              'relative mx-auto mb-0 flex flex-wrap items-center gap-x-2.5 w-(--composer) flex-none cursor-text rounded-[23px] border border-[color-mix(in_srgb,var(--ink)_8%,var(--line))] bg-(--surface) p-2.5 shadow-[0_8px_30px_#1939670a,0_2px_6px_#19396709] dark:bg-(--raised) ' +
-              (chat ? 'mt-2.5' : 'mt-0')
-            }
-            onClick={(event) => {
-              // Bấm vào phần trống của khung cũng đưa con trỏ vào ô nhập.
-              if (!(event.target as HTMLElement).closest('button, input, textarea, a, [role="option"]'))
-                input.current?.focus();
-            }}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) dismiss(true);
-            }}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void send();
-            }}
-          >
-            <div className="w-full empty:hidden">
-              <StagedFilesBar files={staging.staged} onRemove={staging.remove} />
-            </div>
-            {drop.dragging && <p className="m-0 mb-2 w-full text-sm text-(--blue)">Thả tệp vào đây để đính kèm</p>}
-            {sourceId && command.local && (
-              <div className="mb-3 w-full rounded-[13px] bg-(--soft) px-3 pt-2 pb-3 wrap-anywhere">
-                <div className="flex items-center justify-between">
-                  <strong>
-                    {source
-                      ? '@' +
-                        (source.channel === 'mail'
-                          ? 'email'
-                          : source.channel === 'messenger'
-                            ? 'message'
-                            : source.channel) +
-                        ' ' +
-                        source.name
-                      : 'Nguồn không còn khả dụng'}
-                  </strong>
-                  <button
-                    type="button"
-                    className={btn}
-                    aria-label="Bỏ nguồn"
-                    onClick={() => {
-                      setSourceId('');
-                      replaceDraft(plain.trimEnd() + ' ');
-                    }}
-                  >
-                    <Icon name="close" size={15} />
-                  </button>
-                </div>
-                {source && (
-                  <>
-                    <small className="text-[13px] text-(--muted)">
-                      {[
-                        source.channel === 'mail' ? 'Thư' : source.group ? 'Nhóm' : 'Cá nhân',
-                        source.owner,
-                        source.info,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </small>
-                    {command.name === 'read' && (
-                      <details open>
-                        <summary className="mt-2 cursor-pointer text-[13px] font-medium">
-                          Chỉ xem trên máy · {source.lines.length}{' '}
-                          {source.channel === 'mail' ? 'thư đã tải' : 'dòng gần nhất'}
-                        </summary>
-                        <pre className="mb-0 max-h-[20vh] overflow-auto leading-[1.6] [font:inherit] whitespace-pre-wrap">
-                          {source.lines.join('\n') || 'Chưa có tin văn bản đã tải.'}
-                        </pre>
-                      </details>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-            {!dismissed && (mention || choosePlatform || !!actions.length) && (
-              <div
-                data-ai-commands=""
-                className={
-                  'absolute inset-x-0 z-4 m-0 grid max-h-[min(230px,30vh)] grid-cols-[minmax(0,1fr)] gap-0.5 overflow-auto overscroll-contain rounded-[13px] border border-(--line) bg-(--surface) p-[7px] shadow-[0_8px_32px_#0002] ' +
-                  (chat ? 'top-auto bottom-[calc(100%+8px)]' : 'top-[calc(100%+8px)] bottom-auto')
-                }
-                onMouseDown={(event) => event.preventDefault()}
-              >
-                {(mention || choosePlatform) && (
-                  <div className="sticky top-[-7px] z-1 flex flex-wrap gap-1 border-b border-(--line) bg-(--surface) pb-1">
-                    {(command.name === 'message'
-                      ? ['message', 'zalo']
-                      : ['email', 'message', 'zalo', 'linkedin', 'discord']
-                    ).map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        className={
-                          btn +
-                          ' px-2.5 py-1.5 text-[13px]! hover:bg-(--blue-soft) hover:text-(--blue) aria-pressed:bg-(--blue-soft) aria-pressed:text-(--blue)'
-                        }
-                        aria-pressed={
-                          mention?.channel === (tag === 'email' ? 'mail' : tag === 'message' ? 'messenger' : tag)
-                        }
-                        onClick={() =>
-                          replaceDraft(
-                            prefix.slice(0, mention?.start ?? cursor) + '@' + tag + ' ' + draft.slice(cursor),
-                            (mention?.start ?? cursor) + tag.length + 2,
-                          )
-                        }
-                      >
-                        {tag === 'message'
-                          ? 'Messenger'
-                          : tag === 'zalo'
-                            ? 'Zalo'
-                            : tag === 'linkedin'
-                              ? 'LinkedIn'
-                              : tag === 'discord'
-                                ? 'Discord'
-                                : 'Email'}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {actions.map(([name, label], index) => (
-                  <button
-                    key={name}
-                    type="button"
-                    className={commandBtn}
-                    data-active={index === active}
-                    onClick={() => choose(index)}
-                  >
-                    <b>{name}</b>
-                    {label}
-                  </button>
-                ))}
-                {matches.map((row, index) => (
-                  <button
-                    key={row.id}
-                    type="button"
-                    className={commandBtn}
-                    data-active={index === active}
-                    onClick={() => choose(index)}
-                  >
-                    <img className="size-5 flex-none object-contain" src={SOURCE_LOGOS[row.channel]} alt="" />
-                    <b>{row.name}</b>
-                    <small>
-                      {row.channel === 'mail' ? row.info : row.group ? 'Nhóm' : 'Cá nhân'} · {row.owner}
-                    </small>
-                  </button>
-                ))}
-                {!count && mention && (
-                  <small className="text-[13px] text-(--muted)">Không tìm thấy trong các cuộc trò chuyện đã tải.</small>
-                )}
-              </div>
-            )}
-            <div className="relative order-2 min-w-0 flex-1">
-              {(start >= 0 || commandText) && (
-                <div
-                  ref={mirror}
+          {(mention || choosePlatform) && (
+            <div className="sticky top-[-7px] z-1 flex flex-wrap gap-1 border-b border-(--line) bg-(--surface) pb-1">
+              {(command.name === 'message'
+                ? ['message', 'zalo']
+                : ['email', 'message', 'zalo', 'linkedin', 'discord']
+              ).map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
                   className={
-                    'pointer-events-none absolute inset-0 overflow-hidden pt-0.5 pr-1.5 pb-1 pl-0 leading-6 break-words whitespace-pre-wrap [&_span]:rounded-sm [&_span]:bg-(--blue-soft) [&_span]:text-(--blue) ' +
-                    (chat ? 'text-base' : 'text-[17px]')
+                    btn +
+                    ' px-2.5 py-1.5 text-[13px]! hover:bg-(--blue-soft) hover:text-(--blue) aria-pressed:bg-(--blue-soft) aria-pressed:text-(--blue)'
                   }
-                  aria-hidden="true"
-                >
-                  {commandText && <span>{commandText}</span>}
-                  {draft.slice(commandText.length, start < 0 ? undefined : start)}
-                  {start >= 0 && (
-                    <>
-                      <span>{tag}</span>
-                      {draft.slice(end)}
-                    </>
-                  )}
-                  {'\u200b'}
-                </div>
-              )}
-              <textarea
-                className={
-                  'block max-h-40 w-full resize-none border-0 bg-transparent pt-0.5 pr-1.5 pb-1 pl-0 leading-6! text-inherit caret-(--ink) outline-0 focus-visible:outline-0! placeholder:text-(--muted) placeholder:opacity-85 ' +
-                  (chat ? 'text-base!' : 'text-[17px]!') +
-                  (start >= 0 || commandText ? ' relative text-transparent! caret-(--ink)' : '')
-                }
-                ref={input}
-                title={source?.owner}
-                onFocus={() => dismiss(false)}
-                onScroll={(event) => {
-                  if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop;
-                }}
-                rows={1}
-                maxLength={20000}
-                aria-label="Tin nhắn"
-                placeholder={busy ? 'Gõ tin tiếp theo, Enter để xếp hàng…' : `Hỏi ${agent.name}…`}
-                value={draft}
-                onChange={(event) => {
-                  const text = event.target.value;
-                  if (sourceId) {
-                    const pos = text.indexOf(tag);
-                    if (
-                      pos < 0 ||
-                      (pos && !/\s/.test(text[pos - 1]!)) ||
-                      !/^(?:\s|[,.!?]|$)/.test(text.slice(pos + tag.length))
+                  aria-pressed={mention?.channel === (mentionChannels[tag] ?? tag)}
+                  onClick={() =>
+                    replaceDraft(
+                      prefix.slice(0, mention?.start ?? cursor) + '@' + tag + ' ' + draft.slice(cursor),
+                      (mention?.start ?? cursor) + tag.length + 2,
                     )
-                      setSourceId('');
                   }
-                  setDraft(text);
-                  setCursor(event.target.selectionStart);
-                  highlight(0);
-                  dismiss(false);
-                  setWarning('');
-                }}
-                onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return;
-                  if (event.key === 'Escape') {
-                    dismiss(true);
-                    return;
-                  }
-                  if (count && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
-                    event.preventDefault();
-                    highlight((active + (event.key === 'ArrowDown' ? 1 : -1) + count) % count);
-                    requestAnimationFrame(() =>
-                      input.current?.form
-                        ?.querySelector('[data-ai-commands] [data-active=true]')
-                        ?.scrollIntoView({ block: 'nearest' }),
-                    );
-                    return;
-                  }
-                  if (count && (event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) {
-                    event.preventDefault();
-                    choose(active);
-                    return;
-                  }
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    void send();
-                  }
-                }}
-              />
-            </div>
-            <div className="contents">
-              <div className="order-1 flex gap-[5px]">
-                <button
-                  type="button"
-                  className={shortcut}
-                  aria-label="Tải tệp lên"
-                  title="Tải tệp lên"
-                  onClick={() => picker.current?.click()}
                 >
-                  <Icon name="plus" size={16} />
-                </button>
-                <input
-                  ref={picker}
-                  type="file"
-                  multiple
-                  hidden
-                  onChange={(event) => {
-                    takeFiles(Array.from(event.target.files ?? []));
-                    // Cho phép chọn lại đúng tệp vừa bỏ.
-                    event.target.value = '';
-                  }}
-                />
-                <button
-                  type="button"
-                  className={shortcut}
-                  aria-label="Chọn hồ sơ hoặc nhóm"
-                  onClick={() => {
-                    setSourceId('');
-                    replaceDraft(plain.trimEnd() + (plain.trim() ? ' @' : '@'));
-                  }}
-                >
-                  @
-                </button>
-              </div>
-              {ready && (google || option?.hint === 'API key') && (
-                <small className={hintText + ' order-4 w-full'}>API · Có thể phát sinh phí</small>
-              )}
-              <div className="order-3 flex-none">
-                {busy ? (
-                  <button
-                    className={sendBtn}
-                    type="button"
-                    aria-label="Dừng trả lời"
-                    onClick={() => job.current?.abort()}
-                  >
-                    ■
-                  </button>
-                ) : command.local && source ? (
-                  <button type="button" className={link} onClick={() => replaceDraft('/write ' + tag + ' ')}>
-                    Soạn nháp
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className={sendBtn}
-                    aria-label="Nói chuyện"
-                    title="Nói chuyện (gõ xong nhấn Enter để gửi)"
-                    onClick={() => setTalking(Date.now())}
-                  >
-                    <Icon name="mic" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </form>
-          {!chat && (
-            <div className="mx-auto mt-[22px] mb-auto grid w-(--composer) flex-none grid-cols-3 gap-3 @max-[720px]:mt-4 @max-[720px]:grid-cols-1 @max-[720px]:gap-2">
-              {suggestions.map(({ label, icon, hint, prompt }) => (
-                <button
-                  key={icon}
-                  className={
-                    reset +
-                    ' group/s relative flex flex-col items-start justify-start gap-3.5 rounded-2xl border border-(--line) bg-transparent px-[18px] py-4 text-left text-[15px]! leading-[1.4]! font-semibold hover:enabled:border-(--blue-line) hover:enabled:bg-(--blue-soft) @max-[720px]:flex-row @max-[720px]:items-center @max-[720px]:rounded-[13px] @max-[720px]:px-4 @max-[720px]:py-[13px]'
-                  }
-                  aria-label={label}
-                  onClick={() => {
-                    const prefix = suggestions.find((item) => draft.startsWith(item.prompt));
-                    setDraft((prompt + draft.slice(prefix?.prompt.length ?? 0)).slice(0, 20000));
-                    input.current?.focus();
-                  }}
-                >
-                  <Icon name={icon} size={19} className="text-(--blue)" />
-                  <span>
-                    {label}
-                    <small className="mt-[3px] block text-[13px] font-normal text-(--muted) @max-[720px]:hidden">
-                      {hint}
-                    </small>
-                  </span>
-                  <svg
-                    className="absolute top-4 right-4 text-(--muted) group-hover/s:text-(--blue) @max-[720px]:static @max-[720px]:ml-auto"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M4 12 12 4M4 4h8v8"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
+                  {mentionLabels[tag] ?? 'Email'}
                 </button>
               ))}
             </div>
           )}
+          {actions.map(([name, label], index) => (
+            <button
+              key={name}
+              type="button"
+              className={commandBtn}
+              data-active={index === active}
+              onClick={() => choose(index)}
+            >
+              <b>{name}</b>
+              {label}
+            </button>
+          ))}
+          {matches.map((row, index) => (
+            <button
+              key={row.id}
+              type="button"
+              className={commandBtn}
+              data-active={index === active}
+              onClick={() => choose(index)}
+            >
+              <img className="size-5 flex-none object-contain" src={SOURCE_LOGOS[row.channel]} alt="" />
+              <b>{row.name}</b>
+              <small>
+                {row.channel === 'mail' ? row.info : row.group ? 'Nhóm' : 'Cá nhân'} · {row.owner}
+              </small>
+            </button>
+          ))}
+          {!count && mention && (
+            <small className="text-[13px] text-(--muted)">Không tìm thấy trong các cuộc trò chuyện đã tải.</small>
+          )}
         </div>
-        {talking > 0 && (
-          <VoiceMode
-            busy={busy}
-            progress={progress}
-            answer={chat?.turns.at(-1) && chat.turns.at(-1)!.time >= talking ? chat.turns.at(-1)!.answer : ''}
-            files={<StagedFilesBar files={staging.staged} onRemove={staging.remove} />}
-            onSay={(text) => {
-              setSourceId('');
-              replaceDraft(text);
-              setSpoken(text);
+      )
+    );
+  }
+
+  function renderMessageInput() {
+    function renderMentionOverlay() {
+      return (
+        (start >= 0 || commandText) && (
+          <div
+            ref={mirror}
+            className={
+              'pointer-events-none absolute inset-0 overflow-hidden pt-0.5 pr-1.5 pb-1 pl-0 leading-6 break-words whitespace-pre-wrap [&_span]:rounded-sm [&_span]:bg-(--blue-soft) [&_span]:text-(--blue) ' +
+              (chat ? 'text-base' : 'text-[17px]')
+            }
+            aria-hidden="true"
+          >
+            {commandText && <span>{commandText}</span>}
+            {draft.slice(commandText.length, start < 0 ? draft.length : start)}
+            {start >= 0 && (
+              <>
+                <span>{tag}</span>
+                {draft.slice(end)}
+              </>
+            )}
+            {'\u200b'}
+          </div>
+        )
+      );
+    }
+
+    return (
+      <div className="relative order-2 min-w-0 flex-1">
+        {renderMentionOverlay()}
+        <textarea
+          className={
+            'block max-h-40 w-full resize-none border-0 bg-transparent pt-0.5 pr-1.5 pb-1 pl-0 leading-6! text-inherit caret-(--ink) outline-0 focus-visible:outline-0! placeholder:text-(--muted) placeholder:opacity-85 ' +
+            (chat ? 'text-base!' : 'text-[17px]!') +
+            (start >= 0 || commandText ? ' relative text-transparent! caret-(--ink)' : '')
+          }
+          ref={input}
+          title={source?.owner}
+          onFocus={() => dismiss(false)}
+          onScroll={(event) => {
+            if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop;
+          }}
+          rows={1}
+          maxLength={appConfig.aiPrompts.workspaceRequestUtf16}
+          aria-label="Tin nhắn"
+          placeholder={busy ? 'Gõ tin tiếp theo, Enter để xếp hàng…' : `Hỏi ${agent.name}…`}
+          value={draft}
+          onChange={(event) => {
+            const text = event.target.value;
+            if (sourceId) {
+              const pos = text.indexOf(tag);
+              if (
+                pos < 0 ||
+                (pos && !/\s/.test(text[pos - 1]!)) ||
+                !/^(?:\s|[,.!?]|$)/.test(text.slice(pos + tag.length))
+              )
+                setSourceId('');
+            }
+            setDraft(text);
+            setCursor(event.target.selectionStart);
+            highlight(0);
+            dismiss(false);
+            setWarning('');
+          }}
+          onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === 'Escape') {
+              dismiss(true);
+              return;
+            }
+            if (count && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+              event.preventDefault();
+              highlight(cycleSelection(active, event.key, count));
+              requestAnimationFrame(() =>
+                input.current?.form
+                  ?.querySelector('[data-ai-commands] [data-active=true]')
+                  ?.scrollIntoView({ block: 'nearest' }),
+              );
+              return;
+            }
+            if (count && (event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) {
+              event.preventDefault();
+              choose(active);
+              return;
+            }
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void send();
+            }
+          }}
+        />
+      </div>
+    );
+  }
+
+  function renderComposerActions() {
+    return (
+      <div className="contents">
+        <div className="order-1 flex gap-[5px]">
+          <button
+            type="button"
+            className={shortcut}
+            aria-label="Tải tệp lên"
+            title="Tải tệp lên"
+            onClick={() => picker.current?.click()}
+          >
+            <Icon name="plus" size={16} />
+          </button>
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            onChange={(event) => {
+              takeFiles(Array.from(event.target.files ?? []));
+              // Cho phép chọn lại đúng tệp vừa bỏ.
+              event.target.value = '';
             }}
-            onAttach={() => picker.current?.click()}
-            onClose={() => setTalking(0)}
           />
+          <button
+            type="button"
+            className={shortcut}
+            aria-label="Chọn hồ sơ hoặc nhóm"
+            onClick={() => {
+              setSourceId('');
+              replaceDraft(plain.trimEnd() + (plain.trim() ? ' @' : '@'));
+            }}
+          >
+            @
+          </button>
+        </div>
+        {ready && (google || option?.hint === 'API key') && (
+          <small className={hintText + ' order-4 w-full'}>API · Có thể phát sinh phí</small>
         )}
-      </section>
-      {details && !showTasks && (
+        <div className="order-3 flex-none">
+          {busy ? (
+            <button className={sendBtn} type="button" aria-label="Dừng trả lời" onClick={() => job.current?.abort()}>
+              ■
+            </button>
+          ) : command.local && source ? (
+            <button type="button" className={link} onClick={() => replaceDraft('/write ' + tag + ' ')}>
+              Soạn nháp
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={sendBtn}
+              aria-label="Nói chuyện"
+              title="Nói chuyện (gõ xong nhấn Enter để gửi)"
+              onClick={() => setTalking(Date.now())}
+            >
+              <Icon name="mic" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  function renderConversationDetails() {
+    return (
+      details &&
+      !showTasks && (
         <aside className="flex w-[clamp(236px,20vw,272px)] flex-none flex-col overflow-auto border-x border-(--line) bg-(--surface) px-5 pb-3.5 wrap-anywhere max-[1050px]:absolute max-[1050px]:inset-y-0 max-[1050px]:right-0 max-[1050px]:left-auto max-[1050px]:z-[35] max-[1050px]:shadow-[-5px_0_22px_#0001]">
           <header className={panelHeader}>
             <strong>Thông tin</strong>
@@ -1611,8 +1732,203 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
           </p>
           <p className={detailText}>{chat?.turns.length ?? 0} lượt trao đổi</p>
         </aside>
-      )}
-      {searching && (
+      )
+    );
+  }
+
+  function renderConversation() {
+    return !chat ? (
+      <div className="mx-auto mt-auto mb-[30px] px-4 text-center">
+        <img className="mx-auto block size-[88px] @max-[720px]:size-[68px]" src={agent.avatar} alt="" />
+        <h1 className="m-0 mt-[15px] text-[clamp(25px,4.4cqi,38px)] leading-[1.25] font-semibold tracking-[-.035em] text-balance text-(--ink)">
+          {agent.greeting}
+        </h1>
+      </div>
+    ) : (
+      <div ref={log} className="flex-1 overflow-y-auto px-5" role="log" aria-label="Nội dung trò chuyện">
+        {chat.turns.map((turn) => {
+          const target = turn.targetId ? byId.get(turn.targetId) : null;
+          const reference = turn.reference ?? turn.question.match(/^@.+? · .+? · .+?(?= \/\w+\b)/)?.[0];
+          const question = reference ? turn.question.slice(reference.length).trimStart() : turn.question;
+          const cmd = question.match(/^\/\w+\b/)?.[0] ?? '';
+          function renderUserQuestion() {
+            return (
+              <div
+                className={
+                  bubble +
+                  ' max-w-[82%] self-end bg-[#087fe5] text-white [&_strong]:rounded-[5px] [&_strong]:bg-[#ffffff24] [&_strong]:px-1 [&_strong]:py-0.5 [&_strong]:font-semibold'
+                }
+              >
+                {reference && (
+                  <>
+                    <strong>{reference}</strong>{' '}
+                  </>
+                )}
+                {cmd && <strong>{cmd}</strong>}
+                {question.slice(cmd.length)}
+              </div>
+            );
+          }
+
+          function renderAgentAnswer() {
+            return (
+              <div className="flex max-w-[95%] items-start gap-2.5 self-start">
+                <img className="mt-2 size-6 flex-none object-contain" src={agent.avatar} alt="" />
+                <div className="min-w-0 py-2 text-[15px] leading-[1.6] wrap-anywhere whitespace-pre-wrap empty:hidden">
+                  {turn.steps && turn.steps.length > 0 && (
+                    <TurnSteps steps={turn.steps} running={busy && turn === last} />
+                  )}
+                  {turn.answer ? (
+                    <>
+                      <TypedAnswer id={turn.time} text={agentReplyText(turn.answer)} />
+                      <TurnQr
+                        question={turn.question}
+                        answer={turn.answer}
+                        claimSearch={(shop) => {
+                          const pending = pendingProductSearch.current;
+                          if (pending?.time !== turn.time || pending.started.has(shop)) return false;
+                          pending.started.add(shop);
+                          return true;
+                        }}
+                      />
+                    </>
+                  ) : (
+                    turn === last && progress && <ThinkingDots label={progress} />
+                  )}
+                </div>
+              </div>
+            );
+          }
+
+          function renderTurnActions() {
+            return (
+              <footer className="flex flex-wrap items-center gap-1 pl-[34px] text-xs text-(--muted)">
+                {turn.writing && turn.answer && !turn.error && !busy && (
+                  <>
+                    {turn.sent ? (
+                      <span>Đã gửi</span>
+                    ) : (
+                      target?.send && (
+                        <button className={draftAction} onClick={() => setReview({ turn: turn, target })}>
+                          Gửi
+                        </button>
+                      )
+                    )}
+                    <button
+                      className={draftAction}
+                      disabled={!!turn.targetId && !target}
+                      onClick={() => continueWriting(turn)}
+                    >
+                      Viết tiếp
+                    </button>
+                  </>
+                )}
+                {turn.error && (
+                  <button
+                    className={btn + ' ' + tint}
+                    disabled={busy}
+                    onClick={() => {
+                      setSourceId('');
+                      setDraft(turn.question);
+                      input.current?.focus();
+                    }}
+                  >
+                    Soạn lại
+                  </button>
+                )}
+              </footer>
+            );
+          }
+
+          return (
+            <article key={turn.time} className="mx-auto mb-[26px] flex max-w-[780px] flex-col gap-3">
+              <time className="self-center text-xs text-(--muted)">{clock.format(turn.time)}</time>
+              {renderUserQuestion()}
+              {renderAgentAnswer()}
+              {turn.error && (
+                <p className={alertText} role="alert">
+                  {turn.error}
+                </p>
+              )}
+              {renderTurnActions()}
+            </article>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function renderSuggestions() {
+    return (
+      !chat && (
+        <div className="mx-auto mt-[22px] mb-auto grid w-(--composer) flex-none grid-cols-3 gap-3 @max-[720px]:mt-4 @max-[720px]:grid-cols-1 @max-[720px]:gap-2">
+          {suggestions.map(({ label, icon, hint, prompt }) => (
+            <button
+              key={icon}
+              className={
+                reset +
+                ' group/s relative flex flex-col items-start justify-start gap-3.5 rounded-2xl border border-(--line) bg-transparent px-[18px] py-4 text-left text-[15px]! leading-[1.4]! font-semibold hover:enabled:border-(--blue-line) hover:enabled:bg-(--blue-soft) @max-[720px]:flex-row @max-[720px]:items-center @max-[720px]:rounded-[13px] @max-[720px]:px-4 @max-[720px]:py-[13px]'
+              }
+              aria-label={label}
+              onClick={() => {
+                const prefix = suggestions.find((item) => draft.startsWith(item.prompt));
+                setDraft((prompt + draft.slice(prefix?.prompt.length ?? 0)).slice(0, appConfig.aiPrompts.workspaceRequestUtf16));
+                input.current?.focus();
+              }}
+            >
+              <Icon name={icon} size={19} className="text-(--blue)" />
+              <span>
+                {label}
+                <small className="mt-[3px] block text-[13px] font-normal text-(--muted) @max-[720px]:hidden">
+                  {hint}
+                </small>
+              </span>
+              <svg
+                className="absolute top-4 right-4 text-(--muted) group-hover/s:text-(--blue) @max-[720px]:static @max-[720px]:ml-auto"
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M4 12 12 4M4 4h8v8"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          ))}
+        </div>
+      )
+    );
+  }
+
+  function renderVoiceMode() {
+    return (
+      talking > 0 && (
+        <VoiceMode
+          busy={busy}
+          progress={progress}
+          answer={chat?.turns.at(-1) && chat.turns.at(-1)!.time >= talking ? chat.turns.at(-1)!.answer : ''}
+          files={<StagedFilesBar files={staging.staged} onRemove={staging.remove} />}
+          onSay={(text) => {
+            setSourceId('');
+            replaceDraft(text);
+            setSpoken(text);
+          }}
+          onAttach={() => picker.current?.click()}
+          onClose={() => setTalking(0)}
+        />
+      )
+    );
+  }
+
+  function renderSearchDialog() {
+    return (
+      searching && (
         <div
           className="fixed inset-0 z-[60] flex items-start justify-center bg-black/30 px-4 pt-[13vh] pb-4"
           onMouseDown={(event) => {
@@ -1633,7 +1949,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
                 closeSearch();
               } else if (found.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
                 event.preventDefault();
-                setPick((hit + (event.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length);
+                setPick(cycleSelection(hit, event.key, found.length));
                 requestAnimationFrame(() =>
                   document.querySelector('[data-ai-search] [aria-selected=true]')?.scrollIntoView({ block: 'nearest' }),
                 );
@@ -1651,7 +1967,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
                 role="combobox"
                 aria-expanded="true"
                 aria-controls="ai-search-list"
-                aria-activedescendant={hit >= 0 ? 'ai-search-' + found[hit]!.id : undefined}
+                {...(hit >= 0 && { 'aria-activedescendant': 'ai-search-' + found[hit]!.id })}
                 placeholder="Tìm theo tiêu đề hoặc nội dung"
                 aria-label="Tìm cuộc trò chuyện"
                 value={search}
@@ -1698,12 +2014,28 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
             )}
           </div>
         </div>
-      )}
-      {review && (
+      )
+    );
+  }
+
+  function renderWorkPanels() {
+    return (
+      <>
+        {naming && <NewProjectDialog onCreate={createProject} onCancel={() => setNaming(false)} />}
+        {showTasks && (
+          <WorkPanel work={work} onSave={saveWork} {...(!history && { onShowHistory: () => setHistory(true) })} />
+        )}
+      </>
+    );
+  }
+
+  function renderDraftReview() {
+    return (
+      review && (
         <DraftReview
           target={review.target}
           answer={review.turn.answer}
-          close={() => setReview(undefined)}
+          close={() => setReview(null)}
           sent={() => {
             save(
               chats.map((item) =>
@@ -1715,10 +2047,83 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
                   : item,
               ),
             );
-            setReview(undefined);
+            setReview(null);
           }}
         />
-      )}
+      )
+    );
+  }
+
+  return (
+    <main className="relative flex h-dvh bg-(--surface) text-sm text-(--ink) [--soft:#f2f5fa] [--composer:min(800px,calc(100%_-_48px))] max-[600px]:[--composer:calc(100%_-_28px)] dark:[--soft:#1d1d20]">
+      {renderHistorySidebar()}
+      {renderWorkPanels()}
+      <section
+        {...drop.handlers}
+        {...(drop.dragging && { 'data-dragging': true })}
+        className="relative flex min-w-0 flex-1 flex-col"
+        hidden={showTasks}
+        {...(showTasks && { style: { display: 'none' } })}
+      >
+        {renderChatHeader()}
+        <div
+          className={
+            'flex min-h-0 flex-1 flex-col ' +
+            (chat
+              ? 'pb-6'
+              : '@container overflow-auto pt-6 pb-[clamp(48px,12vh,128px)] bg-[radial-gradient(ellipse_480px_250px_at_50%_39%,color-mix(in_srgb,var(--blue)_5%,transparent),transparent)]')
+          }
+        >
+          {renderConversation()}
+          {warning && (
+            <p className={alertText} role="alert">
+              {warning}
+            </p>
+          )}
+          <QueuedMessages
+            queue={queue}
+            onRemove={(key) => setQueue(queue.filter((item) => item.key !== key))}
+            onEdit={(item) => {
+              if (draft) return setWarning('Ô nhập đang có chữ, gửi hoặc xóa trước khi sửa tin chờ.');
+              setQueue(queue.filter((other) => other.key !== item.key));
+              fillComposer(item);
+              input.current?.focus();
+            }}
+          />
+          <form
+            className={
+              'relative mx-auto mb-0 flex flex-wrap items-center gap-x-2.5 w-(--composer) flex-none cursor-text rounded-[23px] border border-[color-mix(in_srgb,var(--ink)_8%,var(--line))] bg-(--surface) p-2.5 shadow-[0_8px_30px_#1939670a,0_2px_6px_#19396709] dark:bg-(--raised) ' +
+              (chat ? 'mt-2.5' : 'mt-0')
+            }
+            onClick={(event) => {
+              // Bấm vào phần trống của khung cũng đưa con trỏ vào ô nhập.
+              if (!(event.target as HTMLElement).closest('button, input, textarea, a, [role="option"]'))
+                input.current?.focus();
+            }}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) dismiss(true);
+            }}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void send();
+            }}
+          >
+            <div className="w-full empty:hidden">
+              <StagedFilesBar files={staging.staged} onRemove={staging.remove} />
+            </div>
+            {drop.dragging && <p className="m-0 mb-2 w-full text-sm text-(--blue)">Thả tệp vào đây để đính kèm</p>}
+            {renderSelectedSource()}
+            {renderCommandMenu()}
+            {renderMessageInput()}
+            {renderComposerActions()}
+          </form>
+          {renderSuggestions()}
+        </div>
+        {renderVoiceMode()}
+      </section>
+      {renderConversationDetails()}
+      {renderSearchDialog()}
+      {renderDraftReview()}
       {chats
         .filter((item) => item.id === confirming)
         .map((item) => (

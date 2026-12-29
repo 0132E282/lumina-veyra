@@ -1,5 +1,5 @@
 // Viết và đăng bài theo lịch.
-import { invoke } from '@/features/ai/cliBridge';
+import { invoke } from '@/shared/cliBridge';
 import type { NewTarget, Page, Profile } from '@/features/publishing/api';
 import type { LinkedInMember } from '@/features/publishing/LinkedInConnect';
 import type { Task } from '../work';
@@ -7,17 +7,26 @@ import { ask, markSent, notify, report, stillOn, today } from './runtime';
 import type { Job } from './types';
 import type { Action } from './types';
 
+async function pageTargets(value: string): Promise<NewTarget[]> {
+  const pages = (await invoke<Page[]>('messenger_accounts')) ?? [];
+  const named = pages.filter((page) => value.includes(page.name.toLowerCase()));
+  const chosen = named.length ? named : pages.length === 1 ? pages : [];
+  if (!chosen.length) throw new Error(pages.length ? 'Hãy ghi tên Page cần đăng.' : 'Chưa kết nối Page nào.');
+  return chosen.map((page) => ({
+    kind: 'page',
+    account: page.id,
+    owner: '',
+    pageName: null,
+    label: `Page ${page.name}`,
+  }));
+}
+
 /** Nơi đăng theo chữ trong câu lệnh; nhiều Page thì phải ghi tên. */
 async function postTargets(text: string): Promise<NewTarget[]> {
   const value = text.toLowerCase();
   const targets: NewTarget[] = [];
   if (/(?<!\p{L})(page|fanpage)(?!\p{L})|lên trang(?! cá nhân)/u.test(value)) {
-    const pages = (await invoke<Page[]>('messenger_accounts')) ?? [];
-    const named = pages.filter((page) => value.includes(page.name.toLowerCase()));
-    const chosen = named.length ? named : pages.length === 1 ? pages : [];
-    if (!chosen.length) throw new Error(pages.length ? 'Hãy ghi tên Page cần đăng.' : 'Chưa kết nối Page nào.');
-    for (const page of chosen)
-      targets.push({ kind: 'page', account: page.id, owner: '', pageName: null, label: `Page ${page.name}` });
+    targets.push(...(await pageTargets(value)));
   }
   if (/linkedin/.test(value)) {
     const member = await invoke<LinkedInMember | null>('publishing_linkedin_account');

@@ -1,3 +1,4 @@
+import { appConfig } from '../../shared/config.ts';
 import { createChannelPolling } from '@/features/inbox/channelPolling';
 import {
   isInvalidTokenError,
@@ -9,7 +10,7 @@ import {
 import { DESKTOP_REQUIRED } from '@/features/zalo/desktop-only.mjs';
 import type { JsonObject } from '@/shared/json';
 import { createStore } from '@/store/createStore';
-import { invoke as cliInvoke } from '@/features/ai/cliBridge';
+import { invoke as cliInvoke } from '@/shared/cliBridge';
 import { isTauri } from '@tauri-apps/api/core';
 
 export type MessengerAccount = { id: string; name: string };
@@ -39,8 +40,6 @@ type Model = {
   invalid: Record<string, true>;
 };
 
-const LIST_MS = 20_000;
-const OPEN_MS = 8_000;
 const modelStore = createStore<Model>('messenger', {
   accounts: [],
   accountsLoaded: false,
@@ -275,8 +274,7 @@ export async function sendMessengerText(
 
 // Polling runs only while the Messenger view is mounted. Overlap is prevented by the busy flags above.
 const acquirePolling = createChannelPolling({
-  listMs: LIST_MS,
-  openMs: OPEN_MS,
+  ...appConfig.inbox.polling.messenger,
   refreshList: refreshAllConversations,
   refreshOpen: function refreshOpenMessages() {
     const pageId = modelStore.get().selectedAccountId;
@@ -285,10 +283,10 @@ const acquirePolling = createChannelPolling({
     void loadOpenMessages(pageId, id, true);
   },
 });
-let releasePolling: (() => void) | undefined;
+let releasePolling: (() => void) | null = null;
 export function stopMessengerPolling() {
   releasePolling?.();
-  releasePolling = undefined;
+  releasePolling = null;
 }
 export function startMessengerPolling() {
   stopMessengerPolling();

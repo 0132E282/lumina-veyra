@@ -89,11 +89,7 @@ pub fn sync(store: &Store, api: &dyn GmailApi, account_id: &str, now: i64) -> Re
         }
         _ => backfill(store, api, account_id, None, None, None, now),
     };
-    match result {
-        Err(Ok(outcome)) => Ok(outcome),
-        Err(Err(e)) => Err(e),
-        Ok(o) => Ok(o),
-    }
+    match result { Ok(outcome) => Ok(outcome), Err(outcome) => outcome }
 }
 
 type R<T> = Result<T, Result<GmailSyncOutcome, StoreError>>;

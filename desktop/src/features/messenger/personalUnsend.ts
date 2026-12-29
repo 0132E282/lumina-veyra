@@ -1,4 +1,4 @@
-import { invoke, listen } from '@/features/ai/cliBridge';
+import { invoke, listen } from '@/shared/cliBridge';
 
 export type UnsendResult = 'ok' | 'not-found' | 'failed' | 'busy' | 'no-chat';
 type UnsendEvent = { request: string; ok: boolean; reason?: string };
@@ -13,7 +13,7 @@ export const UNSEND_ERRORS: Record<Exclude<UnsendResult, 'ok'>, string> = {
 /** Asks the account's Messenger page to unsend one of its own messages for everyone, and resolves with what the page reported. */
 export async function unsendMessengerMessage(account: string, threadId: string, token: string): Promise<UnsendResult> {
   const request = crypto.randomUUID();
-  let finish: (result: UnsendResult) => void = () => undefined;
+  let finish: (result: UnsendResult) => void = () => {};
   const done = new Promise<UnsendResult>((resolve) => {
     finish = resolve;
   });

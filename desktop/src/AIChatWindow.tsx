@@ -19,7 +19,7 @@ export function AIChatWindow() {
           </section>
         }
       >
-        <AIWorkspace consume={() => undefined} />
+        <AIWorkspace consume={() => {}} />
       </Suspense>
     </main>
   );

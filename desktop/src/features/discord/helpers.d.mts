@@ -44,12 +44,12 @@ export type DiscordConversation = {
   unreadCount: number | null;
 };
 export function attachmentLabel(attachment: DiscordAttachment): string;
-export function lastMessagePreview(messages: DiscordMessage[] | undefined): string;
+export function lastMessagePreview(messages?: DiscordMessage[]): string;
 export function messageText(message: Pick<DiscordMessage, 'text' | 'attachments'>): string;
 export function messageFiles(message: Pick<DiscordMessage, 'attachments'>): string[];
 export function messageImages(message: Pick<DiscordMessage, 'attachments'>): string[];
-export function messageImage(message: Pick<DiscordMessage, 'attachments'>): string | undefined;
-export function messageKind(message: Pick<DiscordMessage, 'text' | 'attachments'>): 'image' | 'file' | undefined;
+export function messageImage(message: Pick<DiscordMessage, 'attachments'>): string | null;
+export function messageKind(message: Pick<DiscordMessage, 'text' | 'attachments'>): 'image' | 'file' | null;
 export function conversationTitle(conversation: Pick<DiscordConversation, 'kind' | 'name' | 'guildName'>): string;
 export function conversationPreview(conversation: Pick<DiscordConversation, 'kind' | 'guildName'>): string;
 export function sortConversations<T extends { updatedTime: number }>(list: T[]): T[];

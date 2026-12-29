@@ -69,8 +69,8 @@ export function VideoSetup({
         aspectRatio: format.ratio,
         videoType: format.type,
         durationSeconds: format.duration,
-        audience: format.audience.trim() || undefined,
-        style: format.style.trim() || undefined,
+        audience: format.audience.trim(),
+        style: format.style.trim(),
       });
       setNote('Đã lưu');
     } catch {
@@ -157,6 +157,12 @@ export async function frameFromVideo(video: Blob): Promise<Blob> {
 }
 
 /** Nhập ảnh tham chiếu nhân vật/bối cảnh (tải lên hoặc tạo bằng AI). Lưu vào project.referenceAssets. */
+function referenceAgent(agents: RemotionProviders) {
+  if (!agents.node) return null;
+  if (agents.claude) return 'claude';
+  return agents.codex ? 'codex' : null;
+}
+
 export function ReferenceImages({
   project,
   onUpdate,
@@ -175,7 +181,7 @@ export function ReferenceImages({
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [agents, setAgents] = useState<RemotionProviders>({ claude: false, codex: false, node: false });
-  const agent = agents.node ? (agents.claude ? 'claude' : agents.codex ? 'codex' : null) : null;
+  const agent = referenceAgent(agents);
   const provider = imageProvider(providers);
   const canGenerate = Boolean(agent || provider);
   const roleName = role === 'character' ? 'nhân vật' : 'bối cảnh';
@@ -251,6 +257,16 @@ export function ReferenceImages({
     }
   }
 
+  function renderGenerationTerms() {
+    return (
+      <span>
+        {agent
+          ? `Dùng ${agent === 'claude' ? 'Claude' : 'Codex'} trên máy bạn để vẽ ảnh ${roleName} (tính vào hạn mức của họ, có thể mất vài phút). Tạo 1 ảnh?`
+          : `Tính phí theo bảng giá nhà cung cấp ảnh (OpenAI hoặc Google) và gửi mô tả ${roleName} cho họ. Tạo 1 ảnh?`}
+      </span>
+    );
+  }
+
   return (
     <div className="mx-3.5 mb-3 grid gap-2 rounded-lg border border-(--line) bg-(--surface) p-3">
       <strong className="text-[13px] text-(--ink)">Nhập ảnh tham chiếu</strong>
@@ -279,11 +295,7 @@ export function ReferenceImages({
         </p>
       ) : confirming ? (
         <div className={confirmBox + ' mt-2'}>
-          <span>
-            {agent
-              ? `Dùng ${agent === 'claude' ? 'Claude' : 'Codex'} trên máy bạn để vẽ ảnh ${roleName} (tính vào hạn mức của họ, có thể mất vài phút). Tạo 1 ảnh?`
-              : `Tính phí theo bảng giá nhà cung cấp ảnh (OpenAI hoặc Google) và gửi mô tả ${roleName} cho họ. Tạo 1 ảnh?`}
-          </span>
+          {renderGenerationTerms()}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -318,7 +330,7 @@ export function ReferenceImages({
             type="button"
             className={bubbleGhost}
             disabled={!canGenerate}
-            title={canGenerate ? undefined : 'Cần Claude Code/Codex (và Node) hoặc key ChatGPT/Google'}
+            {...(!canGenerate && { title: 'Cần Claude Code/Codex (và Node) hoặc key ChatGPT/Google' })}
             onClick={() => setConfirming(true)}
           >
             Tạo bằng AI

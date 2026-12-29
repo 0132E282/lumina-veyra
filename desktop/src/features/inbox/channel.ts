@@ -216,15 +216,15 @@ export type ThreadPref = {
 export const threadPrefId = (thread: { accountId: string; localAccount?: string; id: string }) =>
   `${thread.localAccount ?? thread.accountId}|${thread.id}`;
 /** A hidden conversation comes back once it has something newer than the moment it was hidden. */
-export const isHiddenThread = (pref: ThreadPref | undefined, timestamp: number) =>
+export const isHiddenThread = (pref: ThreadPref | null = null, timestamp: number) =>
   !!pref?.hiddenAt && timestamp <= pref.hiddenAt;
 
 /** Whether the list shows the unread status: marked unread by hand, or unread and not cleared since its latest message. */
-export const isUnreadThread = (thread: ChannelThread, pref: ThreadPref | undefined) =>
+export const isUnreadThread = (thread: ChannelThread, pref: ThreadPref | null = null) =>
   !!pref?.unread || (!!thread.unread && !(pref?.readAt && thread.timestamp <= pref.readAt));
 
 /** List order: pinned first, then unread, then the newest message first. */
-export function compareThreads(prefs: Record<string, ThreadPref> | undefined) {
+export function compareThreads(prefs?: Record<string, ThreadPref> | null) {
   const rank = (thread: ChannelThread) => {
     const pref = prefs?.[threadPrefId(thread)];
     return (pref?.pinned ? 2 : 0) + (isUnreadThread(thread, pref) ? 1 : 0);

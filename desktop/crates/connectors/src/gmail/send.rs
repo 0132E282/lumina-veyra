@@ -42,12 +42,16 @@ fn addr(a: &str) -> Result<&str, MimeError> {
     if a.is_empty() || !a.contains('@') || a.contains([',', ';', '<', '>', ' ']) { Err(MimeError::BadAddress) } else { Ok(a) }
 }
 
+fn addresses(values: &[&str]) -> Result<String, MimeError> {
+    Ok(values.iter().map(|value| addr(value)).collect::<Result<Vec<_>, _>>()?.join(", "))
+}
+
 pub fn build(m: &Outgoing<'_>) -> Result<String, MimeError> {
     if m.to.is_empty() {
         return Err(MimeError::NoRecipients);
     }
-    let to = m.to.iter().map(|a| addr(a)).collect::<Result<Vec<_>, _>>()?.join(", ");
-    let cc = m.cc.iter().map(|a| addr(a)).collect::<Result<Vec<_>, _>>()?.join(", ");
+    let to = addresses(m.to)?;
+    let cc = addresses(m.cc)?;
     clean("from", m.from)?;
     clean("subject", m.subject)?;
     clean("message-id", m.message_id)?;

@@ -9,6 +9,32 @@ import type { InboxLabel } from '@/features/inbox/labels';
 import { isPersonalAccountId } from '@/features/messenger/helpers.mjs';
 import { useEffect, useMemo, useState } from 'react';
 
+function pinButtonLabel(busy: boolean, list: ChannelPin[] | null) {
+  if (busy) return 'Đang đọc…';
+  return list ? 'Đọc lại' : 'Xem tin ghim';
+}
+
+function messageLinks(messages: ChannelMessage[]) {
+  const found = new Set<string>();
+  for (const message of messages) {
+    if (message.kind || message.html) continue;
+    for (const match of message.text.match(/https?:\/\/[^\s<>]+/gi) ?? []) {
+      try {
+        const url = new URL(match.replace(/[.,!?;:]+$/, ''));
+        if (url.protocol === 'http:' || url.protocol === 'https:') found.add(url.href);
+      } catch {
+        /* Ignore malformed text. */
+      }
+    }
+  }
+  return Array.from(found);
+}
+
+function presenceColor(status: string) {
+  const colors: Record<string, string> = { idle: 'bg-[#f0b232]', dnd: 'bg-[#f23f43]', streaming: 'bg-[#593695]' };
+  return Object.hasOwn(colors, status) ? colors[status] : 'bg-[#23a559]';
+}
+
 export type ExternalCurrent = {
   profile?: import('@/features/inbox/ProfileAvatar').Profile;
   thread: ChannelThread;
@@ -39,7 +65,7 @@ export function ExternalChatPanel({
     note?: string;
     avatar?: string | null;
   }[];
-  scope?: string;
+  scope?: string | null;
   current: ExternalCurrent | null;
   channelLabel: string;
   accountName: string;
@@ -56,36 +82,22 @@ export function ExternalChatPanel({
       .map((message) => ({
         ...message,
         text: message.text || 'Ảnh',
-        attachment: message.image
-          ? {
-              kind: 'image' as const,
-              filename: 'Ảnh',
-              size: null,
-              available: true,
-              preview: message.image,
-              previewStatus: 'ready' as const,
-            }
-          : undefined,
+        ...(message.image && {
+          attachment: {
+            kind: 'image' as const,
+            filename: 'Ảnh',
+            size: null,
+            available: true,
+            preview: message.image,
+            previewStatus: 'ready' as const,
+          },
+        }),
       }));
     const files = messages.flatMap((message) => {
       const filename = message.text.match(/^Có một (?:file|tệp) đính kèm, tên là\s+(.+)$/i)?.[1];
-      return filename || message.kind === 'file'
-        ? [{ ...message, text: filename || message.text, attachment: undefined }]
-        : [];
+      return filename || message.kind === 'file' ? [{ id: message.id, text: filename || message.text }] : [];
     });
-    const found = new Set<string>();
-    for (const message of messages) {
-      if (message.kind || message.html) continue;
-      for (const match of message.text.match(/https?:\/\/[^\s<>]+/gi) ?? []) {
-        try {
-          const url = new URL(match.replace(/[.,!?;:]+$/, ''));
-          if (url.protocol === 'http:' || url.protocol === 'https:') found.add(url.href);
-        } catch {
-          /* Ignore malformed text. */
-        }
-      }
-    }
-    return { images, files, links: Array.from(found) };
+    return { images, files, links: messageLinks(messages) };
   }, [current?.messages]);
   const thread = current?.thread;
   const [pins, setPins] = useState<{ key: string; list: ChannelPin[] | null; error: string; busy: boolean }>({
@@ -123,39 +135,9 @@ export function ExternalChatPanel({
         ),
       );
   };
-  return (
-    <ConversationSidebarRight
-      scope={scope}
-      labels={labels}
-      onRemoveLabel={onRemoveLabel}
-      onManageLabels={onManageLabels}
-      open={open}
-      headingHeight={headingHeight}
-      person={
-        thread
-          ? {
-              facebookProfile:
-                isPersonalAccountId(thread.accountId) && !thread.group && !current?.profile?.group
-                  ? thread.facebookProfile
-                  : undefined,
-              profile: current?.profile,
-              name: thread.name,
-              subtitle: `${channelLabel} · ${accountName}${thread.group ? ` · Nhóm${thread.members ? ` ${thread.members} thành viên` : ''}` : ''}`,
-              avatar: thread.space ? (
-                <span
-                  className="grid size-14 place-items-center rounded-full bg-[#eff6ff] text-3xl font-semibold text-[#175cd3] dark:bg-(--blue-soft) dark:text-(--blue)"
-                  aria-hidden="true"
-                >
-                  #
-                </span>
-              ) : (
-                <ConversationAvatar key={thread.avatar || thread.name} name={thread.name} image={thread.avatar} />
-              ),
-            }
-          : null
-      }
-    >
-      {!!members?.length && (
+  function renderMembers() {
+    return (
+      !!members?.length && (
         <section
           className="grid gap-1 border-b border-[#e4e7ec] px-4 py-3 dark:border-(--line)"
           aria-label="Thành viên"
@@ -174,10 +156,10 @@ export function ExternalChatPanel({
                     className={`flex items-center gap-2.5 py-0.5 ${member.status === 'offline' || /ngoại tuyến|offline/i.test(group) ? 'opacity-55' : ''}`}
                   >
                     <span className="relative flex-none">
-                      <ConversationAvatar name={member.name} image={member.avatar ?? undefined} />
+                      <ConversationAvatar name={member.name} {...(member.avatar != null && { image: member.avatar })} />
                       {member.status && member.status !== 'offline' && (
                         <i
-                          className={`absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-white dark:border-(--surface) ${member.status === 'idle' ? 'bg-[#f0b232]' : member.status === 'dnd' ? 'bg-[#f23f43]' : member.status === 'streaming' ? 'bg-[#593695]' : 'bg-[#23a559]'}`}
+                          className={`absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-white dark:border-(--surface) ${presenceColor(member.status)}`}
                           aria-hidden="true"
                         />
                       )}
@@ -186,7 +168,7 @@ export function ExternalChatPanel({
                       <span className="flex items-center gap-1.5">
                         <span
                           className="truncate text-sm font-medium"
-                          style={member.color ? { color: member.color } : undefined}
+                          {...(member.color && { style: { color: member.color } })}
                           title={member.name}
                         >
                           {member.name}
@@ -208,8 +190,13 @@ export function ExternalChatPanel({
             </div>
           ))}
         </section>
-      )}
-      {thread && loadPins && (
+      )
+    );
+  }
+  function renderPinnedMessages() {
+    return (
+      thread &&
+      loadPins && (
         <section
           className="grid gap-2 border-b border-[#e4e7ec] px-4 py-3 dark:border-(--line)"
           aria-label="Tin nhắn đã ghim"
@@ -222,7 +209,7 @@ export function ExternalChatPanel({
               disabled={pins.busy}
               onClick={readPins}
             >
-              {pins.busy ? 'Đang đọc…' : pins.list ? 'Đọc lại' : 'Xem tin ghim'}
+              {pinButtonLabel(pins.busy, pins.list)}
             </button>
           </div>
           {pins.error && (
@@ -238,7 +225,7 @@ export function ExternalChatPanel({
               key={pin.id}
               className="flex gap-2.5 rounded-xl border border-[#e4e7ec] bg-white p-2.5 text-sm dark:border-(--line) dark:bg-(--raised)"
             >
-              <ConversationAvatar name={pin.sender || 'Discord'} image={pin.avatar ?? undefined} />
+              <ConversationAvatar name={pin.sender || 'Discord'} {...(pin.avatar != null && { image: pin.avatar })} />
               <div className="grid min-w-0 flex-1 gap-1">
                 <span className="flex flex-wrap items-baseline gap-x-2">
                   <strong className="text-[13px]">{pin.sender || 'Discord'}</strong>
@@ -271,7 +258,43 @@ export function ExternalChatPanel({
             </article>
           ))}
         </section>
-      )}
+      )
+    );
+  }
+  function conversationPerson() {
+    return thread
+      ? {
+          ...(isPersonalAccountId(thread.accountId) &&
+            !thread.group &&
+            !current?.profile?.group && { facebookProfile: thread.facebookProfile }),
+          profile: current?.profile,
+          name: thread.name,
+          subtitle: `${channelLabel} · ${accountName}${thread.group ? ` · Nhóm${thread.members ? ` ${thread.members} thành viên` : ''}` : ''}`,
+          avatar: thread.space ? (
+            <span
+              className="grid size-14 place-items-center rounded-full bg-[#eff6ff] text-3xl font-semibold text-[#175cd3] dark:bg-(--blue-soft) dark:text-(--blue)"
+              aria-hidden="true"
+            >
+              #
+            </span>
+          ) : (
+            <ConversationAvatar key={thread.avatar || thread.name} name={thread.name} image={thread.avatar} />
+          ),
+        }
+      : null;
+  }
+  return (
+    <ConversationSidebarRight
+      scope={scope}
+      labels={labels}
+      onRemoveLabel={onRemoveLabel}
+      onManageLabels={onManageLabels}
+      open={open}
+      headingHeight={headingHeight}
+      person={conversationPerson()}
+    >
+      {renderMembers()}
+      {renderPinnedMessages()}
       <ConversationAssets
         key={thread ? `${thread.accountId}:${thread.id}` : 'empty'}
         images={assets.images}

@@ -129,7 +129,7 @@ const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', a
 function decodeEntities(value: string): string {
   return value.replace(
     /&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]{2,6}));?/gi,
-    (all, hex: string | undefined, dec: string | undefined, name: string | undefined) => {
+    (all, hex?: string, dec?: string, name?: string) => {
       if (name) return NAMED[name.toLowerCase()] ?? all;
       const code = hex ? parseInt(hex, 16) : parseInt(dec ?? '', 10);
       return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : '';
@@ -204,106 +204,147 @@ function readTagEnd(html: string, from: number): number {
 function isPixel(attrs: Array<[string, string]>): boolean {
   const num = (name: string) => {
     const value = attrs.find(([key]) => key === name)?.[1];
-    return value === undefined ? null : parseFloat(value);
+    return value == null ? null : parseFloat(value);
   };
   const width = num('width'),
     height = num('height');
   return (width !== null && width <= 2) || (height !== null && height <= 2);
 }
 
+type MailParseState = {
+  html: string;
+  index: number;
+  stack: string[];
+  remote: number;
+  trackingPixels: number;
+  allowRemote: boolean;
+};
+
+function closeTags(state: MailParseState, keep: number) {
+  while (state.stack.length > keep) state.html += `</${state.stack.pop()}>`;
+}
+
+function imageSource(attrs: Array<[string, string]>, state: MailParseState): string | null {
+  const src = safeImageSrc(attrs.find(([key]) => key === 'src')?.[1] ?? '');
+  if (!src) return null;
+  if (src.remote) {
+    state.remote++;
+    if (!state.allowRemote) {
+      if (isPixel(attrs)) state.trackingPixels++;
+      return null;
+    }
+  }
+  return ` src="${escapeAttr(src.url)}"`;
+}
+
+function attributeHtml(key: string, value: string, raw: string, state: MailParseState) {
+  if (key === 'style') {
+    const text = sanitizeStyleAttr(value, state, state.allowRemote);
+    return text ? ` style="${escapeAttr(text)}"` : '';
+  }
+  if (key === 'alt' && raw === 'img') return ` alt="${escapeAttr(value.slice(0, 300))}"`;
+  if (key === 'href' && raw === 'a') {
+    const safe = safeExternalUrl(value);
+    return safe ? ` href="${escapeAttr(safe)}" target="_blank" rel="noopener noreferrer nofollow"` : '';
+  }
+  return globalAttributeHtml(key, value, raw);
+}
+
+function globalAttributeHtml(key: string, value: string, raw: string) {
+  if (!GLOBAL_ATTRS.has(key)) return '';
+  if (key === 'class')
+    return raw === 'body' ? '' : ` class="${escapeAttr(value.replace(/[^\w\s-]/g, '').slice(0, 200))}"`;
+  return ` ${key}="${escapeAttr(value.replace(/[^\w\s#%.,()-]/g, '').slice(0, 120))}"`;
+}
+
+function appendTag(raw: string, source: string, closing: boolean, state: MailParseState) {
+  const name = raw === 'body' ? 'div' : raw;
+  if (!TAGS.has(name)) return;
+  if (closing) {
+    const index = state.stack.lastIndexOf(name);
+    if (index >= 0) closeTags(state, index);
+    return;
+  }
+  appendOpeningTag(name, raw, source, state);
+}
+
+function appendOpeningTag(name: string, raw: string, source: string, state: MailParseState) {
+  const attrs = parseAttrs(source);
+  const image = name === 'img' ? imageSource(attrs, state) : '';
+  if (image === null) return;
+  const bodyClass = raw === 'body' ? ' class="lm-body"' : '';
+  const html = attrs.map(([key, value]) => attributeHtml(key, value, raw, state)).join('');
+  state.html += `<${name}${bodyClass}${image}${html}>`;
+  if (!VOID.has(name)) state.stack.push(name);
+}
+
+function consumeRawContent(input: string, name: string, state: MailParseState) {
+  const found = new RegExp(`</${name}\\s*>`, 'i').exec(input.slice(state.index));
+  const end = found ? state.index + found.index : input.length;
+  if (name === 'style') {
+    const css = sanitizeCss(input.slice(state.index, end), state, state.allowRemote);
+    if (css.trim()) state.html += `<style>${css}</style>`;
+  }
+  state.index = end + (found?.[0].length ?? 0);
+}
+
+const SKIP_VOID = new Set(['embed', 'frame', 'source', 'track']);
+
+function consumeTag(input: string, start: number, match: RegExpExecArray, state: MailParseState) {
+  const contentStart = start + match[0].length;
+  const end = readTagEnd(input, contentStart);
+  if (end < 0) {
+    state.index = input.length;
+    return;
+  }
+  const raw = match[2]!.toLowerCase();
+  const closing = match[1] === '/';
+  state.index = end + 1;
+  if (SKIP_VOID.has(raw)) return;
+  if (!closing && (raw === 'style' || DROP_CONTENT.has(raw))) return consumeRawContent(input, raw, state);
+  appendTag(raw, input.slice(contentStart, end), closing, state);
+}
+
+function afterDelimiter(input: string, from: number, delimiter: string) {
+  const end = input.indexOf(delimiter, from);
+  return end === -1 ? input.length : end + delimiter.length;
+}
+
+function consumeMarkup(input: string, lt: number, state: MailParseState) {
+  if (input.startsWith('<!--', lt)) {
+    state.index = afterDelimiter(input, lt + 4, '-->');
+    return;
+  }
+  const match = /^<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/.exec(input.slice(lt, lt + 60));
+  if (match) return consumeTag(input, lt, match, state);
+  if (input[lt + 1] === '!' || input[lt + 1] === '?') {
+    state.index = afterDelimiter(input, lt, '>');
+    return;
+  }
+  state.html += '&lt;';
+  state.index = lt + 1;
+}
+
 export function sanitizeMailHtml(input: string, opts: { allowRemoteImages?: boolean } = {}): MailDocument {
-  const allowRemote = !!opts.allowRemoteImages;
-  const counters: Counters = { remote: 0 };
-  let trackingPixels = 0;
-  let out = '';
-  const stack: string[] = [];
-  let index = 0;
-  while (index < input.length) {
-    const lt = input.indexOf('<', index);
-    if (lt === -1) {
-      out += escapeText(input.slice(index));
+  const state: MailParseState = {
+    html: '',
+    stack: [],
+    index: 0,
+    remote: 0,
+    trackingPixels: 0,
+    allowRemote: !!opts.allowRemoteImages,
+  };
+  while (state.index < input.length) {
+    const lt = input.indexOf('<', state.index);
+    if (lt < 0) {
+      state.html += escapeText(input.slice(state.index));
       break;
     }
-    out += escapeText(input.slice(index, lt));
-    if (input.startsWith('<!--', lt)) {
-      const end = input.indexOf('-->', lt + 4);
-      index = end === -1 ? input.length : end + 3;
-      continue;
-    }
-    const match = /^<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/.exec(input.slice(lt, lt + 60));
-    if (!match) {
-      const gt = input.indexOf('>', lt);
-      if (input[lt + 1] === '!' || input[lt + 1] === '?') index = gt === -1 ? input.length : gt + 1;
-      else {
-        out += '&lt;';
-        index = lt + 1;
-      }
-      continue;
-    }
-    const closing = match[1] === '/';
-    const raw = match[2]!.toLowerCase();
-    const end = readTagEnd(input, lt + match[0].length);
-    if (end === -1) break; // unterminated tag: drop the rest instead of guessing
-    const source = input.slice(lt + match[0].length, end);
-    index = end + 1;
-    if (!closing && raw === 'style') {
-      const found = /<\/style\s*>/i.exec(input.slice(index));
-      const css = sanitizeCss(input.slice(index, found ? index + found.index : input.length), counters, allowRemote);
-      index = found ? index + found.index + found[0].length : input.length;
-      if (css.trim()) out += `<style>${css}</style>`;
-      continue;
-    }
-    if (raw === 'embed' || raw === 'frame' || raw === 'source' || raw === 'track') continue; // void elements: no content to skip
-    if (!closing && DROP_CONTENT.has(raw)) {
-      const found = new RegExp(`</${raw}\\s*>`, 'i').exec(input.slice(index));
-      index = found ? index + found.index + found[0].length : input.length;
-      continue;
-    }
-    // <body> keeps its colours/background as a wrapper div; html/head/meta/link/base/form/input... are dropped (text kept).
-    const name = raw === 'body' ? 'div' : raw;
-    if (!TAGS.has(name)) continue;
-    if (closing) {
-      const idx = stack.lastIndexOf(name);
-      if (idx !== -1) while (stack.length > idx) out += `</${stack.pop()}>`;
-      continue;
-    }
-    const attrs = parseAttrs(source);
-    let html = `<${name}`;
-    if (raw === 'body') html += ' class="lm-body"';
-    if (name === 'img') {
-      const src = safeImageSrc(attrs.find(([key]) => key === 'src')?.[1] ?? '');
-      if (src === null) {
-        continue;
-      }
-      const pixel = isPixel(attrs);
-      if (src.remote) {
-        counters.remote++;
-        if (!allowRemote) {
-          if (pixel) trackingPixels++;
-          continue;
-        }
-      }
-      html += ` src="${escapeAttr(src.url)}"`;
-    }
-    for (const [key, value] of attrs) {
-      if (key === 'style') {
-        const text = sanitizeStyleAttr(value, counters, allowRemote);
-        if (text) html += ` style="${escapeAttr(text)}"`;
-      } else if (key === 'alt' && name === 'img') html += ` alt="${escapeAttr(value.slice(0, 300))}"`;
-      else if (key === 'href' && name === 'a') {
-        const safe = safeExternalUrl(value);
-        if (safe) html += ` href="${escapeAttr(safe)}" target="_blank" rel="noopener noreferrer nofollow"`;
-      } else if (GLOBAL_ATTRS.has(key) && key !== 'style') {
-        if (key === 'class') {
-          if (raw !== 'body') html += ` class="${escapeAttr(value.replace(/[^\w\s-]/g, '').slice(0, 200))}"`;
-        } else html += ` ${key}="${escapeAttr(value.replace(/[^\w\s#%.,()-]/g, '').slice(0, 120))}"`;
-      }
-    }
-    out += html + '>';
-    if (!VOID.has(name)) stack.push(name);
+    state.html += escapeText(input.slice(state.index, lt));
+    consumeMarkup(input, lt, state);
   }
-  while (stack.length) out += `</${stack.pop()}>`;
-  return { html: out, remoteImages: counters.remote, trackingPixels };
+  closeTags(state, 0);
+  return { html: state.html, remoteImages: state.remote, trackingPixels: state.trackingPixels };
 }
 
 function safeImageSrc(raw: string): { url: string; remote: boolean } | null {

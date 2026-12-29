@@ -1,7 +1,7 @@
 //! Desktop notifications for new messages. What may be shown is decided by notifications.rs (do-not-disturb, muted accounts, preview level, app lock).
 use crate::notifications::{render, NotificationPolicy, Preview, Rendered};
 use std::{collections::{HashMap, HashSet, VecDeque}, hash::{DefaultHasher, Hash, Hasher}, sync::Mutex, time::{Duration, Instant}};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 /// Hours with no desktop notifications: minutes since local midnight, and the local time's offset from UTC in minutes.
@@ -122,16 +122,21 @@ pub fn notifications_test(app: AppHandle) -> Result<(), String> {
         .map_err(|_| "Không gửi được thông báo thử.".to_owned())
 }
 
-/// Nền tảng và biểu tượng của tin theo mã tài khoản ("zalo:123", "messenger:personal:…", "discord:personal:…"…).
-fn platform(account_id: &str) -> (&'static str, &'static str) {
-    match account_id.split(':').next().unwrap_or_default() {
-        "zalo" => ("Zalo", "/brand-icons/zalo.png"),
-        "messenger" => ("Messenger", "/brand-icons/messenger.svg"),
-        "discord" => ("Discord", "/brand-icons/discord.svg"),
-        "linkedin" => ("LinkedIn", "/brand-icons/linkedin.png"),
-        "mail" | "gmail" => ("Mail", "/brand-icons/gmail.png"),
-        _ => ("Lumina", ""),
-    }
+/// Tên nền tảng theo mã tài khoản ("zalo:123", "messenger:personal:…", "discord:personal:…"…).
+fn platform(account_id: &str) -> &'static str {
+    const PLATFORMS: &[(&str, &str)] = &[
+        ("zalo", "Zalo"),
+        ("messenger", "Messenger"),
+        ("discord", "Discord"),
+        ("linkedin", "LinkedIn"),
+        ("mail", "Mail"),
+        ("gmail", "Mail"),
+    ];
+    let key = account_id.split(':').next().unwrap_or_default();
+    PLATFORMS
+        .iter()
+        .find_map(|&(candidate, value)| (candidate == key).then_some(value))
+        .unwrap_or("Lumina")
 }
 
 /// Temporary diagnostics: appends one timestamped line (max 300 chars) to `notify-debug.log` in the app data dir, keeping the last 200 lines.
@@ -167,42 +172,113 @@ impl NotificationTarget {
 }
 
 /// Shows a notification for an incoming message unless the policy or the situation says no.
-/// Kèm ảnh đại diện người gửi (data URL ảnh, đã kiểm tra) để thông báo trong app hiện đúng người.
-fn message_with_avatar(app: &AppHandle, account_id: &str, event_id: &str, sender: &str, text: &str, avatar: Option<&str>, target: Option<&NotificationTarget>) {
+fn message_notification(
+    app: &AppHandle,
+    account_id: &str,
+    event_id: &str,
+    sender: &str,
+    text: &str,
+) {
     eprintln!("[notify] có tin từ {sender} cho {account_id}");
-    diag(app, &format!("notify.message account={} event=..{}", account_id.rsplit(':').next().map(|s| tail(s)).unwrap_or_default(), tail(event_id)));
-    let now = std::time::UNIX_EPOCH.elapsed().map(|elapsed| elapsed.as_secs() as i64).unwrap_or(0);
-    if POLICY.lock().ok().and_then(|p| p.as_ref().and_then(|settings| settings.quiet)).is_some_and(|quiet| quiet.is_quiet(now)) { eprintln!("[notify] bỏ qua {account_id}: đang trong giờ yên tĩnh"); diag(app, "notify.skip reason=quiet_hours"); return; }
-    if POLICY.lock().ok().and_then(|p| p.as_ref().map(|settings| scope_muted(&settings.muted_scopes, account_id))).unwrap_or(false) { eprintln!("[notify] bỏ qua {account_id}: tài khoản đã tắt thông báo"); diag(app, "notify.skip reason=muted_scope"); return; }
-    let (policy, sound) = POLICY.lock().ok()
+    diag(
+        app,
+        &format!(
+            "notify.message account={} event=..{}",
+            account_id
+                .rsplit(':')
+                .next()
+                .map(|s| tail(s))
+                .unwrap_or_default(),
+            tail(event_id)
+        ),
+    );
+    let now = std::time::UNIX_EPOCH
+        .elapsed()
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0);
+    if POLICY
+        .lock()
+        .ok()
+        .and_then(|p| p.as_ref().and_then(|settings| settings.quiet))
+        .is_some_and(|quiet| quiet.is_quiet(now))
+    {
+        eprintln!("[notify] bỏ qua {account_id}: đang trong giờ yên tĩnh");
+        diag(app, "notify.skip reason=quiet_hours");
+        return;
+    }
+    if POLICY
+        .lock()
+        .ok()
+        .and_then(|p| {
+            p.as_ref()
+                .map(|settings| scope_muted(&settings.muted_scopes, account_id))
+        })
+        .unwrap_or(false)
+    {
+        eprintln!("[notify] bỏ qua {account_id}: tài khoản đã tắt thông báo");
+        diag(app, "notify.skip reason=muted_scope");
+        return;
+    }
+    let (policy, sound) = POLICY
+        .lock()
+        .ok()
         .and_then(|p| p.as_ref().map(|settings| settings.for_account(account_id)))
         .unwrap_or_else(|| (NotificationPolicy::default(), true));
-    let Some(rendered) = render(&policy, account_id, sender, text) else { eprintln!("[notify] bỏ qua {account_id}: chính sách thông báo không cho hiện (không làm phiền hoặc ẩn)"); diag(app, &format!("notify.skip reason=policy dnd={} muted_account={} preview={:?}", policy.do_not_disturb, policy.muted_accounts.iter().any(|m| m == account_id), policy.preview)); return };
+    let Some(rendered) = render(&policy, account_id, sender, text) else {
+        eprintln!("[notify] bỏ qua {account_id}: chính sách thông báo không cho hiện (không làm phiền hoặc ẩn)");
+        diag(
+            app,
+            &format!(
+                "notify.skip reason=policy dnd={} muted_account={} preview={:?}",
+                policy.do_not_disturb,
+                policy.muted_accounts.iter().any(|m| m == account_id),
+                policy.preview
+            ),
+        );
+        return;
+    };
     if let Ok(mut recent) = RECENT.lock() {
         let mut hash = DefaultHasher::new();
         (account_id, event_id, sender, text).hash(&mut hash);
-        if !recent.get_or_insert_with(Recent::default).accept(hash.finish(), Instant::now()) { eprintln!("[notify] bỏ qua {account_id}: tin vừa báo xong (trùng)"); diag(app, "notify.skip reason=duplicate_3s"); return; }
+        if !recent
+            .get_or_insert_with(Recent::default)
+            .accept(hash.finish(), Instant::now())
+        {
+            eprintln!("[notify] bỏ qua {account_id}: tin vừa báo xong (trùng)");
+            diag(app, "notify.skip reason=duplicate_3s");
+            return;
+        }
     }
-    let (label, icon) = platform(account_id);
-    let rendered = Rendered { title: format!("{label} · {}", rendered.title), body: rendered.body };
-    if let Some(window) = app.get_webview_window("main").filter(|w| w.is_focused().unwrap_or(false)) {
-        eprintln!("[notify] {account_id}: cửa sổ đang mở, báo trong app");
-        diag(app, "notify.shown via=in_app (window focused)");
-        // Đang xem app thì nội dung đã hiện trên màn hình: thông báo trong app kèm nội dung tin, trừ khi người dùng chọn "Ẩn tất cả".
-        let mut in_app = policy.clone();
-        if in_app.preview != Preview::Hidden { in_app.preview = Preview::Full; }
-        let shown = render(&in_app, account_id, sender, text).map(|r| Rendered { title: format!("{label} · {}", r.title), body: r.body }).unwrap_or(rendered);
-        let _ = window.emit_to("main", "inbox-notification", serde_json::json!({"title": shown.title, "body": shown.body, "sound": sound, "icon": icon, "avatar": avatar, "target": target}));
-        return;
-    }
-    let mut notification = app.notification().builder().title(rendered.title).body(rendered.body);
+    show_message_notification(app, account_id, rendered, sound);
+}
+
+fn show_message_notification(app: &AppHandle, account_id: &str, rendered: Rendered, sound: bool) {
+    let label = platform(account_id);
+    let rendered = Rendered {
+        title: format!("{label} · {}", rendered.title),
+        body: rendered.body,
+    };
+    let mut notification = app
+        .notification()
+        .builder()
+        .title(rendered.title)
+        .body(rendered.body);
     if sound && should_play_system_sound(Instant::now()) {
-        let name = if cfg!(target_os = "macos") { "Glass" } else if cfg!(windows) { "Default" } else { "message-new-instant" };
+        let name = if cfg!(target_os = "macos") {
+            "Glass"
+        } else if cfg!(windows) {
+            "Default"
+        } else {
+            "message-new-instant"
+        };
         notification = notification.sound(name);
     }
     match notification.show() {
         Ok(()) => diag(app, "notify.shown via=system show()=Ok"),
-        Err(error) => { eprintln!("[notify] không hiện được thông báo hệ thống: {error}"); diag(app, &format!("notify.shown via=system show()=Err {error}")); }
+        Err(error) => {
+            eprintln!("[notify] không hiện được thông báo hệ thống: {error}");
+            diag(app, &format!("notify.shown via=system show()=Err {error}"));
+        }
     }
 }
 
@@ -212,9 +288,10 @@ fn tail(id: &str) -> String { let n = id.chars().count(); id.chars().skip(n.satu
 #[tauri::command]
 pub fn notifications_message(app: AppHandle, account_id: String, event_id: Option<String>, sender: String, text: String, avatar: Option<String>, target: Option<NotificationTarget>) -> Result<(), String> {
     let clip = |s: &str, n: usize| s.chars().filter(|c| !c.is_control()).take(n).collect::<String>();
-    // Chỉ nhận ảnh dạng data URL png/jpeg/webp, tối đa ~150 KB: nội dung khác bị bỏ qua.
+    // Keep validating app-supplied notification metadata while native cards use the system app icon and click behavior.
     let avatar = avatar.filter(|a| a.len() <= 150_000 && (a.starts_with("data:image/png;base64,") || a.starts_with("data:image/jpeg;base64,") || a.starts_with("data:image/webp;base64,")));
-    message_with_avatar(&app, &clip(&account_id, 128), &clip(event_id.as_deref().unwrap_or_default(), 512), &clip(&sender, 80), &clip(&text, 200), avatar.as_deref(), target.and_then(NotificationTarget::checked).as_ref());
+    let _ = (avatar, target.and_then(NotificationTarget::checked));
+    message_notification(&app, &clip(&account_id, 128), &clip(event_id.as_deref().unwrap_or_default(), 512), &clip(&sender, 80), &clip(&text, 200));
     Ok(())
 }
 

@@ -1,0 +1,24 @@
+[package]
+name = "lumina-daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+axum.workspace = true
+dirs.workspace = true
+getrandom.workspace = true
+lumina-application.workspace = true
+lumina-auth.workspace = true
+lumina-common.workspace = true
+lumina-config.workspace = true
+lumina-mcp.workspace = true
+lumina-protocol.workspace = true
+lumina-providers.workspace = true
+lumina-skills.workspace = true
+lumina-tools.workspace = true
+lumina-tui.workspace = true
+lumina-workspace.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

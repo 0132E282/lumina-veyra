@@ -15,6 +15,8 @@ import {
 } from '@/features/discord/Discord';
 import { DiscordConnectForm } from '@/features/discord/DiscordConnectForm';
 import {
+  type DiscordMessage,
+  type DiscordConversation,
   conversationPreview,
   conversationTitle,
   lastMessagePreview,
@@ -33,15 +35,53 @@ import { useCallback, useEffect, useMemo } from 'react';
 // Lumina choices (labels, pins, notes, wallpaper) are keyed by `discord:personal:<accountId>` + channel and never shared between accounts.
 const localAccountKey = (accountId: string) => `discord:personal:${accountId}`;
 
+const spaceOf = (accountId: string, guildId?: string) => (guildId ? `${accountId}:${guildId}` : '');
+
+function guildFields(accountId: string, conversation: DiscordConversation) {
+  if (conversation.kind !== 'guild') return {};
+  return {
+    space: spaceOf(accountId, conversation.guildId),
+    ...(conversation.category && { section: conversation.category }),
+    ...(conversation.depth ? { depth: conversation.depth } : {}),
+    ...(conversation.thread && { thread: true }),
+    ...(conversation.parentId && { parentId: conversation.parentId }),
+    ...(conversation.guildName && { spaceName: conversation.guildName }),
+    ...(conversation.unreadCount ? { mentioned: true } : {}),
+  };
+}
+
+function discordAuthor(message: DiscordMessage) {
+  return {
+    sender: message.self ? 'Bạn' : message.fromName || 'Discord',
+    ...(message.bot ? { senderBadge: 'APP' } : {}),
+    ...(message.senderColor ? { senderColor: message.senderColor } : {}),
+    ...(message.avatar ? { avatar: message.avatar } : {}),
+  };
+}
+
+function discordMedia(message: DiscordMessage) {
+  const kind = messageKind(message);
+  const image = messageImage(message);
+  const images = messageImages(message);
+  const files = messageFiles(message);
+  return {
+    ...(kind ? { kind } : {}),
+    ...(image ? { image } : {}),
+    ...(images.length > 1 ? { images } : {}),
+    ...(files.length ? { files } : {}),
+  };
+}
+
 export function useDiscordController(): ChannelController {
   const { accounts, accountsLoaded, conversations, messages, typing, members, loadingKey, error } = useDiscord();
   useEffect(() => {
     void loadDiscordAccounts();
   }, []);
   const hasAccount = accounts.length > 0;
-  useEffect(() => (hasAccount ? acquireDiscordPolling() : undefined), [hasAccount]);
+  useEffect(() => {
+    if (hasAccount) return acquireDiscordPolling();
+  }, [hasAccount]);
 
-  const spaceOf = (accountId: string, guildId: string | undefined) => (guildId ? `${accountId}:${guildId}` : '');
   const spaces = useMemo<ChannelSpace[]>(
     () =>
       accounts.flatMap((account) => {
@@ -70,15 +110,7 @@ export function useDiscordController(): ChannelController {
           localAccount: localAccountKey(account.id),
           group: conversation.kind !== 'dm',
           ...(conversation.members ? { members: conversation.members } : {}),
-          ...(conversation.kind === 'guild'
-            ? {
-                space: spaceOf(account.id, conversation.guildId),
-                ...(conversation.category ? { section: conversation.category } : {}),
-                ...(conversation.depth ? { depth: conversation.depth } : {}),
-                ...(conversation.thread ? { thread: true } : {}),
-                ...(conversation.parentId ? { parentId: conversation.parentId } : {}),
-              }
-            : {}),
+          ...guildFields(account.id, conversation),
           name: conversation.kind === 'guild' ? conversation.name : conversationTitle(conversation),
           preview:
             conversation.kind === 'guild'
@@ -87,8 +119,6 @@ export function useDiscordController(): ChannelController {
                 conversationPreview(conversation),
           timestamp: conversation.updatedTime,
           ...(conversation.unreadCount ? { unread: true } : {}),
-          ...(conversation.kind === 'guild' && conversation.unreadCount ? { mentioned: true } : {}),
-          ...(conversation.kind === 'guild' && conversation.guildName ? { spaceName: conversation.guildName } : {}),
           ...(conversation.avatar ? { avatar: conversation.avatar } : {}),
         })),
       ),
@@ -119,27 +149,19 @@ export function useDiscordController(): ChannelController {
           )
             return earlier.id;
         }
-        return undefined;
+        return null;
       };
       out[key] = list.map((message, position) => {
-        const kind = messageKind(message);
-        const image = messageImage(message);
-        const images = messageImages(message);
-        const files = messageFiles(message);
+        const targetId = message.reply ? targetOf(position, message.reply) : null;
         const mentions = message.mentions?.filter((entry) => message.text.includes(entry));
         return {
           id: message.id,
           senderId: message.fromId,
-          sender: message.self ? 'Bạn' : message.fromName || 'Discord',
           text: messageText(message),
           timestamp: String(message.createdTime),
           self: message.self,
           rich: true,
-          ...(message.bot ? { senderBadge: 'APP' } : {}),
-          ...(message.senderColor ? { senderColor: message.senderColor } : {}),
-          ...(kind ? { kind } : {}),
-          ...(image ? { image } : {}),
-          ...(message.avatar ? { avatar: message.avatar } : {}),
+          ...discordAuthor(message),
           ...(mentions?.length ? { mentions } : {}),
           ...(message.reactions?.length
             ? {
@@ -150,13 +172,12 @@ export function useDiscordController(): ChannelController {
                 })),
               }
             : {}),
-          ...(images.length > 1 ? { images } : {}),
-          ...(files.length ? { files } : {}),
+          ...discordMedia(message),
           ...(message.reply
             ? {
                 reply: {
                   ...message.reply,
-                  ...(targetOf(position, message.reply) ? { targetId: targetOf(position, message.reply) } : {}),
+                  ...(targetId && { targetId }),
                 },
               }
             : {}),

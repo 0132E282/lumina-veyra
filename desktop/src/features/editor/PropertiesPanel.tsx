@@ -17,9 +17,8 @@ const scrollThin =
   '[scrollbar-width:thin] [scrollbar-color:#cfd5e1_transparent] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-lg [&::-webkit-scrollbar-thumb]:border-2 [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-[#cfd5e1] [&::-webkit-scrollbar-thumb]:bg-clip-content';
 
 /** Read-only summary of the selected item; editing arrives with the properties phase. */
-export function PropertiesPanel({ item, title }: { item?: TimelineItem; title?: string }) {
-  const video = item?.kind === 'video' ? item : undefined;
-  const name = item ? (title ?? (item.kind === 'text' || item.kind === 'subtitle' ? item.text : item.kind)) : '';
+export function PropertiesPanel({ item, title }: { item?: TimelineItem | null; title?: string }) {
+  const video = item?.kind === 'video' ? item : null;
   const shell =
     'flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto rounded-xl border border-(--line) bg-white dark:bg-(--surface) ' +
     scrollThin;
@@ -47,6 +46,7 @@ export function PropertiesPanel({ item, title }: { item?: TimelineItem; title?: 
         </div>
       </aside>
     );
+  const name = title ?? (item.kind === 'text' || item.kind === 'subtitle' ? item.text : item.kind);
   return (
     <aside className={shell} aria-label="Thuộc tính clip">
       {header}
@@ -103,16 +103,14 @@ export function PropertiesPanel({ item, title }: { item?: TimelineItem; title?: 
         <div className={row}>
           <span>Cắt</span>
           <div className={pair}>
-            <input className={field} disabled value={video ? fmt(video.inMs) : '00:00.0'} readOnly />
-            <input className={field} disabled value={video ? fmt(video.outMs) : '00:00.0'} readOnly />
+            <input className={field} disabled value={fmt(video?.inMs ?? 0)} readOnly />
+            <input className={field} disabled value={fmt(video?.outMs ?? 0)} readOnly />
           </div>
         </div>
-        {item ? (
-          <div className={row}>
-            <span>Thời lượng</span>
-            <input className={field} disabled value={fmt(itemDurationMs(item))} readOnly />
-          </div>
-        ) : null}
+        <div className={row}>
+          <span>Thời lượng</span>
+          <input className={field} disabled value={fmt(itemDurationMs(item))} readOnly />
+        </div>
       </div>
       <p className="mx-3.5 mt-auto mb-3.5 text-xs text-[#8a91a0]">Chỉ xem: chỉnh thuộc tính sẽ có ở giai đoạn sau.</p>
     </aside>

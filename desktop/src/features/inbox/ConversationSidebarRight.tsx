@@ -1,3 +1,4 @@
+import { appConfig } from '../../shared/config.ts';
 import { BackgroundButton } from '@/features/inbox/ChatBackground';
 import { ThreadWriteToggle } from '@/features/inbox/ThreadWriteToggle';
 import { readOnlySupported } from '@/features/inbox/read-only';
@@ -28,7 +29,7 @@ export function ConversationSidebarRight({
   person,
   children,
 }: {
-  scope?: string;
+  scope?: string | null;
   labels: InboxLabel[];
   onRemoveLabel: (id: string) => void;
   onManageLabels: () => void;
@@ -40,59 +41,29 @@ export function ConversationSidebarRight({
   const register = useContext(RegisterTools);
   const [account]: [string, string] = scope ? JSON.parse(scope) : ['', ''];
   const slug = person?.facebookProfile;
-  return (
-    <aside
-      id="unified-customer-panel"
-      className={aside}
-      aria-label="Thông tin hội thoại"
-      data-customer
-      aria-hidden={!open}
-      inert={!open}
-    >
-      <div
-        className="sticky top-0 z-2 -mx-4 box-border flex items-center gap-2 border-b border-(--line) bg-(--surface) px-4 py-0 max-[920px]:h-auto! max-[920px]:min-h-[72px]"
-        style={{ height: headingHeight }}
-      >
-        <h2 className="m-0 flex min-w-0 flex-1 items-center justify-center gap-2.5 border-0 pb-0 text-base leading-[1.4] tracking-[-.2px] text-[#101828] dark:text-(--ink)">
-          Thông tin hội thoại
-        </h2>
-      </div>
-      {person ? (
-        <div className="flex flex-col items-center gap-2.5 px-0 pt-5 pb-3.5 text-center [overflow-wrap:anywhere] text-[#101828] dark:text-(--ink) [&_[data-avatar]]:size-[66px] [&>div]:max-w-full">
-          {person.profile ? <ProfileAvatar profile={person.profile} /> : person.avatar}
-          <div>
-            <strong className="block text-lg leading-[1.3] [overflow-wrap:anywhere]">
-              <ChatName scope={scope} name={person.name} />
-              {scope && <Nickname key={scope} name={person.name} scope={scope} />}
-            </strong>
-            <p className="mx-0 mt-1 mb-0 inline-block bg-transparent p-0 text-[13px] font-medium text-(--muted)">
-              {person.subtitle}
-            </p>
-          </div>
+  function renderProfile() {
+    return person ? (
+      <div className="flex flex-col items-center gap-2.5 px-0 pt-5 pb-3.5 text-center [overflow-wrap:anywhere] text-[#101828] dark:text-(--ink) [&_[data-avatar]]:size-[66px] [&>div]:max-w-full">
+        {person.profile ? <ProfileAvatar profile={person.profile} /> : person.avatar}
+        <div>
+          <strong className="block text-lg leading-[1.3] [overflow-wrap:anywhere]">
+            <ChatName scope={scope} name={person.name} />
+            {scope && <Nickname key={scope} name={person.name} scope={scope} />}
+          </strong>
+          <p className="mx-0 mt-1 mb-0 inline-block bg-transparent p-0 text-[13px] font-medium text-(--muted)">
+            {person.subtitle}
+          </p>
         </div>
-      ) : (
-        <p className="py-4 text-sm leading-normal text-[#667085] dark:text-(--muted)">
-          Chọn hội thoại để xem thông tin hiện có.
-        </p>
-      )}
-      {slug && (
-        <a
-          className="mx-auto -mt-1 mb-4 block w-fit rounded-[18px] bg-(--blue-soft) px-[13px] py-1.5 text-center text-[13px] font-semibold text-(--blue) no-underline hover:underline"
-          href={'https://www.facebook.com/' + encodeURIComponent(slug)}
-          target="_blank"
-          rel="noreferrer"
-          onClick={(event) => {
-            if (!isTauri()) return;
-            event.preventDefault();
-            void invoke('open_personal_service', { service: 'facebook', profile: slug }).catch(() =>
-              showChatNotice('Không mở được hồ sơ Facebook.'),
-            );
-          }}
-        >
-          Hồ sơ Facebook ↗
-        </a>
-      )}
-      {person && (
+      </div>
+    ) : (
+      <p className="py-4 text-sm leading-normal text-[#667085] dark:text-(--muted)">
+        Chọn hội thoại để xem thông tin hiện có.
+      </p>
+    );
+  }
+  function renderLabels() {
+    return (
+      person && (
         <div className="border-t border-(--line) px-1 pt-3 pb-0">
           <h3 className="m-0 flex items-center justify-between gap-2.5 text-sm font-bold text-[#101828] dark:text-(--ink)">
             Nhãn
@@ -112,7 +83,50 @@ export function ConversationSidebarRight({
             </div>
           )}
         </div>
-      )}
+      )
+    );
+  }
+  function renderFacebookProfileLink() {
+    return (
+      slug && (
+        <a
+          className="mx-auto -mt-1 mb-4 block w-fit rounded-[18px] bg-(--blue-soft) px-[13px] py-1.5 text-center text-[13px] font-semibold text-(--blue) no-underline hover:underline"
+          href={appConfig.urls.facebookHome + encodeURIComponent(slug)}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(event) => {
+            if (!isTauri()) return;
+            event.preventDefault();
+            void invoke('open_personal_service', { service: 'facebook', profile: slug }).catch(() =>
+              showChatNotice('Không mở được hồ sơ Facebook.'),
+            );
+          }}
+        >
+          Hồ sơ Facebook ↗
+        </a>
+      )
+    );
+  }
+  return (
+    <aside
+      id="unified-customer-panel"
+      className={aside}
+      aria-label="Thông tin hội thoại"
+      data-customer
+      aria-hidden={!open}
+      inert={!open}
+    >
+      <div
+        className="sticky top-0 z-2 -mx-4 box-border flex items-center gap-2 border-b border-(--line) bg-(--surface) px-4 py-0 max-[920px]:h-auto! max-[920px]:min-h-[72px]"
+        style={{ height: headingHeight }}
+      >
+        <h2 className="m-0 flex min-w-0 flex-1 items-center justify-center gap-2.5 border-0 pb-0 text-base leading-[1.4] tracking-[-.2px] text-[#101828] dark:text-(--ink)">
+          Thông tin hội thoại
+        </h2>
+      </div>
+      {renderProfile()}
+      {renderFacebookProfileLink()}
+      {renderLabels()}
 
       <div
         ref={register}

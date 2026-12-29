@@ -20,30 +20,33 @@ const MAX_STEPS = 60;
 export type Receiver = { name?: string; phone?: string; address?: string };
 const FIELDS = { '{tên}': 'name', '{sđt}': 'phone', '{địa chỉ}': 'address' } as const;
 
-export function fillReceiver(text: string, receiver: Receiver): string | undefined {
+export function fillReceiver(text: string, receiver: Receiver): string | null {
   let missing = false;
   const filled = text.normalize('NFC').replace(/\{(tên|sđt|địa chỉ)\}/g, (slot) => {
     const value = receiver[FIELDS[slot as keyof typeof FIELDS]];
     missing ||= !value;
     return value ?? '';
   });
-  return missing ? undefined : filled;
+  return missing ? null : filled;
 }
 
-export function parseShopAction(answer: string): ShopAction | undefined {
+export function parseShopAction(answer: string): ShopAction | null {
   try {
-    const value = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1));
-    const ref = Number.isInteger(value.ref) && value.ref >= 0;
-    const text = (input: unknown) => typeof input === 'string' && input.trim().length > 0;
+    const value: Record<string, unknown> = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1));
+    const { ref } = value;
+    const hasRef = typeof ref === 'number' && Number.isInteger(ref) && ref >= 0;
+    const text = (input: unknown): input is string => typeof input === 'string' && input.trim().length > 0;
     if (value.action === 'search' && text(value.query)) return { action: 'search', query: value.query };
-    if (value.action === 'click' && ref) return { action: 'click', ref: value.ref };
-    if (value.action === 'type' && ref && text(value.text)) return { action: 'type', ref: value.ref, text: value.text };
-    if (['scroll', 'back', 'look'].includes(value.action)) return { action: value.action };
-    if (['done', 'ask'].includes(value.action) && text(value.message))
+    if (value.action === 'click' && hasRef) return { action: 'click', ref };
+    if (value.action === 'type' && hasRef && text(value.text)) return { action: 'type', ref, text: value.text };
+    if (value.action === 'scroll' || value.action === 'back' || value.action === 'look')
+      return { action: value.action };
+    if ((value.action === 'done' || value.action === 'ask') && text(value.message))
       return { action: value.action, message: value.message };
   } catch {
-    return;
+    return null;
   }
+  return null;
 }
 
 export function shopPrompt(shop: string, goal: string, done: string[], page: Page) {
@@ -72,6 +75,32 @@ Phần tử bấm được:
 ${list}`;
 }
 
+function actionLabel(next: ShopAction, page: Page): string {
+  if (next.action === 'search') return `Tìm “${next.query}”`;
+  if (next.action === 'type') return `Nhập “${next.text}”`;
+  if (next.action === 'click') {
+    const element = page.elements.find((item) => item.ref === next.ref)?.label;
+    return `Bấm “${element || next.ref}”`;
+  }
+  return next.action === 'scroll' ? 'Cuộn trang' : 'Xem lại trang';
+}
+
+async function advanceShop(next: ShopAction, receiver: Receiver, step: (action: ShopAction) => Promise<Page>) {
+  if (next.action !== 'type') return step(next);
+  const text = fillReceiver(next.text, receiver);
+  if (text == null) return 'Thiếu thông tin nhận hàng. Điền ở Cài đặt → Trợ lý AI → Giao hàng rồi bảo mình mua lại.';
+  return step({ ...next, text });
+}
+
+async function chooseShopAction(page: Page, ask: () => Promise<string>) {
+  if (page.note.startsWith('CHỐT ĐƠN'))
+    return 'Đã tới bước cuối. Kiểm tra món, địa chỉ, tổng tiền trong cửa sổ Trình duyệt Lumina rồi tự bấm xác nhận.';
+  const next = parseShopAction(await ask());
+  if (!next) return 'AI chưa chọn được bước tiếp theo. Bạn làm tiếp trong cửa sổ đang mở.';
+  if (next.action === 'done' || next.action === 'ask') return next.message;
+  return next;
+}
+
 /** Chạy tới khi xong, cần hỏi người dùng, hoặc hết lượt. Trả về lời nhắn cuối. */
 export async function runShopAgent({
   shop,
@@ -93,35 +122,18 @@ export async function runShopAgent({
   const done: string[] = [];
   let page = await step({ action: 'look' });
   for (let turn = 0; turn < MAX_STEPS && !signal.aborted; turn++) {
-    if (page.note.startsWith('CHỐT ĐƠN'))
-      return 'Đã tới bước cuối. Kiểm tra món, địa chỉ, tổng tiền trong cửa sổ Trình duyệt Lumina rồi tự bấm xác nhận.';
-    const next = parseShopAction(await ask(shopPrompt(shop, goal, done, page), signal));
-    if (signal.aborted) break;
-    if (!next) return 'AI chưa chọn được bước tiếp theo. Bạn làm tiếp trong cửa sổ đang mở.';
-    if (next.action === 'done' || next.action === 'ask') return next.message;
-    const element = 'ref' in next ? page.elements.find((item) => item.ref === next.ref)?.label : '';
-    const line =
-      next.action === 'search'
-        ? `Tìm “${next.query}”`
-        : next.action === 'click'
-          ? `Bấm “${element || next.ref}”`
-          : next.action === 'type'
-            ? `Nhập “${next.text}”`
-            : next.action === 'scroll'
-              ? 'Cuộn trang'
-              : 'Xem lại trang';
+    const next = await chooseShopAction(page, () => ask(shopPrompt(shop, goal, done, page), signal));
+    if (signal.aborted) return 'Đã dừng.';
+    if (typeof next === 'string') return next;
+    const line = actionLabel(next, page);
     // Lặp mãi một thao tác là kẹt: dừng cho đỡ tốn token.
     if (done.at(-1) === line && done.at(-2) === line && next.action !== 'scroll')
       return `Mình bị kẹt ở bước “${line}”. Bạn làm tiếp bước đó trong cửa sổ đang mở rồi bảo mình mua tiếp.`;
     done.push(line);
     report(line);
-    if (next.action !== 'type') page = await step(next);
-    else {
-      const text = fillReceiver(next.text, receiver);
-      if (text === undefined)
-        return 'Thiếu thông tin nhận hàng. Điền ở Cài đặt → Trợ lý AI → Giao hàng rồi bảo mình mua lại.';
-      page = await step({ ...next, text });
-    }
+    const result = await advanceShop(next, receiver, step);
+    if (typeof result === 'string') return result;
+    page = result;
   }
   return signal.aborted ? 'Đã dừng.' : 'Đã làm nhiều bước mà chưa xong. Bạn kiểm tra cửa sổ đang mở.';
 }

@@ -61,19 +61,11 @@ function fmtTick(sec: number, step: number): string {
 }
 
 function itemLabel(item: TimelineItem, titles: ReadonlyMap<string, string>): string {
-  switch (item.kind) {
-    case 'video':
-      return titles.get(item.sceneId) ?? 'Clip';
-    case 'text':
-    case 'subtitle':
-      return item.text;
-    case 'audio':
-      return 'Âm thanh';
-    case 'sticker':
-      return item.emoji ?? 'Sticker';
-    case 'character':
-      return item.name;
-  }
+  if (item.kind === 'video') return titles.get(item.sceneId) ?? 'Clip';
+  if (item.kind === 'audio') return 'Âm thanh';
+  if (item.kind === 'sticker') return item.emoji ?? 'Sticker';
+  if (item.kind === 'character') return item.name;
+  return item.text;
 }
 
 /** Allowed trim delta range (timeline ms) so the edit stays inside the source and above MIN_ITEM_MS. */
@@ -220,6 +212,17 @@ export function Timeline(props: TimelineProps) {
     startGesture(event, { mode: 'trim', id: item.id, edge, startX: event.clientX, orig: item, moved: false });
   }
 
+  function trimGesture(group: Extract<Gesture, { mode: 'trim' }>, dx: number) {
+    const now = findItem(timeline, group.id);
+    if (!now) return;
+    const [lo, hi] = trimBounds(group.orig, group.edge);
+    const snapped = Math.round(pxToMs(dx) / SNAP_MS) * SNAP_MS;
+    const desired = Math.min(hi, Math.max(lo, snapped));
+    const diff = desired - appliedTrim(group.orig, now, group.edge);
+    if (Math.abs(diff) >= 1)
+      dispatch({ type: group.edge === 'start' ? 'trimStart' : 'trimEnd', id: group.id, deltaMs: diff });
+  }
+
   function onGestureMove(event: ReactPointerEvent<HTMLElement>) {
     const group = gesture.current;
     if (!group) return;
@@ -227,14 +230,7 @@ export function Timeline(props: TimelineProps) {
     if (!group.moved && Math.abs(dx) < DRAG_THRESHOLD_PX) return;
     group.moved = true;
     if (group.mode === 'trim') {
-      const now = findItem(timeline, group.id);
-      if (!now) return;
-      const [lo, hi] = trimBounds(group.orig, group.edge);
-      const snapped = Math.round(pxToMs(dx) / SNAP_MS) * SNAP_MS;
-      const desired = Math.min(hi, Math.max(lo, snapped));
-      const diff = desired - appliedTrim(group.orig, now, group.edge);
-      if (Math.abs(diff) >= 1)
-        dispatch({ type: group.edge === 'start' ? 'trimStart' : 'trimEnd', id: group.id, deltaMs: diff });
+      trimGesture(group, dx);
       return;
     }
     if (group.kind === 'video') {
@@ -282,6 +278,7 @@ export function Timeline(props: TimelineProps) {
     const range = itemRange(timeline, item);
     const dragging = videoDrag?.id === item.id;
     const selected = item.id === selectedId;
+    const handleColor = selected ? 'bg-[rgba(26,98,232,.35)]' : 'bg-transparent';
     const style = {
       left: msToPx(range.startMs),
       width: Math.max(4, msToPx(range.endMs - range.startMs)),
@@ -301,14 +298,14 @@ export function Timeline(props: TimelineProps) {
         onPointerCancel={onGestureEnd}
       >
         <span
-          className={handle + ' left-0 ' + (selected ? 'bg-[rgba(26,98,232,.35)]' : 'bg-transparent')}
+          className={handle + ' left-0 ' + handleColor}
           style={{ width: TRIM_HANDLE_PX }}
           aria-hidden="true"
           onPointerDown={(event) => onEdgeDown(event, item, 'start')}
         />
         <span className="pointer-events-none min-w-0 flex-1 truncate px-2">{label}</span>
         <span
-          className={handle + ' right-0 ' + (selected ? 'bg-[rgba(26,98,232,.35)]' : 'bg-transparent')}
+          className={handle + ' right-0 ' + handleColor}
           style={{ width: TRIM_HANDLE_PX }}
           aria-hidden="true"
           onPointerDown={(event) => onEdgeDown(event, item, 'end')}

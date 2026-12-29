@@ -1,3 +1,5 @@
+import { CliDisconnectButton } from './CliConnection';
+import { appConfig } from '../../shared/config.ts';
 import { setAppOn, useAppsOff } from '@/features/settings/app-switch';
 import { SHOPS } from '@/features/chat/shopping';
 import { AgentProfileSettings } from '@/features/settings/AgentProfileSettings';
@@ -85,30 +87,28 @@ const descriptions: Record<Service, string> = {
   facebook: 'Đăng bài trên trang cá nhân',
   facebook_groups: 'Mở và quản lý nhóm Facebook',
   linkedin: 'Đăng bài trên LinkedIn',
-  tiktok: 'Mở TikTok và đăng video thủ công',
+  tiktok: 'Mở TikTok, tìm sản phẩm và đăng video thủ công',
   x: 'Soạn bài và đăng thủ công trên X',
   shopee: 'Mua sắm trên Shopee',
   shopeefood: 'Đặt đồ ăn qua ShopeeFood',
   grab: 'Đặt đồ ăn qua GrabFood',
-  tiktokshop: 'Mua hàng trên TikTok',
+  tiktokshop: 'Tìm và so sánh sản phẩm trên TikTok Shop',
   lazada: 'Mua sắm trên Lazada',
   tiki: 'Mua sắm trên Tiki',
 };
 const sites: Partial<Record<Service, string>> = {
-  facebook: 'https://www.facebook.com/',
-  facebook_groups: 'https://www.facebook.com/groups/',
-  linkedin: 'https://www.linkedin.com/feed/',
-  outlook: 'https://outlook.live.com/mail/',
-  instagram: 'https://www.instagram.com/direct/inbox/',
-  whatsapp: 'https://web.whatsapp.com/',
-  shopee: 'https://shopee.vn/',
-  shopeefood: 'https://shopeefood.vn/',
-  grab: 'https://food.grab.com/vn/vi/',
-  tiktokshop: 'https://www.tiktok.com/shop',
-  tiktok: 'https://www.tiktok.com/',
-  x: 'https://x.com/',
-  lazada: 'https://www.lazada.vn/',
-  tiki: 'https://tiki.vn/',
+  facebook: appConfig.urls.facebookHome,
+  facebook_groups: appConfig.urls.facebookGroups,
+  linkedin: appConfig.urls.linkedInFeed,
+  outlook: appConfig.urls.outlookMail,
+  instagram: appConfig.urls.instagramInbox,
+  shopee: appConfig.urls.shopeeHome,
+  shopeefood: appConfig.urls.shopeeFoodHome,
+  grab: appConfig.urls.grabFoodHome,
+  tiktokshop: appConfig.urls.tiktokShopLegacy,
+  x: appConfig.urls.xHome,
+  lazada: appConfig.urls.lazadaHome,
+  tiki: appConfig.urls.tikiHome,
 };
 const social: Service[] = [
   'gmail',
@@ -169,28 +169,21 @@ function LinkedInAccounts() {
   );
 }
 
+const serviceSettings: Partial<Record<Service, React.ReactElement>> = {
+  gmail: <MailConnect />,
+  zalo: <ZaloConnect />,
+  discord: <DiscordConnect />,
+  telegram: <TelegramConnect />,
+  page: <MessengerConnect fanpage />,
+  messenger: <MessengerConnect fanpage={false} />,
+  linkedin: <LinkedInAccounts />,
+  anthropic: <ProviderKeys provider="anthropic" />,
+  openai: <ProviderKeys provider="openai" />,
+  google: <ProviderKeys provider="google" />,
+};
+
 function Manage({ id }: { id: Service }) {
-  switch (id) {
-    case 'gmail':
-      return <MailConnect />;
-    case 'zalo':
-      return <ZaloConnect />;
-    case 'discord':
-      return <DiscordConnect />;
-    case 'telegram':
-      return <TelegramConnect />;
-    case 'page':
-    case 'messenger':
-      return <MessengerConnect fanpage={id === 'page'} />;
-    case 'linkedin':
-      return <LinkedInAccounts />;
-    case 'anthropic':
-    case 'openai':
-    case 'google':
-      return <ProviderKeys provider={id} />;
-    default:
-      return <AccountManager service={id} title={services[id].name} />;
-  }
+  return serviceSettings[id] ?? <AccountManager service={id} title={services[id].name} />;
 }
 
 const menu = [
@@ -202,6 +195,23 @@ const menu = [
   ['files', 'Tệp và thư mục'],
 ] as const;
 type Section = (typeof menu)[number][0];
+
+const sections = {
+  notifications: <NotificationSettings />,
+  appearance: <Appearance />,
+  agent: <AgentProfileSettings />,
+  files: (
+    <>
+      <h1 id="account-title">Tệp và thư mục</h1>
+      <StorageSettings />
+    </>
+  ),
+  resources: <><CliDisconnectButton /><ResourceMonitor /></>,
+};
+
+function isService(page: Service | Exclude<Section, null>): page is Service {
+  return Object.hasOwn(services, page);
+}
 
 export function SettingsPage({
   initialZalo = false,
@@ -215,7 +225,7 @@ export function SettingsPage({
   const off = useAppsOff();
   // Không có trong thanh bên nghĩa là đang mở một dịch vụ, thuộc mục Kết nối (id null).
   const entry = menu.find(([id]) => id === page);
-  const active = entry ? entry[0] : null;
+  const active = entry?.[0] ?? null;
   // Agent chỉ nhận tên mục đang mở; không gửi giá trị cấu hình, tài khoản hay key.
   const sectionName = entry ? entry[1] : services[page as Service].name;
   useAgentContext({
@@ -230,6 +240,95 @@ export function SettingsPage({
   useEffect(() => {
     if (page === null || page in AI) void refreshProviders();
   }, [page]);
+  function renderService(page: Service) {
+    const disabled = off.includes(page);
+    return (
+      <div className="w-full">
+        <button className={backBtn} type="button" onClick={() => setPage(null)}>
+          ← Kết nối
+        </button>
+        <div className="mt-5.5 mb-7.5 flex items-center gap-3.5">
+          <span className="inline-flex size-13 flex-none items-center justify-center rounded-[10px] border border-[#e2e6ec] bg-white text-[20px] font-extrabold text-[#1765dc]">
+            <img className="size-7 rounded-md object-contain" src={'/brand-icons/' + services[page].icon} alt="" />
+          </span>
+          <h1 className="m-0! leading-tight" id="account-title">
+            {services[page].name}
+          </h1>
+          {(social.includes(page) || page in SHOPS) && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!disabled}
+              aria-label={'Bật ' + services[page].name}
+              className="ml-auto flex cursor-pointer items-center gap-2 border-0 bg-transparent text-sm font-semibold text-(--ink)"
+              onClick={() => setAppOn(page, disabled)}
+            >
+              {disabled ? 'Đang tắt' : 'Đang bật'}
+              <span className={'relative h-6 w-11 rounded-full ' + (disabled ? 'bg-[#cbd5e1]' : 'bg-(--blue)')}>
+                <span
+                  className={
+                    'absolute top-0.5 size-5 rounded-full bg-white transition-all ' +
+                    (disabled ? 'left-0.5' : 'left-[22px]')
+                  }
+                />
+              </span>
+            </button>
+          )}
+        </div>
+        <Manage id={page} />
+        {sites[page] && !(page in SHOPS) && (
+          <a
+            className="mt-3.5 inline-block text-[14px] text-[#175cd3] no-underline"
+            href={sites[page]}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(event) => onOpenService(event, page)}
+          >
+            Mở trên trình duyệt ↗
+          </a>
+        )}
+      </div>
+    );
+  }
+
+  function renderConnections() {
+    return (
+      <>
+        <h1 id="account-title">Kết nối</h1>
+        <p className="m-0 mb-4 flex items-center gap-2 text-[13px] text-[#4a5160]" role="status">
+          <span
+            className={'size-[9px] flex-none rounded-full ' + (anyReady ? 'bg-[#25a45b]' : 'bg-[#b9bfcc]')}
+            aria-hidden="true"
+          />
+          {anyReady ? 'AI: đã có key / đã kết nối' : 'AI: chưa có key, hãy kết nối một dịch vụ AI bên dưới'}
+        </p>
+        {categories.map(([title, ids]) => (
+          <section key={title} className={category}>
+            <h2>{title}</h2>
+            <div className={tileGrid}>
+              {ids.map((id) => (
+                <button key={id} type="button" className={tile} onClick={() => setPage(id)}>
+                  <img className="rounded-md" src={'/brand-icons/' + services[id].icon} alt="" />
+                  <span>
+                    <strong>{services[id].name}</strong>
+                    <small>{off.includes(id) ? 'Đang tắt' : descriptions[id]}</small>
+                  </span>
+                  <b aria-hidden="true">›</b>
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+      </>
+    );
+  }
+
+  function pageContent() {
+    if (page === null) return renderConnections();
+    if (isService(page)) return renderService(page);
+    return sections[page];
+  }
+
   return (
     <main data-settings-page className={page_}>
       <nav className={menuNav} aria-label="Cài đặt">
@@ -241,7 +340,7 @@ export function SettingsPage({
             key={name}
             type="button"
             className={menuItem + (id === active ? menuItemActive : menuItemIdle)}
-            aria-current={id === active ? 'page' : undefined}
+            {...(id === active && { 'aria-current': 'page' as const })}
             onClick={() => setPage(id)}
           >
             {name}
@@ -253,98 +352,7 @@ export function SettingsPage({
         className={content}
         aria-labelledby={notifications ? 'notifications-title' : 'account-title'}
       >
-        {notifications ? (
-          <NotificationSettings />
-        ) : page === 'appearance' ? (
-          <Appearance />
-        ) : page === 'agent' ? (
-          <AgentProfileSettings />
-        ) : page === 'files' ? (
-          <>
-            <h1 id="account-title">Tệp và thư mục</h1>
-            <StorageSettings />
-          </>
-        ) : page === 'resources' ? (
-          <ResourceMonitor />
-        ) : page ? (
-          <div className="w-full">
-            <button className={backBtn} type="button" onClick={() => setPage(null)}>
-              ← Kết nối
-            </button>
-            <div className="mt-5.5 mb-7.5 flex items-center gap-3.5">
-              <span className="inline-flex size-13 flex-none items-center justify-center rounded-[10px] border border-[#e2e6ec] bg-white text-[20px] font-extrabold text-[#1765dc]">
-                <img className="size-7 rounded-md object-contain" src={'/brand-icons/' + services[page].icon} alt="" />
-              </span>
-              <h1 className="m-0! leading-tight" id="account-title">
-                {services[page].name}
-              </h1>
-              {(social.includes(page) || page in SHOPS) && (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={!off.includes(page)}
-                  aria-label={'Bật ' + services[page].name}
-                  className="ml-auto flex cursor-pointer items-center gap-2 border-0 bg-transparent text-sm font-semibold text-(--ink)"
-                  onClick={() => setAppOn(page, off.includes(page))}
-                >
-                  {off.includes(page) ? 'Đang tắt' : 'Đang bật'}
-                  <span
-                    className={
-                      'relative h-6 w-11 rounded-full ' + (off.includes(page) ? 'bg-[#cbd5e1]' : 'bg-(--blue)')
-                    }
-                  >
-                    <span
-                      className={
-                        'absolute top-0.5 size-5 rounded-full bg-white transition-all ' +
-                        (off.includes(page) ? 'left-0.5' : 'left-[22px]')
-                      }
-                    />
-                  </span>
-                </button>
-              )}
-            </div>
-            <Manage id={page} />
-            {sites[page] && !(page in SHOPS) && (
-              <a
-                className="mt-3.5 inline-block text-[14px] text-[#175cd3] no-underline"
-                href={sites[page]}
-                target="_blank"
-                rel="noreferrer"
-                onClick={(event) => onOpenService(event, page)}
-              >
-                Mở trên trình duyệt ↗
-              </a>
-            )}
-          </div>
-        ) : (
-          <>
-            <h1 id="account-title">Kết nối</h1>
-            <p className="m-0 mb-4 flex items-center gap-2 text-[13px] text-[#4a5160]" role="status">
-              <span
-                className={'size-[9px] flex-none rounded-full ' + (anyReady ? 'bg-[#25a45b]' : 'bg-[#b9bfcc]')}
-                aria-hidden="true"
-              />
-              {anyReady ? 'AI: đã có key / đã kết nối' : 'AI: chưa có key, hãy kết nối một dịch vụ AI bên dưới'}
-            </p>
-            {categories.map(([title, ids]) => (
-              <section key={title} className={category}>
-                <h2>{title}</h2>
-                <div className={tileGrid}>
-                  {ids.map((id) => (
-                    <button key={id} type="button" className={tile} onClick={() => setPage(id)}>
-                      <img className="rounded-md" src={'/brand-icons/' + services[id].icon} alt="" />
-                      <span>
-                        <strong>{services[id].name}</strong>
-                        <small>{off.includes(id) ? 'Đang tắt' : descriptions[id]}</small>
-                      </span>
-                      <b aria-hidden="true">›</b>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </>
-        )}
+        {pageContent()}
       </section>
     </main>
   );

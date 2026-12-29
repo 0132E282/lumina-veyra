@@ -41,9 +41,9 @@ export function useFileSendStatus() {
   /** Bắt đầu một tệp; gọi hàm trả về khi kênh đã trả lời. Tin thật (hoặc báo lỗi) thay chỗ tin tạm ngay, không hiện hai lần. */
   function track(thread: string, file: File | { name: string; size: number }) {
     const id = ++next.current;
-    const preview = file instanceof File && file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
+    const preview = file instanceof File && file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
     if (preview) urls.current.add(preview);
-    setItems((all) => [...all, { id, thread, name: file.name, size: file.size, preview }]);
+    setItems((all) => [...all, { id, thread, name: file.name, size: file.size, ...(preview && { preview }) }]);
     return (_ok?: boolean) => {
       setItems((all) => all.filter((item) => item.id !== id));
       if (preview && urls.current.delete(preview)) URL.revokeObjectURL(preview);

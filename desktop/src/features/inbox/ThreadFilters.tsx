@@ -91,33 +91,9 @@ export function ThreadFilters({
 }) {
   const { labels } = useLabels();
   const count = filters.labels.size;
-  return (
-    <div
-      className="flex min-h-[42px] items-center gap-[clamp(6px,1vw,14px)] border-b border-(--line) px-3"
-      role="group"
-      aria-label="Lọc hội thoại"
-    >
-      <button
-        className={tab}
-        aria-pressed={!filters.unread && !filters.group && !filters.mention}
-        onClick={filters.reset}
-      >
-        Tất cả
-      </button>
-      <button className={tab} aria-pressed={filters.unread} onClick={() => filters.setUnread(true)}>
-        Chưa đọc
-      </button>
-      {filters.setMention && (
-        <button className={tab} aria-pressed={!!filters.mention} onClick={() => filters.setMention?.(!filters.mention)}>
-          Được tag
-        </button>
-      )}
-      {filters.setGroup && !plain && (
-        <button className={tab} aria-pressed={filters.group} onClick={() => filters.setGroup?.(!filters.group)}>
-          Nhóm
-        </button>
-      )}
-      {!plain && (
+  function renderLabelMenu() {
+    return (
+      !plain && (
         <Menu
           name="Phân loại"
           className={`${tab} ml-auto`}
@@ -154,7 +130,36 @@ export function ThreadFilters({
             Quản lý thẻ phân loại
           </button>
         </Menu>
+      )
+    );
+  }
+  return (
+    <div
+      className="flex min-h-[42px] items-center gap-[clamp(6px,1vw,14px)] border-b border-(--line) px-3"
+      role="group"
+      aria-label="Lọc hội thoại"
+    >
+      <button
+        className={tab}
+        aria-pressed={!filters.unread && !filters.group && !filters.mention}
+        onClick={filters.reset}
+      >
+        Tất cả
+      </button>
+      <button className={tab} aria-pressed={filters.unread} onClick={() => filters.setUnread(true)}>
+        Chưa đọc
+      </button>
+      {filters.setMention && (
+        <button className={tab} aria-pressed={!!filters.mention} onClick={() => filters.setMention?.(!filters.mention)}>
+          Được tag
+        </button>
       )}
+      {filters.setGroup && !plain && (
+        <button className={tab} aria-pressed={filters.group} onClick={() => filters.setGroup?.(!filters.group)}>
+          Nhóm
+        </button>
+      )}
+      {renderLabelMenu()}
       <Menu
         name="Thao tác danh sách"
         className={`${plain ? 'ml-auto ' : ''}${tabBase} size-7 justify-center border-0 rounded-full hover:bg-(--blue-soft) has-[+:popover-open]:bg-(--blue-soft)`}

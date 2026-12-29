@@ -43,7 +43,7 @@ export async function collect(job: Job<'check'>, rows: Source[], signal: AbortSi
   if (!job.web || /tin nhắn|message|messenger|zalo/i.test(job.instruction)) {
     if (!job.web && !rows.length) throw new Waiting('Chưa có dữ liệu hộp thư để kiểm tra.');
     step('Tìm trong tin nhắn');
-    const found = rows.length ? await fromApp(job.instruction, rows, signal) : undefined;
+    const found = rows.length ? await fromApp(job.instruction, rows, signal) : null;
     parts.push(found ?? 'Không thấy tin nhắn phù hợp.');
   }
   const text = parts.filter(Boolean).join('\n\n');

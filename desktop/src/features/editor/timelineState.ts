@@ -28,34 +28,47 @@ export interface EditorState {
 type PatchOf<T> = T extends TimelineItem ? Partial<Omit<T, 'id' | 'kind'>> : never;
 export type ItemPatch = PatchOf<TimelineItem>;
 
-export type EditorAction =
-  | { type: 'select'; id: string | null }
-  | { type: 'moveVideo'; fromIdx: number; toIdx: number }
-  | { type: 'moveItem'; id: string; startMs: number }
-  | { type: 'trimStart'; id: string; deltaMs: number }
-  | { type: 'trimEnd'; id: string; deltaMs: number }
-  | { type: 'split'; id: string; playheadMs: number }
-  | { type: 'remove'; id: string }
-  | { type: 'updateItem'; id: string; patch: ItemPatch }
-  | { type: 'addItem'; trackKind: TrackKind; item: TimelineItem }
-  | { type: 'addSubtitles'; cues: { startMs: number; endMs: number; text: string }[] }
-  | { type: 'setTransition'; id: string; transition: { type: TransitionId; durationMs: number } | null }
-  | { type: 'undo' }
-  | { type: 'redo' }
-  | { type: 'beginGesture' }
-  | { type: 'endGesture' }
-  | { type: 'replace'; timeline: Timeline };
+type ActionFields = {
+  select: { id: string | null };
+  moveVideo: { fromIdx: number; toIdx: number };
+  moveItem: { id: string; startMs: number };
+  trimStart: { id: string; deltaMs: number };
+  trimEnd: { id: string; deltaMs: number };
+  split: { id: string; playheadMs: number };
+  remove: { id: string };
+  updateItem: { id: string; patch: ItemPatch };
+  addItem: { trackKind: TrackKind; item: TimelineItem };
+  addSubtitles: { cues: { startMs: number; endMs: number; text: string }[] };
+  setTransition: { id: string; transition: { type: TransitionId; durationMs: number } | null };
+  undo: Record<never, never>;
+  redo: Record<never, never>;
+  beginGesture: Record<never, never>;
+  endGesture: Record<never, never>;
+  replace: { timeline: Timeline };
+};
+export type EditorAction<K extends keyof ActionFields = keyof ActionFields> = {
+  [T in K]: { type: T } & ActionFields[T];
+}[K];
+
+function trimEdge(state: EditorState, action: EditorAction<'trimStart' | 'trimEnd'>) {
+  const { timeline } = state;
+  const item = findItem(timeline, action.id);
+  if (!item) return state;
+  const trimmed = trimItem(item, action.type === 'trimStart' ? 'start' : 'end', action.deltaMs);
+  if (!trimmed || !validItem(trimmed)) return state;
+  return commit(state, withValidTransitions(replaceItem(timeline, item.id, [trimmed])));
+}
 
 export function createEditorState(timeline: Timeline): EditorState {
   return { timeline, selectedId: null, past: [], future: [], gesture: null };
 }
 
-export function findItem(timeline: Timeline, id: string): TimelineItem | undefined {
+export function findItem(timeline: Timeline, id: string): TimelineItem | null {
   for (const track of timeline.tracks) {
     const found = track.items.find((item) => item.id === id);
     if (found) return found;
   }
-  return undefined;
+  return null;
 }
 
 function mapItems(timeline: Timeline, change: (kind: TrackKind, items: TimelineItem[]) => TimelineItem[]): Timeline {
@@ -155,22 +168,22 @@ function shiftStart(item: TimelineItem, startMs: number): TimelineItem {
 function trimItem(item: TimelineItem, edge: 'start' | 'end', deltaMs: number): TimelineItem | null {
   if (!Number.isFinite(deltaMs)) return null;
   const delta = Math.round(deltaMs);
-  switch (item.kind) {
-    case 'video': {
-      const source = Math.round(delta * item.speed);
-      return edge === 'start' ? { ...item, inMs: item.inMs + source } : { ...item, outMs: item.outMs + source };
-    }
-    case 'audio':
-      return edge === 'start'
-        ? { ...item, inMs: item.inMs + delta, startMs: item.startMs + delta }
-        : { ...item, outMs: item.outMs + delta };
-    case 'subtitle':
-      return edge === 'start' ? { ...item, startMs: item.startMs + delta } : { ...item, endMs: item.endMs + delta };
-    default:
-      return edge === 'start'
-        ? { ...item, startMs: item.startMs + delta, durationMs: item.durationMs - delta }
-        : { ...item, durationMs: item.durationMs + delta };
+  if (item.kind === 'audio' || item.kind === 'video') return trimMedia(item, edge, delta);
+  if (item.kind === 'subtitle')
+    return edge === 'start' ? { ...item, startMs: item.startMs + delta } : { ...item, endMs: item.endMs + delta };
+  return edge === 'start'
+    ? { ...item, startMs: item.startMs + delta, durationMs: item.durationMs - delta }
+    : { ...item, durationMs: item.durationMs + delta };
+}
+
+function trimMedia(item: AudioItem | VideoItem, edge: 'start' | 'end', delta: number): AudioItem | VideoItem {
+  if (item.kind === 'video') {
+    const source = Math.round(delta * item.speed);
+    return edge === 'start' ? { ...item, inMs: item.inMs + source } : { ...item, outMs: item.outMs + source };
   }
+  return edge === 'start'
+    ? { ...item, inMs: item.inMs + delta, startMs: item.startMs + delta }
+    : { ...item, outMs: item.outMs + delta };
 }
 
 function splitItem(timeline: Timeline, item: TimelineItem, playheadMs: number): [TimelineItem, TimelineItem] | null {
@@ -228,129 +241,125 @@ function withValidTransitions(timeline: Timeline): Timeline | null {
   return transitionsValid(timeline) ? timeline : null;
 }
 
-export function reducer(state: EditorState, action: EditorAction): EditorState {
-  const { timeline } = state;
-  switch (action.type) {
-    case 'select':
-      return action.id === state.selectedId ? state : { ...state, selectedId: action.id };
+const actionHandlers: { [K in keyof ActionFields]: (state: EditorState, action: EditorAction<K>) => EditorState } = {
+  select(state, action) {
+    return action.id === state.selectedId ? state : { ...state, selectedId: action.id };
+  },
+  moveVideo(state, action) {
+    const { timeline } = state;
+    const clips = videoItems(timeline);
+    const { fromIdx, toIdx } = action;
+    const inRange = (index: number) => Number.isInteger(index) && index >= 0 && index < clips.length;
+    if (!inRange(fromIdx) || !inRange(toIdx) || fromIdx === toIdx) return state;
+    const order = [...clips];
+    const [moved] = order.splice(fromIdx, 1);
+    if (!moved) return state;
+    order.splice(toIdx, 0, moved);
+    const next = mapItems(timeline, (kind, items) => (kind === 'video' ? order : items));
+    return commit(state, dropInvalidTransitions(next));
+  },
+  moveItem(state, action) {
+    const { timeline } = state;
+    const item = findItem(timeline, action.id);
+    if (!item || item.kind === 'video' || !Number.isFinite(action.startMs)) return state;
+    const startMs = Math.max(0, snap(action.startMs));
+    if (startMs === item.startMs) return state;
+    return commit(state, replaceItem(timeline, item.id, [shiftStart(item, startMs)]));
+  },
+  trimStart: trimEdge,
+  trimEnd: trimEdge,
+  split(state, action) {
+    const { timeline } = state;
+    const item = findItem(timeline, action.id);
+    if (!item || !Number.isFinite(action.playheadMs)) return state;
+    const parts = splitItem(timeline, item, Math.round(action.playheadMs));
+    if (!parts || !parts.every(validItem)) return state;
+    return commit(state, dropInvalidTransitions(replaceItem(timeline, item.id, parts)));
+  },
+  remove(state, action) {
+    const { timeline } = state;
+    if (!findItem(timeline, action.id)) return state;
+    return commit(state, dropInvalidTransitions(replaceItem(timeline, action.id, [])));
+  },
+  updateItem(state, action) {
+    const { timeline } = state;
+    const item = findItem(timeline, action.id);
+    if (!item) return state;
+    const patch = action.patch;
+    if (Object.keys(patch).some((key) => key === 'id' || key === 'kind' || !(key in item))) return state;
+    const next = { ...item, ...patch } as TimelineItem;
+    if (!validItem(next)) return state;
+    return commit(state, withValidTransitions(replaceItem(timeline, item.id, [next])));
+  },
+  addItem(state, action) {
+    const { timeline } = state;
+    const { trackKind, item } = action;
+    if (item.kind !== trackKind || !validItem(item) || findItem(timeline, item.id)) return state;
+    // A project saved before this track existed has no such track yet.
+    const base = timeline.tracks.some((track) => track.kind === trackKind)
+      ? timeline
+      : { ...timeline, tracks: [...timeline.tracks, { kind: trackKind, items: [] }] };
+    const next = mapItems(base, (kind, items) => (kind === trackKind ? [...items, item] : items));
+    return commit(state, next);
+  },
+  addSubtitles(state, action) {
+    const { timeline } = state;
+    const items: SubtitleItem[] = action.cues.map((cue) => createSubtitleItem(cue.startMs, cue.endMs, cue.text));
+    if (!items.length || !items.every(validItem)) return state;
+    return commit(
+      state,
+      mapItems(timeline, (kind, current) => (kind === 'subtitle' ? [...current, ...items] : current)),
+    );
+  },
+  setTransition(state, action) {
+    const { timeline } = state;
+    const item = findItem(timeline, action.id);
+    if (!item || item.kind !== 'video') return state;
+    const { transitionIn: _old, ...rest } = item;
+    const next: VideoItem = action.transition ? { ...rest, transitionIn: action.transition } : rest;
+    return commit(state, withValidTransitions(replaceItem(timeline, item.id, [next])));
+  },
+  undo(state) {
+    const { timeline } = state;
+    if (state.gesture) return state;
+    const previous = state.past[state.past.length - 1];
+    if (!previous) return state;
+    return {
+      ...state,
+      timeline: previous,
+      past: state.past.slice(0, -1),
+      future: [...state.future, timeline],
+      selectedId: state.selectedId && findItem(previous, state.selectedId) ? state.selectedId : null,
+    };
+  },
+  redo(state) {
+    const { timeline } = state;
+    if (state.gesture) return state;
+    const following = state.future[state.future.length - 1];
+    if (!following) return state;
+    return {
+      ...state,
+      timeline: following,
+      past: [...state.past, timeline].slice(-HISTORY_LIMIT),
+      future: state.future.slice(0, -1),
+      selectedId: state.selectedId && findItem(following, state.selectedId) ? state.selectedId : null,
+    };
+  },
+  beginGesture(state) {
+    const { timeline } = state;
+    return state.gesture ? state : { ...state, gesture: { base: timeline, pushed: false } };
+  },
+  endGesture(state) {
+    return state.gesture ? { ...state, gesture: null } : state;
+  },
+  replace(state, action) {
+    const { timeline } = state;
+    if (action.timeline === timeline) return state;
+    const selectedId = state.selectedId && findItem(action.timeline, state.selectedId) ? state.selectedId : null;
+    return { ...state, timeline: action.timeline, selectedId };
+  },
+};
 
-    case 'moveVideo': {
-      const clips = videoItems(timeline);
-      const { fromIdx, toIdx } = action;
-      const inRange = (index: number) => Number.isInteger(index) && index >= 0 && index < clips.length;
-      if (!inRange(fromIdx) || !inRange(toIdx) || fromIdx === toIdx) return state;
-      const order = [...clips];
-      const [moved] = order.splice(fromIdx, 1);
-      if (!moved) return state;
-      order.splice(toIdx, 0, moved);
-      const next = mapItems(timeline, (kind, items) => (kind === 'video' ? order : items));
-      return commit(state, dropInvalidTransitions(next));
-    }
-
-    case 'moveItem': {
-      const item = findItem(timeline, action.id);
-      if (!item || item.kind === 'video' || !Number.isFinite(action.startMs)) return state;
-      const startMs = Math.max(0, snap(action.startMs));
-      if (startMs === item.startMs) return state;
-      return commit(state, replaceItem(timeline, item.id, [shiftStart(item, startMs)]));
-    }
-
-    case 'trimStart':
-    case 'trimEnd': {
-      const item = findItem(timeline, action.id);
-      if (!item) return state;
-      const trimmed = trimItem(item, action.type === 'trimStart' ? 'start' : 'end', action.deltaMs);
-      if (!trimmed || !validItem(trimmed)) return state;
-      return commit(state, withValidTransitions(replaceItem(timeline, item.id, [trimmed])));
-    }
-
-    case 'split': {
-      const item = findItem(timeline, action.id);
-      if (!item || !Number.isFinite(action.playheadMs)) return state;
-      const parts = splitItem(timeline, item, Math.round(action.playheadMs));
-      if (!parts || !parts.every(validItem)) return state;
-      return commit(state, dropInvalidTransitions(replaceItem(timeline, item.id, parts)));
-    }
-
-    case 'remove': {
-      if (!findItem(timeline, action.id)) return state;
-      return commit(state, dropInvalidTransitions(replaceItem(timeline, action.id, [])));
-    }
-
-    case 'updateItem': {
-      const item = findItem(timeline, action.id);
-      if (!item) return state;
-      const patch = action.patch;
-      if (Object.keys(patch).some((key) => key === 'id' || key === 'kind' || !(key in item))) return state;
-      const next = { ...item, ...patch } as TimelineItem;
-      if (!validItem(next)) return state;
-      return commit(state, withValidTransitions(replaceItem(timeline, item.id, [next])));
-    }
-
-    case 'addItem': {
-      const { trackKind, item } = action;
-      if (item.kind !== trackKind || !validItem(item) || findItem(timeline, item.id)) return state;
-      // A project saved before this track existed has no such track yet.
-      const base = timeline.tracks.some((track) => track.kind === trackKind)
-        ? timeline
-        : { ...timeline, tracks: [...timeline.tracks, { kind: trackKind, items: [] }] };
-      const next = mapItems(base, (kind, items) => (kind === trackKind ? [...items, item] : items));
-      return commit(state, next);
-    }
-
-    case 'addSubtitles': {
-      const items: SubtitleItem[] = action.cues.map((cue) => createSubtitleItem(cue.startMs, cue.endMs, cue.text));
-      if (!items.length || !items.every(validItem)) return state;
-      return commit(
-        state,
-        mapItems(timeline, (kind, current) => (kind === 'subtitle' ? [...current, ...items] : current)),
-      );
-    }
-
-    case 'setTransition': {
-      const item = findItem(timeline, action.id);
-      if (!item || item.kind !== 'video') return state;
-      const { transitionIn: _old, ...rest } = item;
-      const next: VideoItem = action.transition ? { ...rest, transitionIn: action.transition } : rest;
-      return commit(state, withValidTransitions(replaceItem(timeline, item.id, [next])));
-    }
-
-    case 'undo': {
-      if (state.gesture) return state;
-      const previous = state.past[state.past.length - 1];
-      if (!previous) return state;
-      return {
-        ...state,
-        timeline: previous,
-        past: state.past.slice(0, -1),
-        future: [...state.future, timeline],
-        selectedId: state.selectedId && findItem(previous, state.selectedId) ? state.selectedId : null,
-      };
-    }
-
-    case 'redo': {
-      if (state.gesture) return state;
-      const following = state.future[state.future.length - 1];
-      if (!following) return state;
-      return {
-        ...state,
-        timeline: following,
-        past: [...state.past, timeline].slice(-HISTORY_LIMIT),
-        future: state.future.slice(0, -1),
-        selectedId: state.selectedId && findItem(following, state.selectedId) ? state.selectedId : null,
-      };
-    }
-
-    case 'beginGesture':
-      return state.gesture ? state : { ...state, gesture: { base: timeline, pushed: false } };
-
-    case 'endGesture':
-      return state.gesture ? { ...state, gesture: null } : state;
-
-    case 'replace': {
-      if (action.timeline === timeline) return state;
-      const selectedId = state.selectedId && findItem(action.timeline, state.selectedId) ? state.selectedId : null;
-      return { ...state, timeline: action.timeline, selectedId };
-    }
-  }
+export function reducer<K extends keyof ActionFields>(state: EditorState, action: EditorAction<K>): EditorState {
+  return actionHandlers[action.type](state, action);
 }

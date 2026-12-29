@@ -106,7 +106,7 @@ const COMMANDS: [RegExp, (extra: string) => VeyraIntent][] = [
   [TODO, (extra) => ({ kind: 'ask', text: withExtra(ASK_REQUESTS.todo, extra) })],
   [WHO, () => ({ kind: 'ask', text: ASK_REQUESTS.who })],
   [MESSAGE_REVIEW, (extra) => ({ kind: 'reply', text: extra, mode: 'review', needsText: true })],
-  [REVIEW, (extra) => extra ? { kind: 'reply', text: extra, mode: 'review' } : { kind: 'reply', text: '' }],
+  [REVIEW, (extra) => (extra ? { kind: 'reply', text: extra, mode: 'review' } : { kind: 'reply', text: '' })],
   [REPLY, (extra) => ({ kind: 'reply', text: extra })],
 ];
 
@@ -208,15 +208,7 @@ export function matchingVeyraCommands(draft: string): VeyraCommand[] | null {
   if (/^\s*@(?:veyra|veray)\s+(?:hỏi|hoi|ask|gợi ý|goi y|goiy)[:,]?\s/iu.test(draft)) return null;
   // "@veyra" rồi gõ tiếp: lọc các lựa chọn theo chữ đã gõ (không dấu cũng được); không còn mục nào khớp thì coi là yêu cầu tự gõ.
   const at = /^\s*@(?:veyra|veray)(?:\s+([^\n]{0,30}))?$/i.exec(draft);
-  if (at) {
-    const query = fold((at[1] ?? '').trim());
-    if (!query) return VEYRA_AT_COMMANDS;
-    const hit = VEYRA_AT_COMMANDS.filter(
-      (command) =>
-        fold(command.label).includes(query) || command.keys.some((key) => key.startsWith(query) || key.includes(query)),
-    );
-    return hit.length ? hit : null;
-  }
+  if (at) return atCommands(at[1] ?? '');
   const match = /^\s*\/([^\s/]{0,12})$/.exec(draft);
   if (!match) return null;
   const query = fold(match[1]!);
@@ -224,4 +216,14 @@ export function matchingVeyraCommands(draft: string): VeyraCommand[] | null {
     (command) => !query || command.keys.some((key) => key.replace(' ', '').startsWith(query) || key.startsWith(query)),
   );
   return list.length ? list : null;
+}
+
+function atCommands(input: string) {
+  const query = fold(input.trim());
+  if (!query) return VEYRA_AT_COMMANDS;
+  const hit = VEYRA_AT_COMMANDS.filter(
+    (command) =>
+      fold(command.label).includes(query) || command.keys.some((key) => key.startsWith(query) || key.includes(query)),
+  );
+  return hit.length ? hit : null;
 }

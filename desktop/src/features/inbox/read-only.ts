@@ -28,7 +28,7 @@ export function writableZaloIds(keys: string[], store: Store): string[] {
     .filter((id) => readOnlySupported('zalo:' + id) && !readOnlyValue(store, 'zalo:' + id));
 }
 
-export function isAccountReadOnly(account: string | null | undefined): boolean {
+export function isAccountReadOnly(account: string | null = null): boolean {
   return !!account && readOnlyValue(localStorage, account);
 }
 
@@ -44,7 +44,7 @@ export function saveAccountReadOnly(account: string, enabled: boolean) {
 // Keyed by the chat scope ([account, thread] as JSON); Lumina-only, never sent to the platform.
 const threadPrefix = 'lumina.thread.readonly.v1.';
 
-export function threadReadOnlyValue(store: Store, scope: string | null | undefined): boolean {
+export function threadReadOnlyValue(store: Store, scope: string | null = null): boolean {
   if (!scope) return false;
   try {
     return store.getItem(threadPrefix + scope) === '1';
@@ -60,7 +60,7 @@ export function saveThreadReadOnly(scope: string, enabled: boolean) {
   window.dispatchEvent(new Event(event));
 }
 
-export function useThreadReadOnly(scope: string | null | undefined): boolean {
+export function useThreadReadOnly(scope: string | null = null): boolean {
   return useSyncExternalStore(subscribeReadOnly, () => threadReadOnlyValue(localStorage, scope));
 }
 
@@ -73,6 +73,6 @@ export function subscribeReadOnly(update: () => void) {
   };
 }
 
-export function useAccountReadOnly(account: string | null | undefined): boolean {
+export function useAccountReadOnly(account: string | null = null): boolean {
   return useSyncExternalStore(subscribeReadOnly, () => isAccountReadOnly(account));
 }

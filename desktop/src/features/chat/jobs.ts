@@ -24,20 +24,25 @@ export type AiJob = { instruction: string; description?: string } & (
 
 /** Người nhận được gõ hoặc dán dạng chữ “@Tên · Kênh · Tài khoản” thay vì chọn từ danh sách @. */
 export function typedTarget<T extends { name: string; owner: string }>(text: string, rows: T[]) {
+  return (
+    matchMention(text, rows, (row) => `@${row.name} · ${row.owner}`) ??
+    matchMention(text, rows, (row) => `@${row.name}`)
+  );
+}
+
+function matchMention<T>(text: string, rows: T[], mentionFor: (row: T) => string) {
   const lower = text.toLowerCase();
-  const full = rows.map((row) => ({ row, mention: `@${row.name} · ${row.owner}` }));
-  const short = rows.map((row) => ({ row, mention: `@${row.name}` }));
-  for (const list of [full, short]) {
-    const hits = list.filter((item) => lower.includes(item.mention.toLowerCase()));
-    // Tên dài nhất thắng; hai người cùng tên thì không đoán.
-    const longest = Math.max(0, ...hits.map((item) => item.mention.length));
-    const best = hits.filter((item) => item.mention.length === longest);
-    if (best.length === 1) {
-      const at = lower.indexOf(best[0]!.mention.toLowerCase());
-      const rest = (text.slice(0, at) + text.slice(at + longest)).trim();
-      return { row: best[0]!.row, rest };
-    }
+  let length = 0;
+  let best: { row: T; at: number } | null = null;
+  for (const row of rows) {
+    const mention = mentionFor(row);
+    const at = lower.indexOf(mention.toLowerCase());
+    if (at < 0 || mention.length < length) continue;
+    best = mention.length === length ? null : { row, at };
+    length = mention.length;
   }
+  if (!best) return null;
+  return { row: best.row, rest: (text.slice(0, best.at) + text.slice(best.at + length)).trim() };
 }
 
 export type Intent =
@@ -61,7 +66,7 @@ type AskedTurn = { question: string; reference?: string; answer: string; model?:
  * Câu nói tiếp một yêu cầu giao việc trong đoạn chat: xác nhận đã cấp quyền (“rồi”), bảo làm (“tạo công việc đi”)
  * hoặc thêm điều kiện (“mỗi ngày một câu không lặp”). Trả về yêu cầu gốc để app tự giao, không hỏi AI.
  */
-export function followUp(said: string, turns: AskedTurn[]): { asked: string; reference?: string } | undefined {
+export function followUp(said: string, turns: AskedTurn[]) {
   const value = fold(said.normalize('NFC'))
     .trim()
     .replace(/[.!?…]+$/, '');
@@ -76,16 +81,17 @@ export function followUp(said: string, turns: AskedTurn[]): { asked: string; ref
     ) ||
     /^(cong viec|sao (toi )?khong thay( cong viec| viec| lich)?|(chu )?khong phai (la )?huong dan)$/.test(value);
   const detail = said.length <= 160 && /khong (bi )?(chung|trung)|moi ngay (1|mot) cau/.test(value);
-  if (!confirm && !order && !detail) return;
+  if (!confirm && !order && !detail) return null;
   const askedOf = (turn: AskedTurn) => turn.question.slice(turn.reference?.length ?? 0).trim();
   const last = [...turns].reverse().find((turn) => turn.model === 'Công việc');
   if (last?.answer.startsWith('Chưa giao được việc'))
     return { asked: detail ? `${askedOf(last)}. ${said.trim()}` : askedOf(last), reference: last.reference };
-  if (!order) return;
+  if (!order) return null;
   for (const turn of [...turns].reverse()) {
     if (readIntent(askedOf(turn), !!turn.reference, new Date()))
       return { asked: askedOf(turn), reference: turn.reference };
   }
+  return null;
 }
 
 /** “gửi đi”, “làm luôn”, “thực thi”: bảo app thực hiện thứ vừa soạn. */
@@ -95,6 +101,13 @@ export const asksToRun = (text: string) =>
       .trim()
       .replace(/[.!…]+$/, ''),
   );
+
+function amendedTime(value: string) {
+  const time = /\b(doi|sua|chuyen)\b.*?\b(\d{1,2})\s*(?:h|gio|:)\s*(\d\d)?/.exec(value);
+  if (!time) return null;
+  const hour = Number(time[2]) + (/\b(chieu|toi)\b/.test(value) && Number(time[2]) < 12 ? 12 : 0);
+  return hour < 24 ? `${String(hour).padStart(2, '0')}:${time[3] ?? '00'}` : null;
+}
 
 /**
  * Câu chỉnh công việc vừa giao trong đoạn chat (“không trùng cấu trúc câu”, “đổi sang 7h”): app sửa luôn việc đó,
@@ -108,22 +121,21 @@ export function amendment(said: string, turns: AskedTurn[]) {
     said.includes('@') ||
     /\b(tao|giao) (cong viec|viec|lich)\b|\bhang ngay\b.*\b(nhan|gui)\b/.test(value)
   )
-    return;
+    return null;
   const change =
     /khong (bi |duoc )?(trung|chung|lap)|trung (lap|lap)|moi ngay|cau truc|xung ho|ngan hon|dai hon|\b(doi|sua|chinh|them|chuyen)\b.*\b(gio|loi|cau|noi dung|yeu cau|lich|sang|thanh|vao|icon|emoji|\d{1,2}\s*h)|\bdung (icon|emoji|goi|viet)/.test(
       value,
     );
-  if (!change) return;
+  if (!change) return null;
   const last = [...turns].reverse().find((turn) => turn.model === 'Công việc');
   // Đoạn chat chưa giao việc nào: chỉ coi là sửa khi câu nhắc tới công việc hoặc lịch.
-  if (last ? !/^Đã (giao|sửa)/.test(last.answer) : !/\b(cong viec|lich|viec|tin chuc)\b/.test(value)) return;
-  const time = /\b(doi|sua|chuyen)\b.*?\b(\d{1,2})\s*(?:h|gio|:)\s*(\d\d)?/.exec(value);
-  const hour = time ? Number(time[2]) + (/\b(chieu|toi)\b/.test(value) && Number(time[2]) < 12 ? 12 : 0) : 0;
+  if (last ? !/^Đã (giao|sửa)/.test(last.answer) : !/\b(cong viec|lich|viec|tin chuc)\b/.test(value)) return null;
+  const time = amendedTime(value);
   return {
     taskId: last?.taskId,
     asked: last?.question.slice(last.reference?.length ?? 0).trim() ?? '',
     change: said.trim(),
-    ...(time && hour < 24 && { time: `${String(hour).padStart(2, '0')}:${time[3] ?? '00'}` }),
+    ...(time && { time }),
   };
 }
 
@@ -133,7 +145,7 @@ export const WHICH_JOB = 'Bạn muốn sửa việc nào?';
 export function pickJob(said: string, turns: AskedTurn[]) {
   const last = turns.at(-1);
   const number = /^\s*(?:số |việc )?(\d{1,2})\s*[.!]?$/i.exec(said.normalize('NFC'))?.[1];
-  if (!number || last?.model !== 'Công việc' || !last.answer.startsWith(WHICH_JOB)) return;
+  if (!number || last?.model !== 'Công việc' || !last.answer.startsWith(WHICH_JOB)) return null;
   return { index: Number(number) - 1, change: last.question.slice(last.reference?.length ?? 0).trim() };
 }
 
@@ -173,12 +185,12 @@ export const onlyTime = (text: string) =>
       .replace(/[.!]+$/, ''),
   );
 
-/** Công việc sau khi sửa theo câu nói thêm; `write` viết lại skill, trả undefined nếu bị dừng. */
+/** Công việc sau khi sửa theo câu nói thêm; `write` viết lại skill, trả null nếu bị dừng. */
 export async function editedJob(
   old: AiJob,
   title: string,
   change: string,
-  write: (text: string) => Promise<Skill | undefined>,
+  write: (text: string) => Promise<Skill | null>,
   time?: string,
 ) {
   let next = { ai: old, title };
@@ -200,44 +212,59 @@ export const whichJob = (jobs: { label: string; trigger: string; title: string }
 
 /** Điều kiện “chứa …” và “từ …” trong câu quy tắc. */
 function conditions(text: string) {
-  const clean = (value?: string) => value?.trim().slice(0, 80) || undefined;
+  const clean = (value = '') => value.trim().slice(0, 80);
   const keyword = clean(
     text.match(/["“']([^"”']+)["”']/)?.[1] ?? text.match(/(?:chứa|có chữ)\s+(.+?)(?=\s+thì|,|$)/i)?.[1],
   );
   const from = clean(text.match(/(?<!\p{L})từ\s+(?!@)(.+?)(?=\s+(?:thì|chứa|có chữ|hãy|báo|tóm)|,|$)/iu)?.[1]);
-  return { keyword, from };
+  return { ...(keyword && { keyword }), ...(from && { from }) };
 }
 
 /** Lệnh cần tìm ngoài app: Google, web, hoặc kèm đường link. */
 export const wantsWeb = (text: string) => /\b(google|web|tren mang|internet|topcv)\b|https?:\/\//.test(fold(text));
 
 /** “khi có mail/tin nhắn … thì báo/tóm tắt/trả lời”. */
-function readRule(value: string, text: string): Intent | undefined {
+function readRule(value: string, text: string): Intent | null {
   const rule = value.match(/\b(khi|moi khi|neu)\b.*?\b(mail|email|thu moi|tin nhan|nhan tin|tin moi)\b/);
-  if (!rule) return;
+  if (!rule) return null;
   const channel = /mail|thu moi/.test(rule[2]!) ? 'mail' : 'message';
   const reply = /\b(tra loi|rep)\b/.test(value);
-  if (!reply && !/\b(bao|thong bao|nhac|tom tat)\b/.test(value)) return;
+  if (!reply && !/\b(bao|thong bao|nhac|tom tat)\b/.test(value)) return null;
   const { keyword, from } = conditions(text);
   if (reply)
     return channel === 'mail'
       ? { kind: 'error', error: 'Mail chưa tự trả lời được. Bạn có thể đặt “khi có mail … thì báo tôi”.' }
-      : { kind: 'reply', keyword };
-  return { kind: 'watch', channel, summarize: /\btom tat\b/.test(value), from, keyword };
+      : { kind: 'reply', ...(keyword && { keyword }) };
+  return {
+    kind: 'watch',
+    channel,
+    summarize: /\btom tat\b/.test(value),
+    ...(from && { from }),
+    ...(keyword && { keyword }),
+  };
 }
 
-/** undefined: câu thường, để AI trả lời. `hasTarget`: đã chọn người nhận bằng @. */
-export function readIntent(text: string, hasTarget: boolean, now: Date): Intent | undefined {
+/** Câu thường, để AI trả lời. `hasTarget`: đã chọn người nhận bằng @. */
+export function readIntent(text: string, hasTarget: boolean, now: Date): Intent | null {
   const value = fold(text);
   const rule = readRule(value, text);
   if (rule) return rule;
-  if (/(?<!\p{L})(tự|tu)( động| dong)? (trả lời|tra loi|rep)(?!\p{L})/u.test(text.normalize('NFC').toLowerCase()))
+  if (/(?<!\p{L})(tự|tu)( động| dong)? (trả lời|tra loi|rep)(?!\p{L})/u.test(text.normalize('NFC').toLowerCase())) {
     // “tắt tự động trả lời” là yêu cầu ngược lại.
-    return /\b(tat|dung|ngung|huy|khong|bo|xoa)\b.*\btu( dong)? (tra loi|rep)/.test(value)
-      ? undefined
-      : { kind: 'reply' };
+    if (/\b(tat|dung|ngung|huy|khong|bo|xoa)\b.*\btu( dong)? (tra loi|rep)/.test(value)) return null;
+    return { kind: 'reply' };
+  }
   const plan = parseSchedule(text, now);
-  if (!plan) return;
+  if (!plan) return null;
+  return scheduledIntent(text, value, hasTarget, plan);
+}
+
+function scheduledIntent(
+  text: string,
+  value: string,
+  hasTarget: boolean,
+  plan: When | { error: string },
+): Intent | null {
   const emails = text.match(EMAIL) ?? [];
   const post = /\bdang\b.*\b(page|fanpage|trang|facebook|fb|linkedin)\b|\bdang bai\b/.test(value);
   const mail = emails.length > 0 && /\b(mail|email|thu)\b/.test(value);
@@ -247,8 +274,17 @@ export function readIntent(text: string, hasTarget: boolean, now: Date): Intent 
   if (!post && !mail && !check && !hasTarget) {
     // Muốn gửi theo lịch mà chưa rõ người nhận: báo ngay, không để AI trả lời thay.
     const wantsSend = /\b(lich|hen)\b/.test(value) && /\b(chuc|gui|nhan)\b/.test(value);
-    return wantsSend ? { kind: 'error', error: 'Chưa thấy người nhận: chọn người bằng @.' } : undefined;
+    if (wantsSend) return { kind: 'error', error: 'Chưa thấy người nhận: chọn người bằng @.' };
+    return null;
   }
+  return buildScheduledIntent(plan, { post, mail, check, emails, value });
+}
+
+function buildScheduledIntent(
+  plan: When | { error: string },
+  options: { post: boolean; mail: boolean; check: boolean; emails: string[]; value: string },
+): Intent {
+  const { post, mail, check, emails, value } = options;
   if ('error' in plan) return { kind: 'error', error: plan.error };
   if (post) return { kind: 'post', when: plan };
   if (mail)

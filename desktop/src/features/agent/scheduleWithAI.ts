@@ -14,10 +14,14 @@ export type ParsedSchedule = { text: string; at: number; repeat?: 'DAILY' | 'WEE
  * Nhờ AI đọc yêu cầu đặt lịch bằng tiếng Việt (ví dụ "mai 9h gọi lại khách") và trả về giờ nhắc.
  * Chỉ đọc yêu cầu và ngữ cảnh hội thoại đang mở; việc tạo nhắc hẹn do người dùng xác nhận sau đó.
  */
-export async function parseSchedule(request: string, signal: AbortSignal, ctx: VeyraThreadContext | null): Promise<ParsedSchedule> {
+export async function parseSchedule(
+  request: string,
+  signal: AbortSignal,
+  ctx: VeyraThreadContext | null,
+): Promise<ParsedSchedule> {
   if (!ctx) throw new Error('Chưa mở hội thoại nào.');
   const now = new Date();
-  const context = ctx ? sanitizeContext(ctx.summary()) : '';
+  const context = sanitizeContext(ctx.summary());
   const prompt = await buildPrompt({
     kind: 'schedule',
     localNow: localIso(now),
@@ -26,10 +30,14 @@ export async function parseSchedule(request: string, signal: AbortSignal, ctx: V
     request,
   });
   const raw = await askModel(prompt, signal);
+  return scheduleFromReply(raw);
+}
+
+function scheduleFromReply(raw: string): ParsedSchedule {
   const json = /\{[\s\S]*\}/.exec(raw)?.[0];
   let data: { text?: unknown; at?: unknown; repeat?: unknown } = {};
   try {
-    data = json ? JSON.parse(json) : {};
+    data = JSON.parse(json ?? '{}');
   } catch {
     /* báo lỗi bên dưới */
   }
@@ -38,6 +46,6 @@ export async function parseSchedule(request: string, signal: AbortSignal, ctx: V
   if (!text || !Number.isFinite(at))
     throw new Error('AI chưa hiểu được thời gian. Thử nói rõ hơn, ví dụ: ngày mai 9h gọi lại khách.');
   if (at < Date.now() - 60_000) throw new Error('Thời gian AI đọc được đã qua. Hãy nói rõ ngày giờ.');
-  const repeat = data.repeat === 'DAILY' || data.repeat === 'WEEKLY' ? data.repeat : undefined;
-  return { text, at, ...(repeat ? { repeat } : {}) };
+  const repeat = data.repeat === 'DAILY' || data.repeat === 'WEEKLY' ? data.repeat : null;
+  return { text, at, ...(repeat && { repeat }) };
 }

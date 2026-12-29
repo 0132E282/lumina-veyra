@@ -1,14 +1,28 @@
-[package]
-name = "lumina-veyra-cli"
+[workspace]
+resolver = "2"
+members = ["crates/accounts", "crates/application", "crates/auth", "crates/common", "crates/config", "crates/mcp", "crates/protocol", "crates/providers", "crates/skills", "crates/sticker", "crates/storage", "crates/tools", "crates/workspace", "apps/cli", "apps/daemon", "apps/tui"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.77.2"
 
-[[bin]]
-name = "lumina"
-path = "src/main.rs"
-
-[dependencies]
+[workspace.dependencies]
+lumina-accounts = { path = "crates/accounts" }
+lumina-application = { path = "crates/application" }
+lumina-auth = { path = "crates/auth" }
+lumina-common = { path = "crates/common" }
+lumina-config = { path = "crates/config" }
+lumina-daemon = { path = "apps/daemon" }
+lumina-mcp = { path = "crates/mcp" }
+lumina-protocol = { path = "crates/protocol" }
+lumina-providers = { path = "crates/providers" }
+lumina-skills = { path = "crates/skills" }
+lumina-sticker = { path = "crates/sticker" }
+lumina-storage = { path = "crates/storage" }
+lumina-tools = { path = "crates/tools" }
+lumina-tui = { path = "apps/tui" }
+lumina-workspace = { path = "crates/workspace" }
 axum = { version = "=0.8.9", features = ["ws"] }
 base64 = "0.22"
 dirs = "6"
@@ -17,8 +31,6 @@ getrandom = "0.3"
 imap = { version = "=3.0.0-alpha.15", default-features = false, features = ["rustls-tls"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 lettre = { version = "0.11.19", default-features = false, features = ["smtp-transport", "rustls-tls", "builder", "hostname"] }
-lumina-sticker = { path = "crates/sticker" }
-lumina-veyra-store = { path = "crates/store" }
 mailparse = "0.16"
 png = "0.18"
 reqwest = { version = "0.12", default-features = false, features = ["json", "gzip", "rustls-tls"] }

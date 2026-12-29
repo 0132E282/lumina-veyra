@@ -117,7 +117,7 @@ function Search({ messages }: { messages: ReplySettings['messages'] }) {
   const position = index % (matches.length || 1);
   const target = matches[matches.length - 1 - position];
   useEffect(() => {
-    if (target === undefined) return;
+    if (target == null) return;
     return highlightSearchHit(ref.current, target);
   }, [target, term]);
   function close() {
@@ -296,16 +296,8 @@ export function ConversationChatHeader({
   const target = open && scope ? slot : null;
   const pinned = !!(labelKey && prefs?.[labelKey]?.pinned);
   const toggleTitle = open ? 'Ẩn thông tin hội thoại' : 'Hiện thông tin hội thoại';
-  return (
-    <header
-      ref={headerRef}
-      className="relative flex min-h-[72px] shrink-0 flex-wrap items-center gap-3 border-b border-[#e4e7ec] bg-white px-4 py-2 text-[#102343] @max-[380px]:gap-1.5 @max-[380px]:px-2 dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) [&>button_[data-avatar]]:size-[50px] @max-[380px]:[&>button_[data-avatar]]:size-[38px]"
-    >
-      {thread?.space ? null : profile ? (
-        <ProfileAvatar profile={profile} />
-      ) : (
-        thread && <ConversationAvatar name={thread.name} image={thread.avatar} />
-      )}
+  function renderThreadSummary() {
+    return (
       <div className="min-w-0 flex-[1_1_116px] [&_h2]:truncate [&_p]:mt-0.5 [&_p]:truncate [&_p]:text-sm [&_p]:leading-[1.4] [&_p]:text-[#667085] dark:[&_p]:text-(--muted)">
         <div className="flex items-center gap-[5px]">
           <h2 className="m-0 text-lg leading-[1.4] font-semibold text-[#102343] dark:text-(--ink)" title={subtitle}>
@@ -346,25 +338,12 @@ export function ConversationChatHeader({
           <p>{subtitle}</p>
         )}
       </div>
-      <div
-        className={`ml-auto flex flex-none items-center gap-[3px] @max-[380px]:gap-0 dark:text-(--ink) ${headerBtn}`}
-      >
-        {thread && scope && <ChatMute key={'mute:' + scope} scope={scope} />}
-        {thread && labelKey && onPref && (
-          <PinMenu key={labelKey} scope={scope} pinned={pinned} toggle={() => onPref(labelKey, { pinned: !pinned })} />
-        )}
-        {onCall && (
-          <>
-            <button type="button" aria-label="Gọi thoại" title="Gọi thoại" onClick={() => onCall('voice')}>
-              <Icon name="phone" size={21} />
-            </button>
-            <button type="button" aria-label="Gọi video" title="Gọi video" onClick={() => onCall('video')}>
-              <Icon name="camera" size={22} />
-            </button>
-          </>
-        )}
-        {replySettings && <Search key={scope} messages={replySettings.messages} />}
-        {onToggle && (
+    );
+  }
+  function renderToolbar() {
+    function renderSidebarToggle() {
+      return (
+        onToggle && (
           <button
             type="button"
             aria-label={toggleTitle}
@@ -386,8 +365,49 @@ export function ConversationChatHeader({
               <path d="M14 3h5q3 0 3 3v12q0 3-3 3h-5Z" fill={open ? 'currentColor' : 'none'} />
             </svg>
           </button>
+        )
+      );
+    }
+    return (
+      <div
+        className={`ml-auto flex flex-none items-center gap-[3px] @max-[380px]:gap-0 dark:text-(--ink) ${headerBtn}`}
+      >
+        {thread && scope && <ChatMute key={'mute:' + scope} scope={scope} />}
+        {thread && labelKey && onPref && (
+          <PinMenu
+            key={labelKey}
+            {...(scope && { scope })}
+            pinned={pinned}
+            toggle={() => onPref(labelKey, { pinned: !pinned })}
+          />
         )}
+        {onCall && (
+          <>
+            <button type="button" aria-label="Gọi thoại" title="Gọi thoại" onClick={() => onCall('voice')}>
+              <Icon name="phone" size={21} />
+            </button>
+            <button type="button" aria-label="Gọi video" title="Gọi video" onClick={() => onCall('video')}>
+              <Icon name="camera" size={22} />
+            </button>
+          </>
+        )}
+        {replySettings && <Search key={scope} messages={replySettings.messages} />}
+        {renderSidebarToggle()}
       </div>
+    );
+  }
+  return (
+    <header
+      ref={headerRef}
+      className="relative flex min-h-[72px] shrink-0 flex-wrap items-center gap-3 border-b border-[#e4e7ec] bg-white px-4 py-2 text-[#102343] @max-[380px]:gap-1.5 @max-[380px]:px-2 dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) [&>button_[data-avatar]]:size-[50px] @max-[380px]:[&>button_[data-avatar]]:size-[38px]"
+    >
+      {thread?.space ? null : profile ? (
+        <ProfileAvatar profile={profile} />
+      ) : (
+        thread && <ConversationAvatar name={thread.name} image={thread.avatar} />
+      )}
+      {renderThreadSummary()}
+      {renderToolbar()}
     </header>
   );
 }

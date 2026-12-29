@@ -7,7 +7,7 @@ pub async fn open_gemini_window(app: tauri::AppHandle) -> Result<(), String> {
         let _ = window.set_focus();
         return Ok(());
     }
-    let url = "https://gemini.google.com/app"
+    let url = lumina_desktop_config::GEMINI_APP
         .parse()
         .map_err(|_| "Địa chỉ Gemini không hợp lệ.".to_owned())?;
     tauri::WebviewWindowBuilder::new(&app, "gemini", tauri::WebviewUrl::External(url))

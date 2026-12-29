@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 function openLink(raw: string | null) {
   const url = raw ? safeExternalUrl(raw) : null;
   if (!url) return;
-  if (isTauri()) void mailCall('mail_open_link', { url }).catch(() => undefined);
+  if (isTauri()) void mailCall('mail_open_link', { url }).catch(() => {});
   else window.open(url, '_blank', 'noopener,noreferrer');
 }
 

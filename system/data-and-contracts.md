@@ -94,7 +94,7 @@ Transaction ngắn: sync page + cursor; draft revision + outbox snapshot; approv
 
 Tên dưới là **command nội bộ đề xuất**, không phải endpoint provider đã kiểm chứng. Frontend gọi wrapper typed; DTO Rust là nguồn generate TS, kiểm thêm runtime tại boundary. Không xuất arbitrary SQL, arbitrary URL fetch hoặc raw process command.
 
-Ngoại lệ đã triển khai cho Chat AI desktop: mục AI mở cửa sổ Tauri `ai-chat` chỉ chứa AIWorkspace; browser giữ route inline. UI tự khởi chạy `lumina serve-http` bằng sidecar, nhận port/token ngẫu nhiên qua stdout riêng của child process, rồi gửi envelope JSON qua `POST /v1/dispatch`. CLI bind duy nhất `127.0.0.1` trên cổng động. Mọi HTTP operation yêu cầu bearer token của lần chạy hiện tại và Origin nằm trong allowlist; token không được persist hoặc log. Request dùng `{requestId, schemaVersion, command, input}`; response có đúng một trong `data` hoặc `error`. Provider/model/chat/login/secret/MCP hiện đi qua CLI. `lumina serve` JSONL vẫn tồn tại để tương thích trong khi các command family khác được migrate. Các giá trị credential không được ghi log; secret lưu trong OS keyring.
+Desktop kết nối tiến trình `lumina serve-http` mà người dùng đã khởi chạy. CLI lắng nghe tại cổng động trên `127.0.0.1`. Client gửi bearer token theo phiên qua header và dùng Origin trong allowlist. Endpoint `POST /v1/dispatch` nhận `{requestId, schemaVersion, command, input}`, trả envelope có `data` hoặc `error`. Giao thức JSONL qua `lumina serve` vẫn phục vụ client dòng lệnh. Credential của provider được lưu trong OS keyring.
 
 Envelope request: `requestId`, `schemaVersion`, `input`. Result: `data` hoặc `error {code, message, retryable, requestId, detailsSafe}`. Mọi mutation nhận `idempotencyKey` nếu có thể gây side effect; chỉnh tài liệu nhận `expectedRevision`.
 
@@ -127,12 +127,13 @@ Envelope request: `requestId`, `schemaVersion`, `input`. Result: `data` hoặc `
 | `ai_cli_detect` | `{}` | Danh sách provider đã cài/cấu hình; không có credential |
 | `ai_anthropic_models` | `{}` | Danh sách model Claude hoặc lỗi an toàn |
 | `ai_openai_models` | `{}` | Danh sách model OpenAI hoặc lỗi an toàn |
-| `ai_prompt_build` | `{kind, ...dữ liệu}` (`cli/src/prompts/mod.rs`) | chuỗi prompt; CLI giữ câu chữ và giới hạn độ dài (đơn vị UTF-16). Trình duyệt không có CLI dùng `desktop/src/prompts/browser.ts`, khớp qua `cli/fixtures/ai-prompts.json` |
+| `ai_prompt_build` | `{kind, ...dữ liệu}` (`cli/src/services/prompts/mod.rs`) | chuỗi prompt; CLI giữ câu chữ và giới hạn độ dài (đơn vị UTF-16). Trình duyệt không có CLI dùng `desktop/src/prompts/browser.ts`, khớp qua `cli/fixtures/ai-prompts.json` |
 | `ai_cli_start` | `jobId`, provider, model, effort, prompt, images | `{}` sau khi job được nhận; lỗi provider trả trong `error` |
 | `ai_cli_poll` | `jobId` | `ChatPoll` với `status`, `phase`, `text`, lỗi an toàn và thời gian chạy |
 | `ai_cli_cancel` | `jobId` | `{}` sau khi yêu cầu hủy được xử lý |
-| `shop_mcp_open` | `shop` | Mở Playwright MCP với profile riêng để người dùng đăng nhập; profile lưu bền ở dữ liệu app |
-| `shop_products_search` | `shop`, `query` | Sản phẩm chuẩn hóa từ response body API của sàn; chỉ link HTTPS cùng miền sàn; nếu không chuẩn hóa được trả link tìm kiếm có nguồn rõ ràng |
+| `shop_mcp_open` | `shop`, `accountId` cho TikTok/TikTok Shop, `url` tùy chọn cho hai nền tảng này | Mở trình duyệt ở hồ sơ đã chọn để người dùng đăng nhập hoặc xem liên kết tìm kiếm/sản phẩm hợp lệ. Shopee dùng hồ sơ theo sàn. |
+| `shop_products_search` | `shop`, `query`, `accountId` cho TikTok/TikTok Shop | Trả sàn, tài khoản nguồn, thời điểm quan sát, danh sách sản phẩm và liên kết tìm kiếm. TikTok và TikTok Shop chỉ trả liên kết tìm kiếm (`source: search-link`, `products: []`) cho đến khi có bằng chứng xác minh trang sản phẩm bằng tài khoản thử nghiệm được phép. Chỉ mở trình duyệt trong hồ sơ đã chọn khi người dùng yêu cầu mở liên kết. |
+| `shop_mcp_logout` | `shop` (`tiktok` hoặc `tiktokshop`), `accountId` (32 ký tự hex thường) | Xóa phiên MCP cục bộ của đúng hồ sơ. Cài đặt giữ tên và ID tài khoản đã lưu. |
 | `resources_snapshot` | `{}` | CPU/RAM của CLI và tiến trình con do CLI chạy; không trả command/args/env |
 | `resources_stop` | `pid` | `{}`; CLI chỉ dừng PID con nằm trong allowlist đã lấy từ snapshot |
 | `system_overview` | `sort`, `query` | CPU/RAM/ổ đĩa/process từ CLI local; query giới hạn độ dài, không lấy process args/env |

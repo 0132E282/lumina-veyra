@@ -1,5 +1,6 @@
+import { appConfig } from '../../shared/config.ts';
 import { getBrowserGoogleKey } from '@/features/ai/aiCli';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
+import { requestLuminaCli } from '@/shared/luminaCli';
 import type { AspectRatio, ReferenceAsset } from '@/project';
 import type { JsonValue } from '@/shared/json';
 import { isTauri } from '@tauri-apps/api/core';
@@ -60,14 +61,21 @@ export function pickRefs(assets: ReferenceAsset[]): ReferenceAsset[] {
   ].slice(0, 3);
 }
 
-export async function generateMedia(options: {
+type MediaOptions = {
   provider?: 'openai' | 'google';
   kind: 'image' | 'video';
   prompt: string;
   aspectRatio: string;
   durationSeconds?: number;
   refs?: ReferenceAsset[];
-}): Promise<Blob> {
+};
+
+const MEDIA_FORMATS = {
+  video: { mime: 'video/mp4', model: 'gemini-omni-1.2-flash' },
+  image: { mime: 'image/jpeg', model: 'gemini-nano-banana-3' },
+};
+
+export async function generateMedia(options: MediaOptions): Promise<Blob> {
   if (!isTauri()) return generateBrowserMedia(options);
   const requestId = crypto.randomUUID();
   const refs = await Promise.all(
@@ -95,19 +103,12 @@ export async function generateMedia(options: {
     const poll = await requestLuminaCli<GenPoll>('media_gen_poll', { requestId });
     if (poll.status === 'error') throw new Error(poll.error ?? 'Tạo không thành công.');
     if (poll.status === 'done' && poll.data)
-      return base64ToBlob(poll.data, poll.mimeType ?? (options.kind === 'video' ? 'video/mp4' : 'image/jpeg'));
+      return base64ToBlob(poll.data, poll.mimeType ?? MEDIA_FORMATS[options.kind].mime);
   }
   throw new Error('Quá thời gian chờ Google trả kết quả.');
 }
 
-async function generateBrowserMedia(options: {
-  provider?: 'openai' | 'google';
-  kind: 'image' | 'video';
-  prompt: string;
-  aspectRatio: string;
-  durationSeconds?: number;
-  refs?: ReferenceAsset[];
-}): Promise<Blob> {
+async function generateBrowserMedia(options: MediaOptions): Promise<Blob> {
   const key = getBrowserGoogleKey();
   if (!key || options.provider === 'openai') throw new Error('Hãy nhập key Google trong Kết nối AI.');
   const refs = await Promise.all(
@@ -129,12 +130,12 @@ async function generateBrowserMedia(options: {
       : { type: 'image', aspect_ratio: options.aspectRatio, image_size: '1K', mime_type: 'image/jpeg' };
   let response: Response;
   try {
-    response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    response = await fetch(appConfig.urls.googleInteractions, {
       method: 'POST',
       redirect: 'error',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
-        model: options.kind === 'video' ? 'gemini-omni-1.2-flash' : 'gemini-nano-banana-3',
+        model: MEDIA_FORMATS[options.kind].model,
         input,
         response_format: responseFormat,
       }),
@@ -157,9 +158,9 @@ async function generateBrowserMedia(options: {
     const record = item;
     if (record.type === options.kind && (typeof record.data === 'string' || typeof record.uri === 'string'))
       return {
-        data: typeof record.data === 'string' ? record.data : undefined,
-        uri: typeof record.uri === 'string' ? record.uri : undefined,
-        mime_type: typeof record.mime_type === 'string' ? record.mime_type : undefined,
+        ...(typeof record.data === 'string' && { data: record.data }),
+        ...(typeof record.uri === 'string' && { uri: record.uri }),
+        ...(typeof record.mime_type === 'string' && { mime_type: record.mime_type }),
       };
     for (const child of Object.values(record)) {
       const found = findMedia(child);
@@ -167,9 +168,15 @@ async function generateBrowserMedia(options: {
     }
     return null;
   }
-  const media = findMedia(value);
-  if (media?.data)
-    return base64ToBlob(media.data, media.mime_type ?? (options.kind === 'video' ? 'video/mp4' : 'image/jpeg'));
+  return downloadBrowserMedia(findMedia(value), options, key);
+}
+
+async function downloadBrowserMedia(
+  media: { data?: string; uri?: string; mime_type?: string } | null,
+  options: MediaOptions,
+  key: string,
+): Promise<Blob> {
+  if (media?.data) return base64ToBlob(media.data, media.mime_type ?? MEDIA_FORMATS[options.kind].mime);
   if (media?.uri) {
     const url = new URL(media.uri);
     if (url.protocol !== 'https:' || url.host !== 'generativelanguage.googleapis.com')

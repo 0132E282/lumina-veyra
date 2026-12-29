@@ -1,38 +1,54 @@
-//! Reads a few settings from a `.env` file next to the project (development) so they do not have to be exported by hand.
+//! Reads a few settings from a git-ignored TOML file so they do not have to be exported by hand.
 //! Only the listed keys are accepted and a variable that is already set always wins.
+use std::path::PathBuf;
 
-const ALLOWED: [&str; 3] = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "EVERAI_API_KEY"];
+const ALLOWED: [&str; 1] = ["EVERAI_API_KEY"];
 
-/// `KEY=value` lines (comments, blank lines, optional quotes). Returns only allowed keys.
+/// The `[env]` table. A file that is not valid TOML yields nothing.
 pub fn parse(text: &str) -> Vec<(String, String)> {
-    text.lines().filter_map(|line| {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') { return None; }
-        let (key, value) = line.split_once('=')?;
-        let key = key.trim();
-        let value = value.trim().trim_matches(|c| c == '"' || c == '\'').trim();
-        (ALLOWED.contains(&key) && !value.is_empty() && !value.chars().any(char::is_control)).then(|| (key.to_owned(), value.to_owned()))
-    }).collect()
+    let Ok(file) = toml::from_str::<toml::Table>(text) else {
+        return Vec::new();
+    };
+    let Some(env) = file.get("env").and_then(toml::Value::as_table) else {
+        return Vec::new();
+    };
+    ALLOWED
+        .iter()
+        .filter_map(|key| {
+            let value = env.get(*key)?.as_str()?.trim();
+            (!value.is_empty() && !value.chars().any(char::is_control))
+                .then(|| ((*key).to_owned(), value.to_owned()))
+        })
+        .collect()
 }
 
 pub fn load() {
-    let cwd = std::env::current_dir().ok();
-    // App mở từ Finder có thư mục làm việc là "/", nên thêm thư mục dữ liệu của app.
-    let data = std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join("Library/Application Support/app.luminaveyra.desktop"));
-    let near = cwd.iter().flat_map(|dir| dir.ancestors().take(3)).map(std::path::Path::to_path_buf);
-    for dir in near.chain(data) {
-        let Ok(text) = std::fs::read_to_string(dir.join(".env")) else { continue };
-        for (key, value) in parse(&text) { if std::env::var_os(&key).is_none() { std::env::set_var(key, value); } }
-        return;
+    let text = files()
+        .iter()
+        .find_map(|file| std::fs::read_to_string(file).ok());
+    for (key, value) in text.as_deref().map(parse).unwrap_or_default() {
+        if std::env::var_os(&key).is_none() {
+            std::env::set_var(key, value);
+        }
     }
+}
+
+/// Debug builds read `desktop/configs/local.toml` first; every build reads `desktop.toml` in the app data folder.
+fn files() -> Vec<PathBuf> {
+    let source = cfg!(debug_assertions)
+        .then(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../configs/local.toml"));
+    let data = dirs::data_dir().map(|dir| dir.join("app.luminaveyra.desktop/desktop.toml"));
+    source.into_iter().chain(data).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::parse;
     #[test]
-    fn reads_only_allowed_keys_and_strips_quotes() {
-        let got = parse("# note\nGOOGLE_CLIENT_ID=\"abc.apps.googleusercontent.com\"\nOTHER=1\n  GOOGLE_CLIENT_SECRET = sec  \nEVERAI_API_KEY=\n");
-        assert_eq!(got, vec![("GOOGLE_CLIENT_ID".to_owned(), "abc.apps.googleusercontent.com".to_owned()), ("GOOGLE_CLIENT_SECRET".to_owned(), "sec".to_owned())]);
+    fn reads_only_allowed_keys_of_the_env_table() {
+        let got = parse("[env]\nEVERAI_API_KEY = \" key \"\nGOOGLE_CLIENT_ID = \"abc\"\n");
+        assert_eq!(got, vec![("EVERAI_API_KEY".to_owned(), "key".to_owned())]);
+        assert!(parse("[env]\nEVERAI_API_KEY = \"\"\n").is_empty());
+        assert!(parse("EVERAI_API_KEY=abc").is_empty());
     }
 }

@@ -23,19 +23,30 @@ import type { Action } from './types';
 const MAX_REPLIES_PER_DAY = 20;
 const REPLY_GAP = 120_000;
 
+function eligibleForReply(
+  task: Task,
+  job: Job<'reply'>,
+  source: Source,
+  last: NonNullable<Source['last']>,
+  sent: ReturnType<typeof read>,
+) {
+  if (handled(sent[task.id], last)) return false;
+  // Cách nhau ít nhất hai phút, để hai máy trả lời tự động không đối đáp liên tục.
+  if (Date.now() - Number(sent[`${task.id}:at`] ?? 0) < REPLY_GAP) return false;
+  if (job.keyword && !matches(last.text, job.keyword)) return false;
+  const age = Date.now() - last.at;
+  // Đợi nửa phút để người kia gõ xong; tin quá cũ thì bỏ.
+  if (age < 30_000 || age > 15 * 60_000) return false;
+  if (source.group && !mentionsAccount(last.text, source.owner.split(' · ')[1])) return false;
+  return true;
+}
+
 async function run(task: Task, job: Job<'reply'>, _day: string, rows: Source[]) {
   const source = rows.find((row) => row.id === job.to);
   const last = source?.last;
   if (!source || !last || last.self || !last.text || !source.lines.length) return;
   const sent = read(SENT_KEY);
-  if (handled(sent[task.id], last)) return;
-  // Cách nhau ít nhất hai phút, để hai máy trả lời tự động không đối đáp liên tục.
-  if (Date.now() - Number(sent[`${task.id}:at`] ?? 0) < REPLY_GAP) return;
-  if (job.keyword && !matches(last.text, job.keyword)) return;
-  const age = Date.now() - last.at;
-  // Đợi nửa phút để người kia gõ xong; tin quá cũ thì bỏ.
-  if (age < 30_000 || age > 15 * 60_000) return;
-  if (source.group && !mentionsAccount(last.text, source.owner.split(' · ')[1])) return;
+  if (!eligibleForReply(task, job, source, last, sent)) return;
   const countKey = `${task.id}:${new Date().toDateString()}`;
   const count = Number(sent[countKey] ?? 0);
   if (count >= MAX_REPLIES_PER_DAY) return;

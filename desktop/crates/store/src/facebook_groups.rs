@@ -6,6 +6,41 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FacebookGroup { pub id: String, pub name: String, pub image: Option<String>, pub source_id: Option<String>, pub source_link: Option<String> }
 
+type SnapshotFields = (Option<String>, Option<String>, Option<String>);
+type SourceIndex = HashMap<String, Option<String>>;
+
+fn previous_groups(
+    tx: &rusqlite::Transaction<'_>,
+    slot: &str,
+    owner: &str,
+) -> Result<(HashMap<String, SnapshotFields>, SourceIndex, SourceIndex)> {
+    let mut previous = HashMap::new();
+    let mut previous_links: HashMap<String, Option<String>> = HashMap::new();
+    let mut previous_sources: HashMap<String, Option<String>> = HashMap::new();
+    {
+        let mut stmt =
+            tx.prepare("SELECT local_key,source_id,source_link,image FROM \"groups\" WHERE slot=?1 AND owner_id=?2")?;
+        let rows = stmt.query_map(params![slot, owner], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, source_id, source_link, image) = row?;
+            for (index, key) in [(&mut previous_links, &source_link), (&mut previous_sources, &source_id)] {
+                if let Some(key) = key {
+                    index.entry(key.clone()).and_modify(|existing| *existing = None).or_insert_with(|| Some(id.clone()));
+                }
+            }
+            previous.insert(id, (source_id, source_link, image));
+        }
+    }
+    Ok((previous, previous_links, previous_sources))
+}
+
 impl Store {
     /// `None` distinguishes an unimported legacy snapshot from an empty snapshot.
     pub fn facebook_groups(&self, slot: &str, owner: &str) -> Result<Option<Vec<FacebookGroup>>> {
@@ -22,26 +57,11 @@ impl Store {
         self.with_tx(|tx| {
             let inserted = tx.execute("INSERT OR IGNORE INTO facebook_group_snapshots(slot,owner_id) VALUES (?1,?2)", params![slot, owner])?;
             if only_if_missing && inserted == 0 { return Ok(()); }
-            let mut previous = HashMap::new();
-            let mut previous_links: HashMap<String, Option<String>> = HashMap::new();
-            let mut previous_sources: HashMap<String, Option<String>> = HashMap::new();
-            {
-                let mut stmt = tx.prepare("SELECT local_key,source_id,source_link,image FROM \"groups\" WHERE slot=?1 AND owner_id=?2")?;
-                let rows = stmt.query_map(params![slot, owner], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, Option<String>>(2)?, row.get::<_, Option<String>>(3)?)))?;
-                for row in rows {
-                    let (id, source_id, source_link, image) = row?;
-                    for (index, key) in [(&mut previous_links, &source_link), (&mut previous_sources, &source_id)] {
-                        if let Some(key) = key {
-                            index.entry(key.clone()).and_modify(|existing| *existing = None).or_insert_with(|| Some(id.clone()));
-                        }
-                    }
-                    previous.insert(id, (source_id, source_link, image));
-                }
-            }
+            let (previous, previous_links, previous_sources) = previous_groups(tx, slot, owner)?;
             tx.execute("DELETE FROM \"groups\" WHERE slot=?1 AND owner_id=?2", params![slot, owner])?;
             let mut insert = tx.prepare("INSERT INTO \"groups\"(slot,owner_id,local_key,name,image,source_id,source_link) VALUES (?1,?2,?3,?4,?5,?6,?7)")?;
             for group in groups {
-                let link_from_id = format!("https://www.facebook.com/groups/{}/", group.id);
+                let link_from_id = format!("{}{}/", lumina_desktop_config::FACEBOOK_GROUPS, group.id);
                 let prior_id = group.source_link.as_ref().and_then(|link| previous_links.get(link))
                     .or_else(|| previous_links.get(&link_from_id)).and_then(Option::as_ref)
                     .or_else(|| group.source_id.as_ref().and_then(|id| previous_sources.get(id)).and_then(Option::as_ref));

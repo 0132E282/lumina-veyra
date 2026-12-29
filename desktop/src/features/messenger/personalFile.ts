@@ -1,4 +1,4 @@
-import { invoke, listen } from '@/features/ai/cliBridge';
+import { invoke, listen } from '@/shared/cliBridge';
 
 type FileEvent = { request: string; ok: boolean; path?: string; error?: string };
 
@@ -10,7 +10,7 @@ export async function downloadMessengerFile(
   name: string,
 ): Promise<string> {
   const request = crypto.randomUUID();
-  let finish: (event: FileEvent) => void = () => undefined;
+  let finish: (event: FileEvent) => void = () => {};
   const done = new Promise<FileEvent>((resolve) => {
     finish = resolve;
   });

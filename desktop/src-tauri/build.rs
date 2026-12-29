@@ -22,7 +22,7 @@ fn main() {
         "shop_link_wait",
         "app_ping",
         "telegram_fetch_api",
-"open_service_profile", "instagram_profile_status",
+"open_service_profile", "instagram_profile_status", "logout_service_profile",
 "media_gen_configured",
 "media_gen_providers",
 "media_gen_start",

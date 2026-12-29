@@ -24,15 +24,15 @@ test('foreground attachment is never returned to a second account with the same 
   const key='group:shared-thread:shared-message';
   const attachments={[key]:{textPreview:{lines:['account A private'],truncated:false}}};
   assert.equal(scopedZaloAttachment(attachments,'A','A',key)?.textPreview.lines[0],'account A private');
-  assert.equal(scopedZaloAttachment(attachments,'B','A',key),undefined);
-  assert.equal(scopedZaloAttachment(attachments,undefined,'A',key),undefined);
-  assert.equal(scopedZaloAttachment(attachments,'A',null,key),undefined);
+  assert.equal(scopedZaloAttachment(attachments,'B','A',key),null);
+  assert.equal(scopedZaloAttachment(attachments,null,'A',key),null);
+  assert.equal(scopedZaloAttachment(attachments,'A',null,key),null);
 });
 
 test('popup retains its owner across account changes and missing owner fails closed',()=>{
   const popup={accountId:'A',threadId:'same',group:true};
   assert.equal(isZaloPopupAccountActive(popup.accountId,'A'),true);
   assert.equal(isZaloPopupAccountActive(popup.accountId,'B'),false);
-  assert.equal(isZaloPopupAccountActive(undefined,'B'),false);
+  assert.equal(isZaloPopupAccountActive(null,'B'),false);
   assert.equal(isZaloPopupAccountActive(popup.accountId,null),false);
 });

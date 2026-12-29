@@ -7,7 +7,7 @@ import { openStickerMarket, savedPacks, type StickerApi, type StickerPack } from
 const loaded = new Map<string, StickerPack>();
 
 export function StickerStore({ api, close }: { api: StickerApi; close: () => void }) {
-  const [open, setOpen] = useState<StickerPack>();
+  const [open, setOpen] = useState<StickerPack | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const packs = savedPacks();
@@ -32,7 +32,7 @@ export function StickerStore({ api, close }: { api: StickerApi; close: () => voi
     return (
       <div className={pickerStyle.scroll}>
         <div className="flex items-center gap-2 py-2">
-          <button type="button" className={pickerStyle.small} onClick={() => setOpen(undefined)}>
+          <button type="button" className={pickerStyle.small} onClick={() => setOpen(null)}>
             ← Kho
           </button>
           <b className="min-w-0 flex-1 truncate text-sm">{open.name}</b>

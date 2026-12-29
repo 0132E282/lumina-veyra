@@ -28,8 +28,7 @@ export function canRead(store: Pick<Storage, 'getItem'>, row: Pick<Source, 'acco
   try {
     const scope = JSON.stringify([row.accountKey, row.threadKey]);
     const own = JSON.parse(store.getItem('veyra.chat.ai.v1.' + scope) ?? 'null');
-    const inherited =
-      !own || (!own.paused && (own.inherited === true || (!('model' in own) && own.auto === undefined)));
+    const inherited = !own || (!own.paused && (own.inherited === true || (!('model' in own) && !('auto' in own))));
     return inherited ? policy(store.getItem(aiKey(row.accountKey))).defaultOn : !own.paused && !!own.model;
   } catch {
     return false;
@@ -64,12 +63,12 @@ export function parseCall(answer: string): Call {
 
 /** Lấy lần lượt tin mới nhất của từng hội thoại cho đến khi hết chỗ, giữ thứ tự cũ → mới. */
 function pick(groups: string[][], limit: number, room: number) {
-  const taken = groups.map(() => 0);
+  const taken = new Uint32Array(groups.length);
   for (let depth = 0, more = true; more && limit > 0; depth++) {
     more = false;
     for (const [index, lines] of groups.entries()) {
       const line = lines[lines.length - 1 - depth];
-      if (line === undefined || taken[index] !== depth || limit <= 0) continue;
+      if (line == null || taken[index] !== depth || limit <= 0) continue;
       const size = JSON.stringify(line).length + 1;
       if (size > room) continue;
       room -= size;
@@ -90,39 +89,61 @@ export function readOne(source: Source, task: string) {
 
 const text = (value: unknown) => (typeof value === 'string' ? fold(value.trim()) : '');
 
-/** Chạy hàm đã chọn trên các hội thoại được phép đọc; trả về nhãn hiển thị và phần dữ liệu kèm vào yêu cầu. */
-export function runRead(call: Call, rows: Source[], store: Pick<Storage, 'getItem'>) {
-  const allowed = rows.filter((row) => canRead(store, row));
+function searchKeywords(value: unknown) {
+  return Array.isArray(value) ? value.map(text).filter(Boolean) : [];
+}
+
+function matchingMessages(call: Call, scope: Source[]) {
+  const name = text(call.args.conversation);
+  const conversations = name ? scope.filter((row) => fold(row.name).includes(name)) : scope;
+  const keywords = searchKeywords(call.args.keywords);
+  return conversations.map((row) => {
+    const title = `[${row.owner} · ${row.name}] `;
+    const lines = row.history ?? row.lines;
+    const matched = keywords.length
+      ? lines.filter((line) => keywords.some((word) => fold(line).includes(word)))
+      : lines;
+    return matched.map((line) => title + line);
+  });
+}
+
+function searchMessages(call: Call, scope: Source[]) {
+  const found = matchingMessages(call, scope);
+  const asked = Math.floor(Number(call.args.limit));
+  const picked = pick(found, asked > 0 ? Math.min(asked, MAX_LIMIT) : DEFAULT_LIMIT, BUDGET);
+  const lines = picked.flat();
+  const total = found.reduce((sum, group) => sum + group.length, 0);
+  const data = { matched: total, returned: lines.length, messages: lines };
+  const label = `Đọc ${lines.length} tin từ ${picked.filter((group) => group.length).length} hội thoại`;
+  return { data, label };
+}
+
+function conversationList(scope: Source[]) {
+  return {
+    data: pick([scope.map((row) => `${row.owner} · ${row.name}`).reverse()], MAX_LIMIT, BUDGET)[0],
+    label: `Xem danh sách ${scope.length} hội thoại`,
+  };
+}
+
+function readRequest(call: Call, allowed: Source[]) {
+  if (call.name === 'get_config')
+    return { data: { accounts: [...new Set(allowed.map((row) => row.owner))] }, label: 'Đọc cấu hình' };
   const channel = text(call.args.channel);
   // Mail chỉ đọc khi được nêu rõ.
-  let scope = allowed.filter((row) => (channel ? row.channel === channel : row.channel !== 'mail'));
-  let label: string;
-  let data: unknown;
-  if (call.name === 'get_config') {
-    data = { accounts: [...new Set(allowed.map((row) => row.owner))] };
-    label = 'Đọc cấu hình';
-  } else if (call.name === 'list_conversations') {
-    data = pick([scope.map((row) => `${row.owner} · ${row.name}`).reverse()], MAX_LIMIT, BUDGET)[0];
-    label = `Xem danh sách ${scope.length} hội thoại`;
-  } else if (call.name === 'search_messages') {
-    const name = text(call.args.conversation);
-    if (name) scope = scope.filter((row) => fold(row.name).includes(name));
-    const keywords = (Array.isArray(call.args.keywords) ? call.args.keywords : []).map(text).filter(Boolean);
-    const found = scope.map((row) => {
-      const title = `[${row.owner} · ${row.name}] `;
-      const lines = row.history ?? row.lines;
-      const matched = keywords.length
-        ? lines.filter((line) => keywords.some((word) => fold(line).includes(word)))
-        : lines;
-      return matched.map((line) => title + line);
-    });
-    const asked = Math.floor(Number(call.args.limit));
-    const picked = pick(found, asked > 0 ? Math.min(asked, MAX_LIMIT) : DEFAULT_LIMIT, BUDGET);
-    const lines = picked.flat();
-    const total = found.reduce((sum, group) => sum + group.length, 0);
-    data = { matched: total, returned: lines.length, messages: lines };
-    label = `Đọc ${lines.length} tin từ ${picked.filter((group) => group.length).length} hội thoại`;
-  } else return;
+  const scope = allowed.filter((row) => (channel ? row.channel === channel : row.channel !== 'mail'));
+  if (call.name === 'list_conversations') return conversationList(scope);
+  if (call.name === 'search_messages') return searchMessages(call, scope);
+  return null;
+}
+
+/** Chỉ truyền những hội thoại mà tài khoản hoặc cài đặt riêng từng hội thoại cho phép đọc. */
+export function runRead(call: Call, rows: Source[], store: Pick<Storage, 'getItem'>) {
+  const result = readRequest(
+    call,
+    rows.filter((row) => canRead(store, row)),
+  );
+  if (!result) return null;
+  const { data, label } = result;
   return {
     label,
     text:

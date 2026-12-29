@@ -99,7 +99,7 @@ impl Store {
     }
 
     fn write_zalo_cache(&self, remote_account: &str, display_name: Option<&str>, groups: &[ZaloCachedGroup], messages: &[ZaloCachedMessage], replace_groups: bool, missing_only: bool) -> Result<usize> {
-        if !valid_id(remote_account) || groups.len() > 500 || messages.len() > 50 || groups.iter().any(|g| !valid_id(&g.id)) || messages.iter().any(|m| !valid_id(&m.thread_id) || m.id.is_empty() || m.id.len() > 128 || !m.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || m.text.len() > 100_000 || m.sender.len() > 1024 || m.sender_id.as_deref().is_some_and(|id| !valid_id(id)) || !matches!(m.kind.as_deref(), None | Some("file") | Some("image"))) { return Err(StoreError::InvalidInput("zalo cache")); }
+        validate_snapshot(remote_account, groups, messages)?;
         let mut conn = self.conn.lock().map_err(|_| StoreError::Io("cache lock".into()))?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let account = tx.query_row("SELECT id FROM accounts WHERE provider='zalo' AND account_kind='personal' AND remote_user_id=?1", [remote_account], |row| row.get::<_, String>(0)).optional()?.unwrap_or_else(|| account_id(remote_account));
@@ -119,23 +119,7 @@ impl Store {
                 if tx.query_row("SELECT EXISTS(SELECT 1 FROM messages WHERE account_id=?1 AND remote_id=?2)", params![account, remote], |row| row.get::<_, bool>(0))? { continue; }
             }
             written += 1;
-            let timestamp = m.timestamp.parse::<i64>().ok().filter(|t| *t > 0).and_then(|t| if t < 1_000_000_000_000 { t.checked_mul(1000) } else { Some(t) });
-            let mut participant: Option<String> = None;
-            if !m.own { if let Some(sender_id) = m.sender_id.as_deref().filter(|id| *id != remote_account) {
-                let profile_id = format!("zalo-profile:{}", super::sha256_hex(format!("{}:{account}:{sender_id}", account.len()).as_bytes()));
-                participant = Some(tx.query_row(
-                    "INSERT INTO participants(id,account_id,remote_id,display_name) VALUES (?1,?2,?3,?4)
-                     ON CONFLICT(account_id,remote_id) DO UPDATE SET display_name=COALESCE(NULLIF(excluded.display_name,''),participants.display_name) RETURNING id",
-                    params![profile_id, account, sender_id, m.sender], |row| row.get(0))?);
-                tx.execute("INSERT INTO profiles(id,social_account_id,provider_contact_id,display_name,observed_at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(social_account_id,provider_contact_id) DO UPDATE SET display_name=excluded.display_name,observed_at=excluded.observed_at WHERE excluded.display_name IS NOT NULL AND (profiles.display_name IS NULL OR excluded.observed_at > profiles.observed_at)", params![profile_id, social_account, sender_id, if m.sender.is_empty() { None } else { Some(m.sender.as_str()) }, timestamp.unwrap_or(0)])?;
-            } }
-            let remote = thread_remote(m.group, &m.thread_id);
-            let proposed_conversation = format!("zalo-conv:{}", super::sha256_hex(format!("{}:{account}:{remote}", account.len()).as_bytes()));
-            let remote_message = format!("{remote}:{}", m.id);
-            let message = format!("zalo-message:{}", super::sha256_hex(format!("{}:{account}:{remote_message}", account.len()).as_bytes()));
-            let subject = if m.group || m.own || m.sender.is_empty() { None } else { Some(m.sender.as_str()) };
-            let conversation: String = tx.query_row("INSERT INTO conversations(id,account_id,remote_id,kind,subject,last_activity_at,zalo_membership) VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(account_id,remote_id) DO UPDATE SET subject=COALESCE(excluded.subject,conversations.subject),last_activity_at=CASE WHEN excluded.last_activity_at IS NULL THEN conversations.last_activity_at WHEN conversations.last_activity_at IS NULL OR excluded.last_activity_at>conversations.last_activity_at THEN excluded.last_activity_at ELSE conversations.last_activity_at END,zalo_membership=CASE WHEN excluded.kind='group' THEN 'active' ELSE conversations.zalo_membership END RETURNING id", params![proposed_conversation, account, remote, if m.group { "group" } else { "direct" }, subject, timestamp, if m.group { "active" } else { "unknown" }], |row| row.get(0))?;
-            tx.execute("INSERT INTO messages(id,account_id,conversation_id,remote_id,direction,text,remote_at,sender_display,content_kind,sender_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?11) ON CONFLICT(account_id,remote_id) WHERE remote_id IS NOT NULL DO UPDATE SET text=CASE WHEN ?10 AND excluded.content_kind IS NULL AND messages.content_kind IS NOT NULL THEN messages.text ELSE excluded.text END,remote_at=excluded.remote_at,sender_display=excluded.sender_display,sender_id=COALESCE(messages.sender_id,excluded.sender_id),content_kind=CASE WHEN excluded.content_kind IS NOT NULL THEN excluded.content_kind WHEN ?10 THEN messages.content_kind ELSE NULL END", params![message, account, conversation, remote_message, if m.own { "outbound" } else { "inbound" }, m.text, timestamp, m.sender, m.kind, m.unsupported, participant])?;
+            store_message(&tx, remote_account, &account, &social_account, m)?;
         }
         tx.execute("INSERT INTO sync_states(account_id,resource_scope,last_success_at,state) VALUES (?1,'zalo_cache',?2,'partial') ON CONFLICT(account_id,resource_scope) DO UPDATE SET last_success_at=excluded.last_success_at,state='partial'", params![account, now_ms()])?;
         tx.commit()?;
@@ -161,9 +145,7 @@ impl Store {
         let account: Option<(String, Option<String>, String, Option<String>)> = conn.query_row(account_query, [remote_account], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))).optional()?;
         let Some((account, name, remote_account_id, status_text)) = account else { return Ok(None) };
         let membership: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('conversations') WHERE name='zalo_membership')", [], |row| row.get(0))?;
-        let group_query = if membership { "SELECT remote_id,subject FROM conversations WHERE account_id=?1 AND kind='group' AND remote_id LIKE 'g:%' AND zalo_membership<>'removed' AND deleted_at IS NULL ORDER BY last_activity_at DESC,id LIMIT 500" } else { "SELECT remote_id,subject FROM conversations WHERE account_id=?1 AND kind='group' AND remote_id LIKE 'g:%' AND deleted_at IS NULL ORDER BY last_activity_at DESC,id LIMIT 500" };
-        let mut query = conn.prepare(group_query)?;
-        let groups = if thread.is_some() { Vec::new() } else { query.query_map([&account], |r| { let remote: String = r.get(0)?; Ok(ZaloCachedGroup { id: remote.strip_prefix("g:").unwrap_or("").to_owned(), name: r.get(1)? }) })?.collect::<std::result::Result<Vec<_>, _>>()? };
+        let groups = cached_groups(&conn, membership, &account, thread)?;
         let message_query = if membership { "SELECT c.remote_id,m.remote_id,m.sender_display,m.text,m.remote_at,m.direction,m.content_kind,p.remote_id FROM messages m LEFT JOIN participants p ON p.account_id=m.account_id AND p.id=m.sender_id JOIN conversations c ON c.id=m.conversation_id AND c.account_id=m.account_id WHERE m.account_id=?1 AND (c.remote_id LIKE 'u:%' OR (c.remote_id LIKE 'g:%' AND c.zalo_membership<>'removed')) AND m.remote_id IS NOT NULL AND m.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY m.remote_at DESC,m.id DESC LIMIT 1000" } else { "SELECT c.remote_id,m.remote_id,m.sender_display,m.text,m.remote_at,m.direction,m.content_kind,p.remote_id FROM messages m LEFT JOIN participants p ON p.account_id=m.account_id AND p.id=m.sender_id JOIN conversations c ON c.id=m.conversation_id AND c.account_id=m.account_id WHERE m.account_id=?1 AND (c.remote_id LIKE 'u:%' OR c.remote_id LIKE 'g:%') AND m.remote_id IS NOT NULL AND m.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY m.remote_at DESC,m.id DESC LIMIT 1000" };
         let message_query = message_query.replacen(" ORDER BY m.remote_at", if thread.is_some() { " AND c.remote_id=?2 ORDER BY m.remote_at" } else { " ORDER BY m.remote_at" }, 1).replace("LIMIT 1000", &format!("LIMIT {limit}"));
         let mut query = conn.prepare(&message_query)?;
@@ -179,6 +161,149 @@ impl Store {
     }
 }
 
+fn validate_snapshot(remote_account: &str, groups: &[ZaloCachedGroup], messages: &[ZaloCachedMessage]) -> Result<()> {
+    if !valid_id(remote_account)
+        || groups.len() > 500
+        || messages.len() > 50
+        || groups.iter().any(|g| !valid_id(&g.id))
+        || messages.iter().any(|m| {
+            !valid_id(&m.thread_id)
+                || m.id.is_empty()
+                || m.id.len() > 128
+                || !m.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                || m.text.len() > 100_000
+                || m.sender.len() > 1024
+                || m.sender_id.as_deref().is_some_and(|id| !valid_id(id))
+                || !matches!(m.kind.as_deref(), None | Some("file") | Some("image"))
+        })
+    {
+        return Err(StoreError::InvalidInput("zalo cache"));
+    }
+    Ok(())
+}
+
+fn store_sender(
+    tx: &rusqlite::Transaction<'_>,
+    remote_account: &str,
+    account: &str,
+    social_account: &str,
+    m: &ZaloCachedMessage,
+    timestamp: Option<i64>,
+) -> Result<Option<String>> {
+    let mut participant: Option<String> = None;
+    if !m.own {
+        if let Some(sender_id) = m.sender_id.as_deref().filter(|id| *id != remote_account) {
+            let profile_id =
+                format!("zalo-profile:{}", super::sha256_hex(format!("{}:{account}:{sender_id}", account.len()).as_bytes()));
+            participant = Some(tx.query_row(
+                    "INSERT INTO participants(id,account_id,remote_id,display_name) VALUES (?1,?2,?3,?4)
+                     ON CONFLICT(account_id,remote_id) DO UPDATE SET display_name=COALESCE(NULLIF(excluded.display_name,''),participants.display_name) RETURNING id",
+                    params![profile_id, account, sender_id, m.sender], |row| row.get(0))?);
+            tx.execute("INSERT INTO profiles(id,social_account_id,provider_contact_id,display_name,observed_at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(social_account_id,provider_contact_id) DO UPDATE SET display_name=excluded.display_name,observed_at=excluded.observed_at WHERE excluded.display_name IS NOT NULL AND (profiles.display_name IS NULL OR excluded.observed_at > profiles.observed_at)", params![profile_id, social_account, sender_id, if m.sender.is_empty() { None } else { Some(m.sender.as_str()) }, timestamp.unwrap_or(0)])?;
+        }
+    }
+    Ok(participant)
+}
+
+fn store_message(
+    tx: &rusqlite::Transaction<'_>,
+    remote_account: &str,
+    account: &str,
+    social_account: &str,
+    m: &ZaloCachedMessage,
+) -> Result<()> {
+    let timestamp = m.timestamp.parse::<i64>().ok().filter(|t| *t > 0).and_then(|t| {
+        if t < 1_000_000_000_000 {
+            t.checked_mul(1000)
+        } else {
+            Some(t)
+        }
+    });
+    let participant = store_sender(tx, remote_account, account, social_account, m, timestamp)?;
+    let remote = thread_remote(m.group, &m.thread_id);
+    let proposed_conversation =
+        format!("zalo-conv:{}", super::sha256_hex(format!("{}:{account}:{remote}", account.len()).as_bytes()));
+    let remote_message = format!("{remote}:{}", m.id);
+    let message =
+        format!("zalo-message:{}", super::sha256_hex(format!("{}:{account}:{remote_message}", account.len()).as_bytes()));
+    let subject = if m.group || m.own || m.sender.is_empty() { None } else { Some(m.sender.as_str()) };
+    let conversation: String = tx.query_row("INSERT INTO conversations(id,account_id,remote_id,kind,subject,last_activity_at,zalo_membership) VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(account_id,remote_id) DO UPDATE SET subject=COALESCE(excluded.subject,conversations.subject),last_activity_at=CASE WHEN excluded.last_activity_at IS NULL THEN conversations.last_activity_at WHEN conversations.last_activity_at IS NULL OR excluded.last_activity_at>conversations.last_activity_at THEN excluded.last_activity_at ELSE conversations.last_activity_at END,zalo_membership=CASE WHEN excluded.kind='group' THEN 'active' ELSE conversations.zalo_membership END RETURNING id", params![proposed_conversation, account, remote, if m.group { "group" } else { "direct" }, subject, timestamp, if m.group { "active" } else { "unknown" }], |row| row.get(0))?;
+    tx.execute("INSERT INTO messages(id,account_id,conversation_id,remote_id,direction,text,remote_at,sender_display,content_kind,sender_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?11) ON CONFLICT(account_id,remote_id) WHERE remote_id IS NOT NULL DO UPDATE SET text=CASE WHEN ?10 AND excluded.content_kind IS NULL AND messages.content_kind IS NOT NULL THEN messages.text ELSE excluded.text END,remote_at=excluded.remote_at,sender_display=excluded.sender_display,sender_id=COALESCE(messages.sender_id,excluded.sender_id),content_kind=CASE WHEN excluded.content_kind IS NOT NULL THEN excluded.content_kind WHEN ?10 THEN messages.content_kind ELSE NULL END", params![message, account, conversation, remote_message, if m.own { "outbound" } else { "inbound" }, m.text, timestamp, m.sender, m.kind, m.unsupported, participant])?;
+    Ok(())
+}
+
+fn cached_groups(
+    conn: &rusqlite::Connection,
+    membership: bool,
+    account: &str,
+    thread: Option<&str>,
+) -> Result<Vec<ZaloCachedGroup>> {
+    let group_query = if membership {
+        "SELECT remote_id,subject FROM conversations WHERE account_id=?1 AND kind='group' AND remote_id LIKE 'g:%' AND zalo_membership<>'removed' AND deleted_at IS NULL ORDER BY last_activity_at DESC,id LIMIT 500"
+    } else {
+        "SELECT remote_id,subject FROM conversations WHERE account_id=?1 AND kind='group' AND remote_id LIKE 'g:%' AND deleted_at IS NULL ORDER BY last_activity_at DESC,id LIMIT 500"
+    };
+    let mut query = conn.prepare(group_query)?;
+    let groups = if thread.is_some() {
+        Vec::new()
+    } else {
+        query
+            .query_map([&account], |r| {
+                let remote: String = r.get(0)?;
+                Ok(ZaloCachedGroup { id: remote.strip_prefix("g:").unwrap_or("").to_owned(), name: r.get(1)? })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    Ok(groups)
+}
+
+fn child_filter(columns: &[(i64, String, Option<String>)], table: &str, condition: &str) -> String {
+    let from = columns.iter().map(|(_, from, _)| format!("\"{from}\"")).collect::<Vec<_>>().join(",");
+    let target = columns
+        .iter()
+        .map(|(_, _, to)| format!("\"{}\"", to.clone().unwrap_or_else(|| "rowid".into())))
+        .collect::<Vec<_>>()
+        .join(",");
+    let sub = format!("SELECT {target} FROM \"{table}\" WHERE {condition}");
+    format!("({from}) IN ({sub})")
+}
+
+fn delete_referencing_rows(
+    tx: &rusqlite::Transaction<'_>,
+    table: &str,
+    child: &str,
+    condition: &str,
+    value: &str,
+    path: &mut Vec<String>,
+) -> Result<()> {
+    let mut keys: Vec<(i64, String, Option<String>)> = Vec::new();
+    {
+        let mut query = tx.prepare(&format!(
+            "SELECT id, \"from\", \"to\" FROM pragma_foreign_key_list('{}') WHERE \"table\" = ?1 ORDER BY id, seq",
+            child.replace('\'', "''")
+        ))?;
+        let rows = query.query_map([table], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?))
+        })?;
+        for row in rows {
+            keys.push(row?);
+        }
+    }
+    let mut index = 0;
+    while index < keys.len() {
+        let group = keys[index].0;
+        let mut end = index;
+        while end < keys.len() && keys[end].0 == group {
+            end += 1;
+        }
+        let columns = &keys[index..end];
+        index = end;
+        let child_condition = child_filter(columns, table, condition);
+        delete_rows(tx, &child, &child_condition, value, path)?;
+    }
+    Ok(())
+}
+
 /// Deletes the rows of `table` matching `condition` (one bound text parameter) after deleting every row that references them.
 fn delete_rows(tx: &rusqlite::Transaction<'_>, table: &str, condition: &str, value: &str, path: &mut Vec<String>) -> Result<()> {
     if path.len() > 8 { return Err(StoreError::InvalidInput("foreign key depth")); }
@@ -190,25 +315,7 @@ fn delete_rows(tx: &rusqlite::Transaction<'_>, table: &str, condition: &str, val
     };
     for child in tables {
         if child == table || path.contains(&child) { continue; }
-        let mut keys: Vec<(i64, String, Option<String>)> = Vec::new();
-        {
-            let mut query = tx.prepare(&format!("SELECT id, \"from\", \"to\" FROM pragma_foreign_key_list('{}') WHERE \"table\" = ?1 ORDER BY id, seq", child.replace('\'', "''")))?;
-            let rows = query.query_map([table], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?)))?;
-            for row in rows { keys.push(row?); }
-        }
-        let mut index = 0;
-        while index < keys.len() {
-            let group = keys[index].0;
-            let mut end = index;
-            while end < keys.len() && keys[end].0 == group { end += 1; }
-            let columns = &keys[index..end];
-            index = end;
-            let from = columns.iter().map(|(_, from, _)| format!("\"{from}\"")).collect::<Vec<_>>().join(",");
-            let target = columns.iter().map(|(_, _, to)| format!("\"{}\"", to.clone().unwrap_or_else(|| "rowid".into()))).collect::<Vec<_>>().join(",");
-            let sub = format!("SELECT {target} FROM \"{table}\" WHERE {condition}");
-            let child_condition = format!("({from}) IN ({sub})");
-            delete_rows(tx, &child, &child_condition, value, path)?;
-        }
+        delete_referencing_rows(tx, table, &child, condition, value, path)?;
     }
     tx.execute(&format!("DELETE FROM \"{table}\" WHERE {condition}"), [value])?;
     path.pop();

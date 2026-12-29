@@ -11,6 +11,11 @@ import { scrollChatToEnd } from '@/features/inbox/scroll-top';
 import { nextNearBottom, OPEN_FOLLOW_WINDOW, shouldStick, USER_INPUT_WINDOW } from '@/features/inbox/stick-bottom';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+function lastMessagePosition(messages: readonly ChatMessageBase[]) {
+  const tail = messages[messages.length - 1];
+  return tail ? { id: String(tail.id), count: messages.length } : null;
+}
+
 type Props<M extends ChatMessageBase> = {
   backgroundId?: string;
   backgroundThread?: string;
@@ -109,7 +114,7 @@ export function ConversationChatArea<M extends ChatMessageBase>({
   }, [messages]);
   // Ảnh cùng người gửi, sát giờ nhau (một lần gửi nhiều ảnh) hiện chung một khung lưới như Zalo.
   const albums = (() => {
-    const photo = (message: (typeof messages)[number] | undefined) =>
+    const photo = (message?: (typeof messages)[number] | null) =>
       !!message &&
       message.kind === 'image' &&
       !('sticker' in message && message.sticker) &&
@@ -140,7 +145,7 @@ export function ConversationChatArea<M extends ChatMessageBase>({
     const tail = messages[messages.length - 1];
     const before = previousLast.current;
     const sent = !!tail?.self && !!before && (before.id !== String(tail.id) || before.count !== messages.length);
-    previousLast.current = tail ? { id: String(tail.id), count: messages.length } : null;
+    previousLast.current = lastMessagePosition(messages);
     if (changed) {
       nearBottom.current = true;
       userScrolled.current = false;
@@ -160,7 +165,7 @@ export function ConversationChatArea<M extends ChatMessageBase>({
   useEffect(() => {
     const element = pane.current;
     const inner = content.current;
-    if (!element || !inner || typeof ResizeObserver === 'undefined') return;
+    if (!element || !inner || !('ResizeObserver' in globalThis)) return;
     let frame = 0;
     const follow = () => {
       const justOpened = Date.now() < openUntil.current;
@@ -182,13 +187,101 @@ export function ConversationChatArea<M extends ChatMessageBase>({
     };
   }, []);
   const photo = typeof background === 'object' ? background : null;
+  function renderMessageHistory() {
+    return (
+      <div ref={content} className={empty ? 'flex min-h-full flex-col [&>*]:flex-1' : '[backface-visibility:hidden]'}>
+        <ChatAreaBoundary resetKey={resetKey}>
+          {empty}
+          {!empty && messages.length === 0 && (
+            <p className="m-0 py-10 text-center text-sm text-[#667085] dark:text-(--muted)">
+              Chưa có tin nhắn trong hội thoại này
+            </p>
+          )}
+          {!empty &&
+            messages.map((messageItem, index) => {
+              const albumEnd = albums.get(index) ?? index;
+              // Ảnh đã nằm trong khung lưới của tin đầu cụm.
+              if (albumEnd < 0) return null;
+              return (
+                <Fragment key={`${messageItem.id}-${index}`}>
+                  {(index === 0 ||
+                    new Date(toMs(messageItem.timestamp)).toDateString() !==
+                      new Date(toMs(messages[index - 1]?.timestamp ?? '')).toDateString()) &&
+                    toMs(messageItem.timestamp) > 0 && (
+                      <div className="mt-3.5 mb-2.5 flex justify-center">
+                        <span className="rounded-full bg-[rgb(102_112_133/35%)] px-3.5 py-[3px] text-xs text-white">
+                          {dayLabel(toMs(messageItem.timestamp))}
+                        </span>
+                      </div>
+                    )}
+                  <ChatBubble
+                    {...(scope && { scope })}
+                    onPinNote={(message, anchor) => pinNote.current?.(message, anchor)}
+                    pinned={!!pins.length && pinned.has(entryId(messageItem))}
+                    reactionScope={reactionScope}
+                    message={messageItem}
+                    first={grouping[index]?.first ?? true}
+                    last={grouping[albumEnd]?.last ?? true}
+                    media={isMedia?.(messageItem) ?? false}
+                    captioned={isCaptioned?.(messageItem) ?? false}
+                    showSender={showSenderNames}
+                    avatar={renderAvatar(messageItem)}
+                    canReply={canReply}
+                    onReply={() => onReply(messageItem)}
+                    download={downloadOf?.(messageItem) ?? null}
+                    copy={copyOf(messageItem)}
+                    typeLabel={typeLabel(messageItem)}
+                    ownActions={ownActionsOf?.(messageItem) ?? null}
+                    reactions={reactionsOf?.(messageItem) ?? null}
+                    status={statusOf?.(messages[albumEnd]!) ?? null}
+                  >
+                    {albumEnd > index ? (
+                      <div className="grid grid-cols-2 gap-1 [&_img]:size-[min(180px,30vw)]! [&_img]:max-w-none! [&_img]:rounded-md! [&_img]:object-cover!">
+                        {messages.slice(index, albumEnd + 1).map((item) => (
+                          <div key={item.id}>{renderBody(item)}</div>
+                        ))}
+                      </div>
+                    ) : (
+                      renderBody(messageItem)
+                    )}
+                  </ChatBubble>
+                </Fragment>
+              );
+            })}
+          {!empty && tail}
+        </ChatAreaBoundary>
+      </div>
+    );
+  }
+  function renderScrollButton() {
+    return (
+      !empty &&
+      messages.length > 0 && (
+        <button
+          type="button"
+          className={`absolute right-4 bottom-3 z-10 grid size-9 cursor-pointer place-items-center rounded-full border border-[#e4e7ec] bg-white text-[#0068ff] shadow-[0_2px_8px_rgb(16_24_40/18%)] transition-opacity duration-150 motion-reduce:transition-none dark:border-(--line) dark:bg-(--surface) dark:text-(--blue) [.chat-dock-window_&]:right-2.5 [.chat-dock-window_&]:bottom-2 ${showJump ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
+          aria-label="Xuống tin mới nhất"
+          title="Xuống tin mới nhất"
+          aria-hidden={!showJump}
+          tabIndex={showJump ? 0 : -1}
+          onClick={() => pane.current?.scrollTo({ top: pane.current.scrollHeight, behavior: 'smooth' })}
+        >
+          <Icon name="chevron" size={18} />
+        </button>
+      )
+    );
+  }
   return (
     <div className="group/chat relative isolate flex min-h-0 flex-1 flex-col">
       {photo && <WallpaperLayer value={photo} />}
       {scope && <SavedItems ref={pinNote} key={scope} scope={scope} jump={jump} />}
       <div
         ref={pane}
-        style={{ backgroundColor: photo ? 'transparent' : typeof background === 'string' ? background : undefined }}
+        style={{
+          ...((photo || typeof background === 'string') && {
+            backgroundColor: photo ? 'transparent' : String(background),
+          }),
+        }}
         data-chat-area
         className={
           'relative min-h-0 flex-1 overflow-y-auto [will-change:scroll-position] bg-[#eaedf0] px-5 pt-4 pb-4 dark:bg-(--base) dark:text-(--ink) group-has-[[data-pin-strip]]/chat:scroll-pt-[66px] group-has-[[data-pin-strip]]/chat:pt-[66px]! [.chat-dock-window_&]:px-3.5 [.chat-dock-window_&]:pt-2.5 [.chat-dock-window_&]:pb-3'
@@ -210,82 +303,9 @@ export function ConversationChatArea<M extends ChatMessageBase>({
         }}
       >
         {/* Khi hiện trạng thái rỗng/khung kết nối, lớp bọc phải cao bằng vùng cuộn: nếu để cao theo nội dung thì `size-full`/`min-h-full` của nó thành 0 và vùng tin trắng xóa. */}
-        <div ref={content} className={empty ? 'flex min-h-full flex-col [&>*]:flex-1' : '[backface-visibility:hidden]'}>
-          <ChatAreaBoundary resetKey={resetKey}>
-            {empty}
-            {!empty && messages.length === 0 && (
-              <p className="m-0 py-10 text-center text-sm text-[#667085] dark:text-(--muted)">
-                Chưa có tin nhắn trong hội thoại này
-              </p>
-            )}
-            {!empty &&
-              messages.map((messageItem, index) => {
-                const albumEnd = albums.get(index) ?? index;
-                // Ảnh đã nằm trong khung lưới của tin đầu cụm.
-                if (albumEnd < 0) return null;
-                return (
-                  <Fragment key={`${messageItem.id}-${index}`}>
-                    {(index === 0 ||
-                      new Date(toMs(messageItem.timestamp)).toDateString() !==
-                        new Date(toMs(messages[index - 1]?.timestamp ?? '')).toDateString()) &&
-                      toMs(messageItem.timestamp) > 0 && (
-                        <div className="mt-3.5 mb-2.5 flex justify-center">
-                          <span className="rounded-full bg-[rgb(102_112_133/35%)] px-3.5 py-[3px] text-xs text-white">
-                            {dayLabel(toMs(messageItem.timestamp))}
-                          </span>
-                        </div>
-                      )}
-                    <ChatBubble
-                      scope={scope}
-                      onPinNote={(message, anchor) => pinNote.current?.(message, anchor)}
-                      pinned={!!pins.length && pinned.has(entryId(messageItem))}
-                      reactionScope={reactionScope}
-                      message={messageItem}
-                      first={grouping[index]?.first ?? true}
-                      last={grouping[albumEnd]?.last ?? true}
-                      media={isMedia?.(messageItem) ?? false}
-                      captioned={isCaptioned?.(messageItem) ?? false}
-                      showSender={showSenderNames}
-                      avatar={renderAvatar(messageItem)}
-                      canReply={canReply}
-                      onReply={() => onReply(messageItem)}
-                      download={downloadOf?.(messageItem) ?? null}
-                      copy={copyOf(messageItem)}
-                      typeLabel={typeLabel(messageItem)}
-                      ownActions={ownActionsOf?.(messageItem) ?? null}
-                      reactions={reactionsOf?.(messageItem) ?? null}
-                      status={statusOf?.(messages[albumEnd]!) ?? null}
-                    >
-                      {albumEnd > index ? (
-                        <div className="grid grid-cols-2 gap-1 [&_img]:size-[min(180px,30vw)]! [&_img]:max-w-none! [&_img]:rounded-md! [&_img]:object-cover!">
-                          {messages.slice(index, albumEnd + 1).map((item) => (
-                            <div key={item.id}>{renderBody(item)}</div>
-                          ))}
-                        </div>
-                      ) : (
-                        renderBody(messageItem)
-                      )}
-                    </ChatBubble>
-                  </Fragment>
-                );
-              })}
-            {!empty && tail}
-          </ChatAreaBoundary>
-        </div>
+        {renderMessageHistory()}
       </div>
-      {!empty && messages.length > 0 && (
-        <button
-          type="button"
-          className={`absolute right-4 bottom-3 z-10 grid size-9 cursor-pointer place-items-center rounded-full border border-[#e4e7ec] bg-white text-[#0068ff] shadow-[0_2px_8px_rgb(16_24_40/18%)] transition-opacity duration-150 motion-reduce:transition-none dark:border-(--line) dark:bg-(--surface) dark:text-(--blue) [.chat-dock-window_&]:right-2.5 [.chat-dock-window_&]:bottom-2 ${showJump ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
-          aria-label="Xuống tin mới nhất"
-          title="Xuống tin mới nhất"
-          aria-hidden={!showJump}
-          tabIndex={showJump ? 0 : -1}
-          onClick={() => pane.current?.scrollTo({ top: pane.current.scrollHeight, behavior: 'smooth' })}
-        >
-          <Icon name="chevron" size={18} />
-        </button>
-      )}
+      {renderScrollButton()}
     </div>
   );
 }

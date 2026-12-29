@@ -27,18 +27,33 @@ pub const ALLOWED_OPS: [&str; 4] = ["trim", "overlay", "audio", "text"];
 
 /// `engine_supports`: ops the adapter has CONFIRMED for both preview and export. Others block export.
 pub fn validate(ops: &[Op], engine_supports: &[&str]) -> Result<(), PlanIssue> {
-    if ops.is_empty() { return Err(PlanIssue::EmptyPlan) }
+    if ops.is_empty() {
+        return Err(PlanIssue::EmptyPlan);
+    }
     for op in ops {
-        let (name, check): (&'static str, Result<(), PlanIssue>) = match op {
-            Op::Trim { start_ms, end_ms, .. } => ("trim", if start_ms < end_ms { Ok(()) } else { Err(PlanIssue::BadRange) }),
-            Op::Overlay { .. } => ("overlay", Ok(())),
-            Op::Audio { volume_pct, .. } => ("audio", if *volume_pct <= 400 { Ok(()) } else { Err(PlanIssue::BadValue("volume")) }),
-            Op::Text { text, font } => ("text", if text.chars().count() <= 2000 && !font.contains(['/', '\\']) { Ok(()) } else { Err(PlanIssue::BadValue("text/font")) }),
-        };
-        check?;
-        if !engine_supports.contains(&name) { return Err(PlanIssue::UnsupportedByEngine(name)) }
+        let name = checked_op_name(op)?;
+        if !engine_supports.contains(&name) {
+            return Err(PlanIssue::UnsupportedByEngine(name));
+        }
     }
     Ok(())
+}
+
+fn checked_op_name(op: &Op) -> Result<&'static str, PlanIssue> {
+    match op {
+        Op::Trim {
+            start_ms, end_ms, ..
+        } => (start_ms < end_ms)
+            .then_some("trim")
+            .ok_or(PlanIssue::BadRange),
+        Op::Overlay { .. } => Ok("overlay"),
+        Op::Audio { volume_pct, .. } => (*volume_pct <= 400)
+            .then_some("audio")
+            .ok_or(PlanIssue::BadValue("volume")),
+        Op::Text { text, font } => (text.chars().count() <= 2000 && !font.contains(['/', '\\']))
+            .then_some("text")
+            .ok_or(PlanIssue::BadValue("text/font")),
+    }
 }
 
 /// Disk/RAM guard: refuse to start when free space is below the estimate plus safety margin.

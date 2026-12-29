@@ -15,6 +15,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+lumina-desktop-config = { path = "../helpers/config" }
+toml = "1"
 png = "0.18"
 lumina-veyra-store = { path = "../crates/store" }
 tauri = { version = "2", features = [] }
@@ -35,7 +37,6 @@ wry = { version = "0.58.2", default-features = false, features = ["os-webview", 
 tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
 url = "2"
 sysinfo = { version = "0.37", default-features = false, features = ["system", "disk", "user"] }
-tauri-plugin-shell = "=2.3.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"

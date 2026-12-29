@@ -62,7 +62,7 @@ export function ClickableImage({
         alt={alt}
         width={width}
         height={height}
-        style={width && height ? { aspectRatio: `${width} / ${height}` } : undefined}
+        {...(width && height && { style: { aspectRatio: `${width} / ${height}` } })}
         decoding="async"
         onLoad={() => setLoaded(true)}
         role="button"
@@ -93,12 +93,7 @@ export function ClickableImage({
             if (event.target === event.currentTarget) close();
           }}
         >
-          <img
-            className="mx-auto block h-auto max-w-full rounded-lg"
-            src={shown}
-            alt={alt}
-            decoding="async"
-          />
+          <img className="mx-auto block h-auto max-w-full rounded-lg" src={shown} alt={alt} decoding="async" />
           <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
             <button type="button" className={viewerButton} onClick={() => run(() => saveImage(src), 'Đã tải ảnh về.')}>
               Tải về

@@ -106,8 +106,13 @@ export function useMessengerController(): ChannelController {
         .map((slot) => {
           const cached = me.lists[slot.slot];
           // A slot can be reused after another login. Never show the previous account's threads.
-          const list = cached && (!slot.id || !cached.account.id || slot.id === cached.account.id) ? cached : undefined;
-          const account = list?.account ?? { id: slot.id ?? undefined, name: slot.name, hasAvatar: !!slot.avatar, avatar: slot.avatar };
+          const list = cached && (!slot.id || !cached.account.id || slot.id === cached.account.id) ? cached : null;
+          const account = list?.account ?? {
+            ...(slot.id && { id: slot.id }),
+            name: slot.name,
+            hasAvatar: !!slot.avatar,
+            avatar: slot.avatar,
+          };
           return {
             slot: slot.slot,
             key: account.id || slot.id || slot.slot,
@@ -161,6 +166,17 @@ export function useMessengerController(): ChannelController {
   // until its preview changes.
   const stamps = useRef<Map<string, { sig: string; ts: number }>>(new Map(Object.entries(loadStamps())));
   const latest = useRef(new Map<string, LastMessage>());
+  function threadTimestamp(thread: PersonalEntry['threads'][number], known: boolean, seen: number) {
+    if (thread.hasTime !== false) return seen - thread.ageSeconds * 1000;
+    return known ? seen : 0;
+  }
+  function threadProfile(thread: PersonalEntry['threads'][number]) {
+    return {
+      ...(thread.group ? { group: true } : {}),
+      ...(thread.group && thread.members ? { members: thread.members } : {}),
+      ...(thread.avatar ? { avatar: thread.avatar } : {}),
+    };
+  }
   const personalThreads = useMemo<ChannelThread[]>(() => {
     let changed = false;
     const list = personalEntries.flatMap((entry) => {
@@ -177,7 +193,7 @@ export function useMessengerController(): ChannelController {
           known = stamps.current.get(key);
         let ts = known?.ts ?? 0;
         if (!known || known.sig !== sig) {
-          ts = thread.hasTime === false ? (known ? entry.seen : 0) : entry.seen - thread.ageSeconds * 1000;
+          ts = threadTimestamp(thread, known?.ts != null, entry.seen);
           stamps.current.set(key, { sig, ts });
           changed = true;
         }
@@ -186,10 +202,9 @@ export function useMessengerController(): ChannelController {
           accountId,
           localAccount: owner,
           facebookProfile: thread.profile,
-          ...(thread.group ? { group: true } : {}),
-          ...(thread.group && thread.members ? { members: thread.members } : {}),
+          ...threadProfile(thread),
           name: thread.name,
-          ...(thread.avatar ? { avatar: thread.avatar } : {}),
+
           preview: last?.preview ?? thread.preview,
           timestamp: last?.timestamp ?? ts,
           stranger: thread.firstRequest === true && thread.replied !== true,
@@ -214,6 +229,27 @@ export function useMessengerController(): ChannelController {
     }
     return names;
   }, [conversations]);
+  function appendOutgoing(out: Record<string, ChannelMessage[]>) {
+    const pending = me.outgoing;
+    const pendingEntry = pending && personalEntries.find((entry) => entry.slot === pending.slot);
+    if (pending && pendingEntry) {
+      out[messageKey(personalAccountId(pendingEntry.key), pending.id)]?.push({
+        id: `local-${pending.at}`,
+        sender: 'Bạn',
+        self: true,
+        text: pending.text,
+        timestamp: String(pending.at),
+        delivery: pending.failed ? 'failed' : 'sending',
+      });
+    }
+  }
+  function appendPageMessages(out: Record<string, ChannelMessage[]>) {
+    for (const [key, list] of Object.entries(messages)) {
+      const [pageId, conversationId] = key.split('|') as [string, string];
+      const name = participantNames.get(messageKey(pageId, conversationId)) ?? '';
+      out[messageKey(pageId, conversationId)] = list.map((message) => toChannelMessage(message, name));
+    }
+  }
   const mapped = useMemo(() => {
     const out: Record<string, ChannelMessage[]> = {};
     for (const entry of personalEntries) {
@@ -264,46 +300,52 @@ export function useMessengerController(): ChannelController {
         }
       }
     }
-    const pending = me.outgoing;
-    const pendingEntry = pending && personalEntries.find((entry) => entry.slot === pending.slot);
-    if (pending && pendingEntry) {
-      out[messageKey(personalAccountId(pendingEntry.key), pending.id)]?.push({
-        id: `local-${pending.at}`,
-        sender: 'Bạn',
-        self: true,
-        text: pending.text,
-        timestamp: String(pending.at),
-        delivery: pending.failed ? 'failed' : 'sending',
-      });
-    }
-    for (const [key, list] of Object.entries(messages)) {
-      const [pageId, conversationId] = key.split('|') as [string, string];
-      const name = participantNames.get(messageKey(pageId, conversationId)) ?? '';
-      out[messageKey(pageId, conversationId)] = list.map((message) => toChannelMessage(message, name));
-    }
+    appendOutgoing(out);
+    appendPageMessages(out);
     return out;
   }, [messages, participantNames, personalEntries, me.chat, me.outgoing, me.history]);
-  const open =
-    selectedAccountId && openConversationId ? messages[`${selectedAccountId}|${openConversationId}`] : undefined;
+  const open = selectedAccountId && openConversationId ? messages[`${selectedAccountId}|${openConversationId}`] : null;
   const replyState = replyWindow(open ?? [], Date.now());
   const expired = !replyState.open;
   const baseCanSend = accounts.length > 0 && !expired && !(selectedAccountId && invalid[selectedAccountId]);
   const anyInvalid = accounts.some((account) => invalid[account.id]);
+  function loadingThread() {
+    const personal = me.loading && personalEntries.find((entry) => entry.slot === me.loading?.slot);
+    if (personal && me.loading) return messageKey(personalAccountId(personal.key), me.loading.id);
+    return loadingMessages && selectedAccountId && openConversationId
+      ? messageKey(selectedAccountId, openConversationId)
+      : null;
+  }
+  function acknowledgePersonal(accountId: string | null, threadId?: string | null) {
+    for (const entry of personalByAccount(accountId))
+      ack(
+        ownerOf(entry),
+        entry.threads.filter((thread) => thread.unread && (!threadId || thread.id === threadId)).map(personalSig),
+      );
+  }
+  function acknowledgePages(accountId: string | null, threadId?: string | null) {
+    for (const account of accounts)
+      if (accountId === null || accountId === account.id)
+        ack(
+          account.id,
+          (conversations[account.id] ?? [])
+            .filter(
+              (conversation) => (conversation.unreadCount ?? 0) > 0 && (!threadId || conversation.id === threadId),
+            )
+            .map(pageSig),
+        );
+  }
+  function connectionStatus(): ChannelController['status'] {
+    if (connecting) return 'connecting';
+    if (!accounts.length && hasPersonal) return 'connected';
+    if ((!accounts.length && error) || anyInvalid || (error && !Object.keys(conversations).length)) return 'error';
+    return accounts.length ? 'connected' : 'disconnected';
+  }
   return {
     strangerTab: true,
     channel: 'messenger',
     label: 'Messenger',
-    status: connecting
-      ? 'connecting'
-      : hasPersonal && !accounts.length
-        ? 'connected'
-        : error && !accounts.length
-          ? 'error'
-          : anyInvalid || (error && Object.keys(conversations).length === 0)
-            ? 'error'
-            : accounts.length
-              ? 'connected'
-              : 'disconnected',
+    status: connectionStatus(),
     error: anyInvalid && !error ? 'Token fanpage không còn hiệu lực. Hãy kết nối lại fanpage.' : (error ?? me.error),
     accounts: [
       ...accounts.map((account) => ({
@@ -314,31 +356,21 @@ export function useMessengerController(): ChannelController {
           .filter((conversation) => !isAcked(account.id, pageSig(conversation)))
           .reduce((count, conversation) => count + Math.max(conversation.unreadCount ?? 0, 0), 0),
       })),
-      ...personalEntries
-        .map((entry) => ({
-          id: personalAccountId(entry.key),
-          backgroundId: personalOwnerFor(entry.account.id, entry.slot),
-          unread: entry.threads.filter((thread) => thread.unread && !isAcked(ownerOf(entry), personalSig(thread)))
-            .length,
-          name: entry.account.name || 'Messenger cá nhân',
-          ...(entry.account.avatar ? { avatar: entry.account.avatar } : {}),
-          connected: true,
-          listState: me.listStates[entry.slot] === 'error' ? 'error' : entry.loaded ? 'ready' : 'loading',
-        })),
+      ...personalEntries.map((entry) => ({
+        id: personalAccountId(entry.key),
+        backgroundId: personalOwnerFor(entry.account.id, entry.slot),
+        unread: entry.threads.filter((thread) => thread.unread && !isAcked(ownerOf(entry), personalSig(thread))).length,
+        name: entry.account.name || 'Messenger cá nhân',
+        ...(entry.account.avatar ? { avatar: entry.account.avatar } : {}),
+        connected: true,
+        listState: me.listStates[entry.slot] === 'error' ? 'error' : entry.loaded ? 'ready' : 'loading',
+      })),
     ],
     threads: [...threads, ...personalThreads],
     messages: mapped,
-    loadingThread:
-      me.loading && personalEntries.some((entry) => entry.slot === me.loading!.slot)
-        ? messageKey(
-            personalAccountId(personalEntries.find((entry) => entry.slot === me.loading!.slot)!.key),
-            me.loading.id,
-          )
-        : loadingMessages && selectedAccountId && openConversationId
-          ? messageKey(selectedAccountId, openConversationId)
-          : null,
+    loadingThread: loadingThread(),
     isLoadingThread: (accountId, threadId) => {
-      const entry = isPersonalAccountId(accountId) ? entryFor(accountId) : undefined;
+      const entry = isPersonalAccountId(accountId) ? entryFor(accountId) : null;
       if (!entry) return loadingMessages && accountId === selectedAccountId && threadId === openConversationId;
       const key = historyKey(entry.slot, threadId);
       return (me.loading?.slot === entry.slot && me.loading.id === threadId) || me.historyState[key] !== 'done';
@@ -357,19 +389,24 @@ export function useMessengerController(): ChannelController {
         return result === 'ok' ? null : UNSEND_ERRORS[result];
       },
     },
-    canSendTo: (accountId) => (isPersonalAccountId(accountId) ? !!entryFor(accountId) && messagingEnabled(entryFor(accountId)!.slot) : baseCanSend),
+    canSendTo: (accountId) =>
+      isPersonalAccountId(accountId)
+        ? !!entryFor(accountId) && messagingEnabled(entryFor(accountId)!.slot)
+        : baseCanSend,
     restoreForm: (accountId) => {
-      const entry = isPersonalAccountId(accountId) ? entryFor(accountId) : undefined;
+      const entry = isPersonalAccountId(accountId) ? entryFor(accountId) : null;
       return entry ? <MessengerPinForm slot={entry.slot} /> : null;
     },
     canSend: baseCanSend,
     canSendThread: (accountId, threadId) =>
       (isPersonalAccountId(accountId) && !!entryFor(accountId) && messagingEnabled(entryFor(accountId)!.slot)) ||
-      (!isPersonalAccountId(accountId) && !invalid[accountId] && replyWindow(messages[accountId + '|' + threadId] ?? [], Date.now()).open),
+      (!isPersonalAccountId(accountId) &&
+        !invalid[accountId] &&
+        replyWindow(messages[accountId + '|' + threadId] ?? [], Date.now()).open),
     composeHint: expired
       ? 'Đã quá 24 giờ kể từ tin nhắn cuối của khách: Meta không cho phép trả lời. Chỉ xem được.'
       : `Chỉ trả lời được trong 24 giờ kể từ tin nhắn cuối của khách.`,
-    refresh: () => Promise.all([refreshAllConversations({ manual: true }), me.refresh()]).then(() => undefined),
+    refresh: () => Promise.all([refreshAllConversations({ manual: true }), me.refresh()]).then(() => {}),
     openThread: (accountId, threadId) => {
       if (isPersonalAccountId(accountId)) {
         const entry = entryFor(accountId);
@@ -384,32 +421,23 @@ export function useMessengerController(): ChannelController {
       return openMessengerConversation(threadId, accountId);
     },
     markSeen: (accountId, threadId) => {
-      for (const entry of personalByAccount(accountId))
-        ack(
-          ownerOf(entry),
-          entry.threads.filter((thread) => thread.unread && (!threadId || thread.id === threadId)).map(personalSig),
-        );
-      for (const account of accounts)
-        if (accountId === null || accountId === account.id)
-          ack(
-            account.id,
-            (conversations[account.id] ?? [])
-              .filter(
-                (conversation) => (conversation.unreadCount ?? 0) > 0 && (!threadId || conversation.id === threadId),
-              )
-              .map(pageSig),
-          );
+      acknowledgePersonal(accountId, threadId);
+      acknowledgePages(accountId, threadId);
     },
     send: (accountId, threadId, text, _html, typing, replyTo) => {
       if (isPersonalAccountId(accountId)) {
         const entry = entryFor(accountId);
-        return entry && messagingEnabled(entry.slot) ? me.send(entry.slot, threadId, text, typing, replyTo) : Promise.resolve(false);
+        return entry && messagingEnabled(entry.slot)
+          ? me.send(entry.slot, threadId, text, typing, replyTo)
+          : Promise.resolve(false);
       }
       const conversation = conversations[accountId]?.find((conversation) => conversation.id === threadId);
       return conversation ? sendMessengerText(conversation, text, accountId) : Promise.resolve(false);
     },
     sendFile: (accountId, threadId, file) =>
-      entryFor(accountId) && messagingEnabled(entryFor(accountId)!.slot) ? me.sendFile(entryFor(accountId)!.slot, threadId, file) : Promise.resolve(false),
+      entryFor(accountId) && messagingEnabled(entryFor(accountId)!.slot)
+        ? me.sendFile(entryFor(accountId)!.slot, threadId, file)
+        : Promise.resolve(false),
     removeAccount: async (accountId) => {
       if (isPersonalAccountId(accountId)) return;
       const name = accounts.find((account) => account.id === accountId)?.name || accountId;

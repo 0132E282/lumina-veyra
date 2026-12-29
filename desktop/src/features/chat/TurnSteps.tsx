@@ -10,7 +10,7 @@ export function TurnSteps({ steps: all, running }: { steps: string[]; running: b
   // “Suy nghĩ, viết” không cần kể, kể cả lúc đang chạy (đã có ba chấm chờ): chỉ hiện khi có việc đáng xem.
   if (!steps.length || steps.every((step) => ROUTINE.test(step))) return null;
   return (
-    <details className="group mb-2.5 text-sm text-(--muted)" open={running || undefined}>
+    <details className="group mb-2.5 text-sm text-(--muted)" open={running}>
       <summary className="flex w-fit cursor-pointer list-none items-center gap-2 transition-colors hover:text-(--ink) [&::-webkit-details-marker]:hidden">
         <Icon name="tasks" size={16} />
         <span className={running ? 'animate-pulse' : ''}>

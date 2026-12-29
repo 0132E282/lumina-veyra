@@ -1,3 +1,4 @@
+import { appConfig } from '../../shared/config.ts';
 import {
   sortConversations,
   sortMessages,
@@ -7,7 +8,7 @@ import {
 } from '@/features/discord/helpers.mjs';
 import { createChannelPolling } from '@/features/inbox/channelPolling';
 import { createStore } from '@/store/createStore';
-import { invoke as cliInvoke, listen } from '@/features/ai/cliBridge';
+import { invoke as cliInvoke, listen } from '@/shared/cliBridge';
 import { isTauri } from '@tauri-apps/api/core';
 
 // Source of truth is Discord: accounts, channels and messages are only mirrored here.
@@ -42,8 +43,6 @@ type Model = {
   error: string | null;
 };
 
-const LIST_MS = 60_000; // reading the native snapshot is local and cheap
-const OPEN_MS = 8_000;
 const PERSONAL_NAME = 'Discord cá nhân';
 const DESKTOP_ONLY = 'Kết nối Discord cần ứng dụng Lumina desktop.';
 const modelStore = createStore<Model>('discord', {
@@ -116,27 +115,34 @@ export async function loadDiscordAccounts() {
   update({ accountsLoaded: true });
 }
 
-/** Personal accounts are signed-in windows the native side owns: list the ones that are signed in now, and drop the data of the ones that left. */
-function applyPersonalAccounts(slots: DiscordSlot[]) {
-  const personal = slots
+function connectedAccounts(slots: DiscordSlot[]) {
+  return slots
     .filter((slot) => slot.connected)
     .map((slot): DiscordAccount => ({
       id: slot.slot,
       name: slot.name || PERSONAL_NAME,
       ...(slot.avatar ? { avatar: slot.avatar } : {}),
     }));
+}
+
+function sameAccountSlots(slots: DiscordSlot[], current: DiscordSlot[]) {
+  return (
+    current.length === slots.length &&
+    current.every(
+      (slot, index) =>
+        slot.slot === slots[index]?.slot &&
+        slot.name === slots[index]?.name &&
+        slot.avatar === slots[index]?.avatar &&
+        slot.connected === slots[index]?.connected,
+    )
+  );
+}
+
+/** Personal accounts are signed-in windows the native side owns: list the ones that are signed in now, and drop the data of the ones that left. */
+function applyPersonalAccounts(slots: DiscordSlot[]) {
+  const personal = connectedAccounts(slots);
   const previous = modelStore.get().accounts;
-  const sameSlots =
-    modelStore.get().slots.length === slots.length &&
-    modelStore
-      .get()
-      .slots.every(
-        (slot, index) =>
-          slot.slot === slots[index]?.slot &&
-          slot.name === slots[index]?.name &&
-          slot.avatar === slots[index]?.avatar &&
-          slot.connected === slots[index]?.connected,
-      );
+  const sameSlots = sameAccountSlots(slots, modelStore.get().slots);
   if (
     previous.length === personal.length &&
     previous.every(
@@ -149,9 +155,8 @@ function applyPersonalAccounts(slots: DiscordSlot[]) {
     if (!sameSlots) update({ slots });
     return;
   }
-  const gone = previous
-    .filter((account) => !personal.some((entry) => entry.id === account.id))
-    .map((account) => account.id);
+  const ids = new Set(personal.map((entry) => entry.id));
+  const gone = previous.flatMap((account) => (ids.has(account.id) ? [] : [account.id]));
   update({ ...withoutAccounts(gone), slots, accounts: personal });
 }
 
@@ -210,8 +215,9 @@ export async function forgetDiscord(accountId: string) {
   try {
     await call<void>('logout_discord_personal', { slot: accountId });
   } catch (failure) {
-    update({ error: errorText(failure) });
-    return;
+    const message = errorText(failure);
+    update({ error: message });
+    throw new Error(message);
   }
   update({
     ...withoutAccounts([accountId]),
@@ -273,14 +279,23 @@ export async function refreshDiscordConversations(options: { manual?: boolean; a
 export const refreshAllDiscord = (options: { manual?: boolean } = {}) =>
   Promise.all(
     modelStore.get().accounts.map((account) => refreshDiscordConversations({ ...options, accountId: account.id })),
-  ).then(() => undefined);
+  ).then(() => {});
 
 const messagesBusy = new Set<string>();
+function beginMessageLoad(key: string, quiet: boolean) {
+  messagesBusy.add(key);
+  if (!quiet && !modelStore.get().messages[key]) update({ loadingKey: key });
+}
+
+function finishMessageLoad(key: string) {
+  messagesBusy.delete(key);
+  if (modelStore.get().loadingKey === key) update({ loadingKey: null });
+}
+
 async function loadMessages(accountId: string, conversationId: string, quiet: boolean, retries = 0): Promise<void> {
   const key = threadKey(accountId, conversationId);
   if (messagesBusy.has(key)) return;
-  messagesBusy.add(key);
-  if (!quiet && !modelStore.get().messages[key]) update({ loadingKey: key });
+  beginMessageLoad(key, quiet);
   try {
     // The page may still be switching conversations: keep what is shown until it reports this one.
     const chat = await call<{
@@ -320,8 +335,7 @@ async function loadMessages(accountId: string, conversationId: string, quiet: bo
   } catch (failure) {
     failed(errorText(failure));
   } finally {
-    messagesBusy.delete(key);
-    if (modelStore.get().loadingKey === key) update({ loadingKey: null });
+    finishMessageLoad(key);
   }
 }
 
@@ -478,8 +492,7 @@ export async function sendDiscordText(accountId: string, conversationId: string,
 // Polling runs only while at least one controller consumer is mounted (reference counted). Overlap is prevented by the busy sets.
 /** Returns the release function. */
 export const acquireDiscordPolling = createChannelPolling({
-  listMs: LIST_MS,
-  openMs: OPEN_MS,
+  ...appConfig.inbox.polling.discord,
   refreshList: refreshAllDiscord,
   refreshOpen: function refreshOpenMessages() {
     const open = modelStore.get().open;

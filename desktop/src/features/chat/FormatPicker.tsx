@@ -51,11 +51,13 @@ export function FormatPicker({
   compact?: boolean;
   confirmDisabled?: boolean;
 }) {
-  const c = compact ? chipSm : chip;
-  const row = compact ? 'grid gap-1.5' : chipRow;
+  const layout = compact
+    ? { chip: chipSm, options: 'grid gap-1.5 grid-cols-3', times: 'grid gap-1.5 grid-cols-5' }
+    : { chip, options: chipRow, times: chipRow };
+  const c = layout.chip;
   const types = Object.keys(VIDEO_TYPE_LABELS) as VideoType[];
   const ratios = (
-    <div className={row + (compact ? ' grid-cols-3' : '')}>
+    <div className={layout.options}>
       {RATIOS.map((ratio) => (
         <button
           key={ratio}
@@ -70,7 +72,7 @@ export function FormatPicker({
     </div>
   );
   const kinds = (
-    <div className={row + (compact ? ' grid-cols-3' : '')}>
+    <div className={layout.options}>
       {types.map((type) => (
         <button
           key={type}
@@ -86,7 +88,7 @@ export function FormatPicker({
     </div>
   );
   const times = (
-    <div className={row + (compact ? ' grid-cols-5' : '')}>
+    <div className={layout.times}>
       {DURATIONS.map((duration) => (
         <button
           key={duration}

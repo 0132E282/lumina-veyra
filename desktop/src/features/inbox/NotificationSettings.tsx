@@ -60,13 +60,14 @@ export function NotificationSettings() {
   const [testFeedback, setTestFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const [sendingTest, setSendingTest] = useState(false);
   // Sound per platform: follow the general setting, or force it on or off for that platform.
-  const [sounds, setSounds] = useState<Record<string, boolean | undefined>>(() =>
-    Object.fromEntries(PLATFORMS.map((platform) => [platform.scope, accountNotice(platform.scope).sound])),
+  const [sounds, setSounds] = useState<Record<string, boolean | null>>(() =>
+    Object.fromEntries(PLATFORMS.map((platform) => [platform.scope, accountNotice(platform.scope).sound ?? null])),
   );
   const pickSound = (scope: string, value: string) => {
-    const sound = value === 'on' ? true : value === 'off' ? false : undefined;
+    const sound = value === 'on' ? true : value === 'off' ? false : null;
     setFailure('');
-    void saveAccountNotice(scope, { ...accountNotice(scope), sound }).then(
+    const { sound: _storedSound, ...notice } = accountNotice(scope);
+    void saveAccountNotice(scope, { ...notice, ...(sound !== null && { sound }) }).then(
       () => setSounds((previous) => ({ ...previous, [scope]: sound })),
       () => setFailure('Không lưu được cài đặt âm thanh.'),
     );
@@ -99,6 +100,116 @@ export function NotificationSettings() {
       setSendingTest(false);
     }
   };
+  function renderTestNotification() {
+    return (
+      <div className="mt-4 rounded-[14px] border border-[#dfe5ee] px-4 py-3 dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <span>
+            <strong>Kiểm tra thông báo desktop</strong>
+            <small className="mt-[5px] block text-[13px] text-[#64748b] dark:text-(--muted)">
+              Gửi một thông báo mẫu để kiểm tra quyền thông báo của ứng dụng.
+            </small>
+          </span>
+          <button
+            type="button"
+            className="inline-flex cursor-pointer items-center rounded-lg border border-[#d0d5dd] bg-transparent px-3 py-2 text-sm font-medium text-(--ink) hover:bg-[#f6f8fb] disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-white/5"
+            disabled={!isTauri() || sendingTest}
+            aria-busy={sendingTest}
+            onClick={() => void sendTestNotification()}
+          >
+            {sendingTest ? 'Đang gửi…' : 'Gửi thông báo thử'}
+          </button>
+        </div>
+        {!isTauri() ? (
+          <p className="mt-2 mb-0 text-sm text-[#687386] dark:text-(--muted)" role="status">
+            Thông báo thử chỉ dùng được trong ứng dụng desktop Lumina Veyra.
+          </p>
+        ) : testFeedback ? (
+          <p
+            className={`mt-2 mb-0 text-sm ${testFeedback.kind === 'error' ? 'text-(--danger)' : 'text-(--muted)'}`}
+            role={testFeedback.kind === 'error' ? 'alert' : 'status'}
+            aria-live="polite"
+          >
+            {testFeedback.message}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+  function renderPlatformSettings() {
+    return (
+      tab !== 'general' && (
+        <>
+          <p className="mt-6 mb-3.5 text-sm text-[#687386] dark:text-(--muted)">
+            Tắt hẳn thông báo của một nền tảng; công tắc "Thông báo tin nhắn" ở trên mà tắt thì tắt tất cả. Chỉ áp dụng
+            trong Lumina, không đổi gì trên nền tảng.
+          </p>
+          <div className="rounded-[14px] border border-[#dfe5ee] dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)">
+            {PLATFORMS.filter((platform) => platform.scope === tab).map((platform) => {
+              const platformOn = !muted.includes(platform.scope);
+              return (
+                <div key={platform.scope}>
+                  <label className={option}>
+                    <span className="flex items-center gap-3">
+                      <img className="size-7 flex-none object-contain" src={platform.logo} alt="" />
+                      <span>
+                        <strong>{platform.name}</strong>
+                        <small>{platform.note}</small>
+                      </span>
+                    </span>
+                    <input
+                      className={toggle}
+                      type="checkbox"
+                      role="switch"
+                      aria-label={`Thông báo ${platform.name}`}
+                      checked={platformOn}
+                      disabled={settings.doNotDisturb}
+                      onChange={(event) => flip(platform.scope, event.target.checked)}
+                    />
+                  </label>
+                  <label className={option + ' pl-16!'} htmlFor={`sound-${platform.scope}`}>
+                    <span>
+                      <strong>Âm thanh báo</strong>
+                      <small>Chuông khi có tin mới từ {platform.name}.</small>
+                    </span>
+                    <Select
+                      id={`sound-${platform.scope}`}
+                      value={sounds[platform.scope] == null ? 'default' : sounds[platform.scope] ? 'on' : 'off'}
+                      disabled={
+                        settings.doNotDisturb || !platformOn || (!settings.sound && sounds[platform.scope] == null)
+                      }
+                      onChange={(event) => pickSound(platform.scope, event.target.value)}
+                    >
+                      <option value="default">Theo cài đặt chung ({settings.sound ? 'bật' : 'tắt'})</option>
+                      <option value="on">Luôn bật</option>
+                      <option value="off">Luôn tắt</option>
+                    </Select>
+                  </label>
+                  {platform.personal && (
+                    <label className={option + ' pl-16!'}>
+                      <span>
+                        <strong>{platform.personal.name}</strong>
+                        <small>{platform.personal.note}</small>
+                      </span>
+                      <input
+                        className={toggle}
+                        type="checkbox"
+                        role="switch"
+                        aria-label={`Thông báo ${platform.personal.name}`}
+                        checked={platformOn && !muted.includes(platform.personal.scope)}
+                        disabled={settings.doNotDisturb || !platformOn}
+                        onChange={(event) => flip(platform.personal!.scope, event.target.checked)}
+                      />
+                    </label>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )
+    );
+  }
   return (
     <section className="mx-auto max-w-[780px]" aria-labelledby="notifications-title">
       <h1 className="mx-0 mt-0 mb-1 text-xl text-(--ink)" id="notifications-title">
@@ -206,112 +317,10 @@ export function NotificationSettings() {
                 </Select>
               </label>
             </div>
-            <div className="mt-4 rounded-[14px] border border-[#dfe5ee] px-4 py-3 dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <span>
-                  <strong>Kiểm tra thông báo desktop</strong>
-                  <small className="mt-[5px] block text-[13px] text-[#64748b] dark:text-(--muted)">
-                    Gửi một thông báo mẫu để kiểm tra quyền thông báo của ứng dụng.
-                  </small>
-                </span>
-                <button
-                  type="button"
-                  className="inline-flex cursor-pointer items-center rounded-lg border border-[#d0d5dd] bg-transparent px-3 py-2 text-sm font-medium text-(--ink) hover:bg-[#f6f8fb] disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-white/5"
-                  disabled={!isTauri() || sendingTest}
-                  aria-busy={sendingTest}
-                  onClick={() => void sendTestNotification()}
-                >
-                  {sendingTest ? 'Đang gửi…' : 'Gửi thông báo thử'}
-                </button>
-              </div>
-              {!isTauri() ? (
-                <p className="mt-2 mb-0 text-sm text-[#687386] dark:text-(--muted)" role="status">
-                  Thông báo thử chỉ dùng được trong ứng dụng desktop Lumina Veyra.
-                </p>
-              ) : testFeedback ? (
-                <p
-                  className={`mt-2 mb-0 text-sm ${testFeedback.kind === 'error' ? 'text-(--danger)' : 'text-(--muted)'}`}
-                  role={testFeedback.kind === 'error' ? 'alert' : 'status'}
-                  aria-live="polite"
-                >
-                  {testFeedback.message}
-                </p>
-              ) : null}
-            </div>
+            {renderTestNotification()}
           </>
         )}
-        {tab !== 'general' && (
-          <>
-            <p className="mt-6 mb-3.5 text-sm text-[#687386] dark:text-(--muted)">
-              Tắt hẳn thông báo của một nền tảng; công tắc "Thông báo tin nhắn" ở trên mà tắt thì tắt tất cả. Chỉ áp
-              dụng trong Lumina, không đổi gì trên nền tảng.
-            </p>
-            <div className="rounded-[14px] border border-[#dfe5ee] dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)">
-              {PLATFORMS.filter((platform) => platform.scope === tab).map((platform) => {
-                const platformOn = !muted.includes(platform.scope);
-                return (
-                  <div key={platform.scope}>
-                    <label className={option}>
-                      <span className="flex items-center gap-3">
-                        <img className="size-7 flex-none object-contain" src={platform.logo} alt="" />
-                        <span>
-                          <strong>{platform.name}</strong>
-                          <small>{platform.note}</small>
-                        </span>
-                      </span>
-                      <input
-                        className={toggle}
-                        type="checkbox"
-                        role="switch"
-                        aria-label={`Thông báo ${platform.name}`}
-                        checked={platformOn}
-                        disabled={settings.doNotDisturb}
-                        onChange={(event) => flip(platform.scope, event.target.checked)}
-                      />
-                    </label>
-                    <label className={option + ' pl-16!'} htmlFor={`sound-${platform.scope}`}>
-                      <span>
-                        <strong>Âm thanh báo</strong>
-                        <small>Chuông khi có tin mới từ {platform.name}.</small>
-                      </span>
-                      <Select
-                        id={`sound-${platform.scope}`}
-                        value={sounds[platform.scope] === undefined ? 'default' : sounds[platform.scope] ? 'on' : 'off'}
-                        disabled={
-                          settings.doNotDisturb ||
-                          !platformOn ||
-                          (!settings.sound && sounds[platform.scope] === undefined)
-                        }
-                        onChange={(event) => pickSound(platform.scope, event.target.value)}
-                      >
-                        <option value="default">Theo cài đặt chung ({settings.sound ? 'bật' : 'tắt'})</option>
-                        <option value="on">Luôn bật</option>
-                        <option value="off">Luôn tắt</option>
-                      </Select>
-                    </label>
-                    {platform.personal && (
-                      <label className={option + ' pl-16!'}>
-                        <span>
-                          <strong>{platform.personal.name}</strong>
-                          <small>{platform.personal.note}</small>
-                        </span>
-                        <input
-                          className={toggle}
-                          type="checkbox"
-                          role="switch"
-                          aria-label={`Thông báo ${platform.personal.name}`}
-                          checked={platformOn && !muted.includes(platform.personal.scope)}
-                          disabled={settings.doNotDisturb || !platformOn}
-                          onChange={(event) => flip(platform.personal!.scope, event.target.checked)}
-                        />
-                      </label>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
+        {renderPlatformSettings()}
         {failure && (
           <p className="mt-3 text-sm text-(--danger)" role="alert">
             {failure}

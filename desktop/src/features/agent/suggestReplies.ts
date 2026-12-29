@@ -38,19 +38,14 @@ export function aiSourceLabel(): string | null {
   const ai = getAiState();
   const option = modelOption(ai.model);
   if (isModelReady(ai.providers, option) && option) {
-    const detail = option.model ? option.label : '';
-    switch (option.provider) {
-      case 'claude':
-        return option.label;
-      case 'codex':
-        return detail ? `ChatGPT · ${detail}` : 'ChatGPT';
-      case 'anthropic':
-        return `Claude API · ${option.label}`;
-      case 'openai':
-        return `ChatGPT API · ${option.label}`;
-      default:
-        return option.label;
-    }
+    const names = {
+      claude: option.label,
+      codex: option.model ? `ChatGPT · ${option.label}` : 'ChatGPT',
+      anthropic: `Claude API · ${option.label}`,
+      openai: `ChatGPT API · ${option.label}`,
+      google: option.label,
+    };
+    return names[option.provider];
   }
   return getBrowserGoogleKey() ? 'Gemini' : null;
 }
@@ -65,14 +60,18 @@ export async function askModel(prompt: string, signal: AbortSignal, web = false)
   if (!option || !ready) throw new Error('Chưa kết nối AI. Kết nối ở Cài đặt.');
   const requestId = crypto.randomUUID();
   await startChat(requestId, option, ai.effort, prompt, [], web);
+  return waitForAnswer(requestId, signal);
+}
+
+async function waitForAnswer(requestId: string, signal: AbortSignal): Promise<string> {
   const started = Date.now();
   for (;;) {
     if (signal.aborted) {
-      void cancelChat(requestId).catch(() => undefined);
+      void cancelChat(requestId).catch(() => {});
       throw new Error('Đã hủy.');
     }
     if (Date.now() - started > MAX_WAIT_MS) {
-      void cancelChat(requestId).catch(() => undefined);
+      void cancelChat(requestId).catch(() => {});
       throw new Error('AI trả lời quá lâu. Thử lại sau.');
     }
     const poll = await pollChat(requestId);
@@ -90,7 +89,7 @@ export async function askModel(prompt: string, signal: AbortSignal, web = false)
 export async function suggestReplies(
   request: ReplyRequest,
   signal: AbortSignal,
-  quoted: { sender: string; text: string } | null | undefined,
+  quoted: { sender: string; text: string } | null = null,
   ctx: VeyraThreadContext | null,
   /** Các phương án đã hiện: AI được nhờ đề xuất cách viết khác. */
   previous: readonly string[] = [],

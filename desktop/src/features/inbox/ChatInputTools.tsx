@@ -151,14 +151,14 @@ export function ChatInputTools({
       setError('Nhập liên kết http hoặc https hợp lệ.');
     }
   }
-  return (
-    <div className="relative flex items-center gap-2.5 group-has-[[data-media-hints]]/toolbar:static dark:bg-(--surface) dark:text-(--ink)">
+  function renderComposeButtons() {
+    return (
       <div data-emoji-wrap className="relative group-has-[[data-media-hints]]/toolbar:static">
         <button
           type="button"
           className={toolButton + ' text-[22px]! text-[#1d2939]!'}
           aria-label="Chọn emoji"
-          title={veyraActive ? 'Kết thúc lệnh Veyra để chọn biểu cảm' : undefined}
+          {...(veyraActive && { title: 'Kết thúc lệnh Veyra để chọn biểu cảm' })}
           aria-expanded={emojiOpen && !veyraActive}
           disabled={disabled || veyraActive}
           onClick={() => {
@@ -178,49 +178,10 @@ export function ChatInputTools({
           />
         )}
       </div>
-      {speechError && (
-        <button
-          type="button"
-          className={speechFeedback + ' min-h-[38px]! cursor-pointer border-0 font-semibold'}
-          onClick={() => report('')}
-        >
-          {speechError} ×
-        </button>
-      )}
-      {listening && (
-        <span role="status" className={speechFeedback}>
-          Đang nghe…
-        </span>
-      )}
-      <VoiceRecorder disabled={!!(disabled || attachDisabled || listening)} />
-      {supportsSpeech && listening && (
-        <button
-          type="button"
-          className={
-            toolButton + ' text-[22px]! text-[#d92d20]! motion-safe:animate-[mic-pulse_1.2s_ease-in-out_infinite]'
-          }
-          aria-label="Dừng ghi âm"
-          aria-pressed
-          title="Dừng nói"
-          disabled={disabled}
-          onClick={toggleMic}
-        >
-          Aa
-        </button>
-      )}
-      <button
-        type="button"
-        className={toolButton + ' text-[22px]! text-[#1d2939]!'}
-        aria-label="Gửi tệp"
-        title={attachTitle}
-        disabled={attachDisabled}
-        onClick={() => {
-          setEmojiOpen(false);
-          onAttach();
-        }}
-      >
-        <Icon name="paperclip" size={20} />
-      </button>
+    );
+  }
+  function renderMoreActions() {
+    return (
       <div ref={more} className="relative">
         <button
           type="button"
@@ -273,7 +234,11 @@ export function ChatInputTools({
           </div>
         )}
       </div>
-      {linkOpen && (
+    );
+  }
+  function renderLinkDialog() {
+    return (
+      linkOpen && (
         <dialog
           ref={dialog}
           className={ui.dialog}
@@ -313,7 +278,57 @@ export function ChatInputTools({
             </button>
           </div>
         </dialog>
+      )
+    );
+  }
+  return (
+    <div className="relative flex items-center gap-2.5 group-has-[[data-media-hints]]/toolbar:static dark:bg-(--surface) dark:text-(--ink)">
+      {renderComposeButtons()}
+      {speechError && (
+        <button
+          type="button"
+          className={speechFeedback + ' min-h-[38px]! cursor-pointer border-0 font-semibold'}
+          onClick={() => report('')}
+        >
+          {speechError} ×
+        </button>
       )}
+      {listening && (
+        <span role="status" className={speechFeedback}>
+          Đang nghe…
+        </span>
+      )}
+      <VoiceRecorder disabled={!!(disabled || attachDisabled || listening)} />
+      {supportsSpeech && listening && (
+        <button
+          type="button"
+          className={
+            toolButton + ' text-[22px]! text-[#d92d20]! motion-safe:animate-[mic-pulse_1.2s_ease-in-out_infinite]'
+          }
+          aria-label="Dừng ghi âm"
+          aria-pressed
+          title="Dừng nói"
+          disabled={disabled}
+          onClick={toggleMic}
+        >
+          Aa
+        </button>
+      )}
+      <button
+        type="button"
+        className={toolButton + ' text-[22px]! text-[#1d2939]!'}
+        aria-label="Gửi tệp"
+        title={attachTitle}
+        disabled={attachDisabled}
+        onClick={() => {
+          setEmojiOpen(false);
+          onAttach();
+        }}
+      >
+        <Icon name="paperclip" size={20} />
+      </button>
+      {renderMoreActions()}
+      {renderLinkDialog()}
     </div>
   );
 }

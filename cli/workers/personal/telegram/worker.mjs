@@ -27,93 +27,80 @@ function prompt(kind) {
     emit({ event: 'auth_prompt', kind });
   });
 }
+function acceptInput(command) {
+  if (!waitInput || command.kind !== waitInput.kind || typeof command.value !== 'string' || command.value.length > 512)
+    throw new Error('NO_AUTH_PROMPT');
+  waitInput.resolve(command.value);
+  waitInput = null;
+  return { accepted: true };
+}
+
+async function connect(nextMode, open) {
+  if (mode) throw new Error('ALREADY_CONNECTED');
+  mode = 'connecting_' + nextMode;
+  const attempt = ++generation;
+  try {
+    const value = await open();
+    if (generation !== attempt) throw new Error('CANCELLED');
+    mode = nextMode;
+    return value;
+  } catch (error) {
+    if (generation === attempt) mode = null;
+    throw error;
+  }
+}
+
+function connected() {
+  if (mode === 'personal') return personal;
+  if (mode === 'bot') return bot;
+  throw new Error('NOT_CONNECTED');
+}
+
+async function disconnect() {
+  generation++;
+  if (waitInput) {
+    waitInput.reject(new Error('CANCELLED'));
+    waitInput = null;
+  }
+  if (mode === 'personal' || mode === 'connecting_personal') await personal.disconnect();
+  else if (mode === 'bot' || mode === 'connecting_bot') bot.disconnect();
+  mode = null;
+  return { disconnected: true };
+}
+
+const operations = {
+  auth_input: acceptInput,
+  connect_personal: (command) => connect('personal', () => personal.connect({
+    apiId: command.apiId,
+    apiHash: command.apiHash,
+    session: command.session,
+    phone: command.phone,
+    requestCode: () => prompt('code'),
+    requestPassword: () => prompt('password'),
+  })),
+  connect_bot: (command) => connect('bot', () => bot.connect(command.token)),
+  dialogs() {
+    const client = connected();
+    return client === bot ? [...bot.chats.values()] : personal.dialogs();
+  },
+  messages(command) {
+    if (mode !== 'personal') throw new Error('NOT_SUPPORTED');
+    return personal.messages(command.threadId);
+  },
+  updates() {
+    if (mode !== 'bot') throw new Error('NOT_SUPPORTED');
+    return bot.updates();
+  },
+  send: (command) => connected().send(command.threadId, command.text),
+  disconnect,
+};
+
 async function handle(command) {
   if (!command || typeof command.id !== 'string' || command.id.length > 128) return;
   const { id, op } = command;
   try {
-    let value;
-    switch (op) {
-      case 'auth_input':
-        if (
-          !waitInput ||
-          command.kind !== waitInput.kind ||
-          typeof command.value !== 'string' ||
-          command.value.length > 512
-        )
-          throw new Error('NO_AUTH_PROMPT');
-        waitInput.resolve(command.value);
-        waitInput = null;
-        value = { accepted: true };
-        break;
-      case 'connect_personal':
-        if (mode) throw new Error('ALREADY_CONNECTED');
-        mode = 'connecting_personal';
-        {
-          const attempt = ++generation;
-          try {
-            value = await personal.connect({
-              apiId: command.apiId,
-              apiHash: command.apiHash,
-              session: command.session,
-              phone: command.phone,
-              requestCode: () => prompt('code'),
-              requestPassword: () => prompt('password'),
-            });
-            if (generation !== attempt) throw new Error('CANCELLED');
-            mode = 'personal';
-          } catch (error) {
-            if (generation === attempt) mode = null;
-            throw error;
-          }
-        }
-        break;
-      case 'connect_bot':
-        if (mode) throw new Error('ALREADY_CONNECTED');
-        mode = 'connecting_bot';
-        {
-          const attempt = ++generation;
-          try {
-            value = await bot.connect(command.token);
-            if (generation !== attempt) throw new Error('CANCELLED');
-            mode = 'bot';
-          } catch (error) {
-            if (generation === attempt) mode = null;
-            throw error;
-          }
-        }
-        break;
-      case 'dialogs':
-        if (mode === 'personal') value = await personal.dialogs();
-        else if (mode === 'bot') value = [...bot.chats.values()];
-        else throw new Error('NOT_CONNECTED');
-        break;
-      case 'messages':
-        if (mode !== 'personal') throw new Error('NOT_SUPPORTED');
-        value = await personal.messages(command.threadId);
-        break;
-      case 'updates':
-        if (mode !== 'bot') throw new Error('NOT_SUPPORTED');
-        value = await bot.updates();
-        break;
-      case 'send':
-        if (mode === 'personal') value = await personal.send(command.threadId, command.text);
-        else if (mode === 'bot') value = await bot.send(command.threadId, command.text);
-        else throw new Error('NOT_CONNECTED');
-        break;
-      case 'disconnect':
-        generation++;
-        if (waitInput) {
-          waitInput.reject(new Error('CANCELLED'));
-          waitInput = null;
-        }
-        if (mode === 'personal' || mode === 'connecting_personal') await personal.disconnect();
-        else if (mode === 'bot' || mode === 'connecting_bot') bot.disconnect();
-        mode = null;
-        value = { disconnected: true };
-        break;
-      default:
-        throw new Error('UNSUPPORTED');
-    }
+    if (typeof op !== 'string' || !Object.hasOwn(operations, op)) throw new Error('UNSUPPORTED');
+    const value = await operations[op](command);
     emit({ id, ok: true, value });
   } catch (error) {
     const safe = new Set([

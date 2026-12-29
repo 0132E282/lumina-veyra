@@ -1,3 +1,6 @@
+import { readToml } from './toml.mjs';
+
+const urls = await readToml(new URL('../configs/urls.toml', import.meta.url));
 import { chromium } from 'playwright-core';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -21,7 +24,7 @@ try {
   const output = await page.evaluate(() => window.__luminaGroupNetwork());
   assert.deepEqual(output, [{ operation: 'GroupsCometListQuery', responses: 2, groups: 2, edges: 2, pageInfo: 2, hasNext: 2 }]);
   assert.ok(!JSON.stringify(output).includes('private'));
-  const reader = (await readFile('src-tauri/src/browser-scripts/facebook-groups.js', 'utf8')).replaceAll('__GROUP_NONCE__', 'test').replaceAll('18000', '200').replaceAll('setTimeout(step, 1000)', 'setTimeout(step, 60)').replace('setTimeout(step, 1500)', 'setTimeout(step, 20)');
+  const reader = (await readFile('src-tauri/src/browser-scripts/facebook-groups.js', 'utf8')).replace('__FACEBOOK_JOINED_GROUPS_URL__', JSON.stringify(urls.facebookJoinedGroups)).replaceAll('__GROUP_NONCE__', 'test').replaceAll('18000', '200').replaceAll('setTimeout(step, 1000)', 'setTimeout(step, 60)').replace('setTimeout(step, 1500)', 'setTimeout(step, 20)');
   const integrated = await browser.newPage();
   await integrated.addInitScript(() => { window.groupReports = []; window.ipc = { postMessage: body => window.groupReports.push(JSON.parse(body)) }; });
   await integrated.addInitScript({ content: source });
@@ -60,7 +63,7 @@ try {
   assert.equal(synced.groups.length, 40);
   assert.equal(synced.groups.find(group => group.id === 'slug-21').source_id, '21');
   assert.match(synced.groups.find(group => group.id === 'slug-21').image, /^data:image\/jpeg;base64,/);
-  assert.equal(synced.groups.find(group => group.id === '22').image, undefined);
+  assert.equal(Object.hasOwn(synced.groups.find(group => group.id === '22'), 'image'), false);
   assert.ok(!JSON.stringify(synced).includes('signature'));
   assert.equal(synced.groups.find(group => group.id === '1').source_id, '1');
   assert.ok(!synced.groups.some(group => group.id === '999'));

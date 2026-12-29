@@ -50,8 +50,8 @@ const pctOf = (value: number, max: number) =>
 
 /** Ngưỡng theo mức dùng: RAM/CPU hơi cao từ 75%/70%, rất cao từ 90%. Ổ đĩa: đầy dần từ 80%, gần hết từ 90%. */
 export function levelFor(kind: 'ram' | 'cpu' | 'disk', pct: number): { level: Level; label: string } {
-  const [warn, danger] = kind === 'cpu' ? [70, 90] : kind === 'ram' ? [75, 90] : [80, 90];
-  if (pct >= danger) return { level: 'danger', label: kind === 'disk' ? 'Gần đầy' : 'Rất cao' };
+  const warn = { cpu: 70, ram: 75, disk: 80 }[kind];
+  if (pct >= 90) return { level: 'danger', label: kind === 'disk' ? 'Gần đầy' : 'Rất cao' };
   if (pct >= warn) return { level: 'warn', label: kind === 'disk' ? 'Đang đầy dần' : 'Hơi cao' };
   return { level: 'ok', label: 'Bình thường' };
 }
@@ -105,7 +105,7 @@ export function Gauge({
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={pct ?? undefined}
+      {...(pct != null && { 'aria-valuenow': pct })}
       aria-valuetext={pct === null ? 'Đang đo' : `${pct}%`}
     >
       <svg viewBox="0 0 100 100" aria-hidden="true">
@@ -168,21 +168,7 @@ export function CpuPanel({ data }: { data: Overview }) {
       </div>
       <div className="flex items-center gap-4">
         <Gauge pct={cpuPct} level={lv.level} label="CPU đang dùng" />
-        <p className={sys.plain}>
-          {cpuPct === null ? (
-            'Đang đo lần đầu, vài giây nữa sẽ có số.'
-          ) : (
-            <>
-              Đang bận <b>{cpuPct}%</b> công suất, tính trung bình trên <b>{data.cpuCores}</b>{' '}
-              <Term hint="Lõi là đơn vị xử lý của CPU. Nhiều lõi giúp làm được nhiều việc cùng lúc.">lõi</Term>.{' '}
-              {lv.level === 'ok'
-                ? 'Máy đang rảnh tay.'
-                : lv.level === 'warn'
-                  ? 'Máy khá bận, có thể hơi chậm.'
-                  : 'Máy đang rất bận, hãy xem tiến trình nào tốn CPU nhất bên dưới.'}
-            </>
-          )}
-        </p>
+        {renderCpuDescription(cpuPct, data, lv)}
       </div>
       <dl className={sys.facts}>
         <div>
@@ -213,6 +199,26 @@ export function CpuPanel({ data }: { data: Overview }) {
         </div>
       </dl>
     </section>
+  );
+}
+
+function renderCpuDescription(cpuPct: number | null, data: Overview, lv: { level: Level; label: string }) {
+  return (
+    <p className={sys.plain}>
+      {cpuPct === null ? (
+        'Đang đo lần đầu, vài giây nữa sẽ có số.'
+      ) : (
+        <>
+          Đang bận <b>{cpuPct}%</b> công suất, tính trung bình trên <b>{data.cpuCores}</b>{' '}
+          <Term hint="Lõi là đơn vị xử lý của CPU. Nhiều lõi giúp làm được nhiều việc cùng lúc.">lõi</Term>.{' '}
+          {lv.level === 'ok'
+            ? 'Máy đang rảnh tay.'
+            : lv.level === 'warn'
+              ? 'Máy khá bận, có thể hơi chậm.'
+              : 'Máy đang rất bận, hãy xem tiến trình nào tốn CPU nhất bên dưới.'}
+        </>
+      )}
+    </p>
   );
 }
 
@@ -357,14 +363,8 @@ export function MemorySummary({ data, history }: { data: Overview; history: numb
         },
       ]
     : [];
-  return (
-    <section className={sys.card} aria-labelledby="sys-memsum">
-      <div className={sys.cardTitle}>
-        <h2 className={sys.cardTitleH2} id="sys-memsum">
-          Tóm tắt bộ nhớ
-        </h2>
-        <StatusPill level={level} label={label} />
-      </div>
+  function renderMemoryUsage() {
+    return (
       <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] gap-5 max-[900px]:grid-cols-1">
         <div>
           <h3 className="m-0 mb-1.5 text-[13px] font-semibold text-(--muted)">
@@ -411,38 +411,20 @@ export function MemorySummary({ data, history }: { data: Overview; history: numb
             <dd>{ram.swapTotal ? formatBytes(ram.swapUsed) : 'Không dùng'}</dd>
           </div>
         </dl>
-        {parts.length ? (
-          <div>
-            <div
-              className="mb-2.5 flex h-2.5 overflow-hidden rounded-full bg-(--line)"
-              role="img"
-              aria-label={parts.map((part) => `${part.name} ${formatBytes(part.bytes)}`).join(', ')}
-            >
-              {parts.map((part) => (
-                <span
-                  key={part.key}
-                  className={'block h-full ' + segColor[part.key]}
-                  style={{ width: (ram.total > 0 ? (part.bytes / ram.total) * 100 : 0) + '%' }}
-                />
-              ))}
-            </div>
-            <dl className={sys.facts}>
-              {parts.map((part) => (
-                <div key={part.key}>
-                  <dt>
-                    <i
-                      className={'mr-1.5 inline-block size-[9px] rounded-full ' + segColor[part.key]}
-                      aria-hidden="true"
-                    />
-                    <Term hint={part.hint}>{part.name}</Term>
-                  </dt>
-                  <dd>{formatBytes(part.bytes)}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        ) : null}
+        {parts.length ? renderMemoryChart(parts, ram) : null}
       </div>
+    );
+  }
+
+  return (
+    <section className={sys.card} aria-labelledby="sys-memsum">
+      <div className={sys.cardTitle}>
+        <h2 className={sys.cardTitleH2} id="sys-memsum">
+          Tóm tắt bộ nhớ
+        </h2>
+        <StatusPill level={level} label={label} />
+      </div>
+      {renderMemoryUsage()}
     </section>
   );
 }
@@ -450,7 +432,41 @@ export function MemorySummary({ data, history }: { data: Overview; history: numb
 const iconBox = 'size-6 flex-[0_0_24px] rounded-md object-contain';
 const iconCache = new Map<string, string | null>();
 const iconPending = new Map<string, Promise<string | null>>();
-const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
+const isMac = /Mac/i.test(globalThis.navigator?.platform ?? '');
+
+function renderMemoryChart(
+  parts: { key: string; name: string; hint: string; bytes: number }[],
+  ram: Overview['ram'],
+): ReactNode {
+  return (
+    <div>
+      <div
+        className="mb-2.5 flex h-2.5 overflow-hidden rounded-full bg-(--line)"
+        role="img"
+        aria-label={parts.map((part) => `${part.name} ${formatBytes(part.bytes)}`).join(', ')}
+      >
+        {parts.map((part) => (
+          <span
+            key={part.key}
+            className={'block h-full ' + segColor[part.key]}
+            style={{ width: (ram.total > 0 ? (part.bytes / ram.total) * 100 : 0) + '%' }}
+          />
+        ))}
+      </div>
+      <dl className={sys.facts}>
+        {parts.map((part) => (
+          <div key={part.key}>
+            <dt>
+              <i className={'mr-1.5 inline-block size-[9px] rounded-full ' + segColor[part.key]} aria-hidden="true" />
+              <Term hint={part.hint}>{part.name}</Term>
+            </dt>
+            <dd>{formatBytes(part.bytes)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
 
 function loadIcon(app: string): Promise<string | null> {
   const pending = iconPending.get(app);

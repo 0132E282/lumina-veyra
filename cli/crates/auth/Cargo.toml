@@ -1,0 +1,13 @@
+[package]
+name = "lumina-auth"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dirs.workspace = true
+keyring.workspace = true
+lumina-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

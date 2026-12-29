@@ -41,18 +41,16 @@ export function ChatBubbleQuote({
   return (
     <blockquote
       onClick={onJump}
-      role={onJump ? 'button' : undefined}
-      tabIndex={onJump ? 0 : undefined}
-      onKeyDown={
-        onJump
-          ? (event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                onJump();
-              }
-            }
-          : undefined
-      }
+      {...(onJump && { role: 'button' })}
+      {...(onJump && { tabIndex: 0 })}
+      {...(onJump && {
+        onKeyDown: (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onJump();
+          }
+        },
+      })}
       className={
         (onJump ? 'cursor-pointer hover:bg-[rgb(0_104_255/18%)] dark:hover:bg-black/35 ' : '') +
         'mx-0 mt-0 mb-2 grid gap-0.5 rounded border-l-[3px] border-l-[#0068ff] bg-[rgb(0_104_255/12%)] px-2.5 py-2 text-sm leading-[1.4] [overflow-wrap:anywhere] text-[#475467] dark:border-l-[#7ea6dc] dark:bg-black/25'

@@ -4,6 +4,7 @@ import '@/shared/picker-guard';
 import { store } from '@/store';
 import '@/tailwind.css';
 import { isTauri } from '@tauri-apps/api/core';
+import { CliConnectionGate } from '@/features/settings/CliConnection';
 import React, { Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { Provider } from 'react-redux';
@@ -43,14 +44,14 @@ class AppBoundary extends React.Component<React.PropsWithChildren, { failed: boo
 
 const App = React.lazy(() => import('@/App'));
 
-if (isTauri()) startChatBackground();
-
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <Provider store={store}>
       <AppBoundary>
         <Suspense fallback={null}>
-          <App />
+          <CliConnectionGate {...(isTauri() && { onReady: startChatBackground })}>
+            <App />
+          </CliConnectionGate>
         </Suspense>
       </AppBoundary>
     </Provider>

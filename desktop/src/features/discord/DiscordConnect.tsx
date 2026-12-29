@@ -1,4 +1,3 @@
-import { confirmDialog } from '@/shared/confirm';
 import { ui } from '@/components/ui';
 import {
   forgetDiscord,
@@ -11,7 +10,7 @@ import { AccountChatSettings } from '@/features/inbox/AccountChatSettings';
 import { AccountRow } from '@/features/settings/AccountManager';
 import { LogoutButton } from '@/features/settings/LogoutButton';
 import { isTauri } from '@tauri-apps/api/core';
-import { listen } from '@/features/ai/cliBridge';
+import { listen } from '@/shared/cliBridge';
 import { useEffect, useState } from 'react';
 
 // Settings page for Discord. Source: the native layer lists every account window and whether it is signed in; Lumina keeps nothing else per account.
@@ -75,18 +74,7 @@ export function DiscordConnect() {
               label={`Đăng xuất ${slot.name || 'tài khoản này'} khỏi Lumina? Phiên đăng nhập của riêng tài khoản này sẽ bị xóa.`}
               logout={() => forgetDiscord(slot.slot)}
             />
-          ) : (
-            <button
-              type="button"
-              className={ui.btnSecondary}
-              onClick={async () => {
-                if (await confirmDialog('Gỡ tài khoản này khỏi danh sách và xóa phiên đã lưu của nó?'))
-                  void forgetDiscord(slot.slot);
-              }}
-            >
-              Gỡ
-            </button>
-          )}
+          ) : null}
         </AccountRow>
       ))}
       {!slots.length && (

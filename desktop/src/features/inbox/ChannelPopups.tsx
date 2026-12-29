@@ -32,6 +32,7 @@ import {
   openPopupChat,
   togglePopupChat,
   type PopupChat,
+  type PopupLayout,
 } from '@/features/inbox/popup-chats';
 import { useChatReply } from '@/features/inbox/useChatReply';
 import { useFileDrop } from '@/features/inbox/useFileDrop';
@@ -43,10 +44,9 @@ const NO_MESSAGES: never[] = [];
 
 // Mini chat windows and bubbles of the non-Zalo channels. Only mounted while one of them is open, so the channel is
 // not polled for nothing.
-export function ChannelPopupHost({ chats }: { chats: PopupChat[] }) {
+export function ChannelPopupHost({ layout }: { layout: PopupLayout }) {
   const controller = useMessengerController();
-  const expanded = chats.filter((chat) => !chat.minimized);
-  const minimized = chats.filter((chat) => chat.minimized);
+  const { expanded, minimized } = layout;
   // Keyed by account and thread: the same thread id can exist under several accounts.
   const threadsByKey = useMemo(
     () => new Map(controller.threads.map((thread) => [messageKey(thread.accountId, thread.id), thread])),
@@ -105,7 +105,7 @@ function ChannelPopupWindow({
 }: {
   chat: PopupChat;
   controller: ChannelController;
-  thread: ChannelThread | undefined;
+  thread?: ChannelThread | null;
 }) {
   const accountId = chat.accountId ?? '';
   const backgroundId = isPersonalAccountId(accountId)
@@ -130,8 +130,8 @@ function ChannelPopupWindow({
     name: chat.name,
     image: avatar,
     group,
-    onChat: !group && (controller.canSendTo?.(accountId) ?? controller.canSend) ? focusComposer : undefined,
-    onCall: !group && controller.call?.canCall(accountId) ? () => startCall('voice') : undefined,
+    ...(!group && (controller.canSendTo?.(accountId) ?? controller.canSend) && { onChat: focusComposer }),
+    ...(!group && controller.call?.canCall(accountId) && { onCall: () => startCall('voice') }),
   };
   const peers = useMemo(
     () =>
@@ -170,12 +170,15 @@ function ChannelPopupWindow({
   }, [accountId, chat.threadId]);
 
   async function submit() {
-    const replyTo = quote.reply ? messages.find((message) => message.id === quote.reply!.id)?.replyToken : undefined;
+    const replyTo = quote.reply ? messages.find((message) => message.id === quote.reply!.id)?.replyToken : null;
     const text = replyTo ? draft : quote.text;
     if (!draft.trim() || bytes > 10000 || !sendable || sending) return;
     setSending(true);
     try {
-      if (await controller.send(accountId, chat.threadId, text, undefined, undefined, replyTo)) {
+      const sent = replyTo
+        ? await controller.send(accountId, chat.threadId, text, '', false, replyTo)
+        : await controller.send(accountId, chat.threadId, text);
+      if (sent) {
         quote.cancel();
         setDraft((current) => (current === draft ? '' : current));
       }
@@ -191,7 +194,7 @@ function ChannelPopupWindow({
     const problems: string[] = [];
     try {
       for (const file of list) {
-        let finish: ((ok: boolean) => void) | undefined;
+        let finish: ((ok: boolean) => void) | null = null;
         try {
           await inspectFile(file);
           finish = fileStatus.track(accountId + ':' + chat.threadId, file);
@@ -224,28 +227,11 @@ function ChannelPopupWindow({
     });
   }
 
-  return (
-    <section
-      className={dock.window}
-      {...move.windowProps}
-      aria-label={`${channelName(chat.channel)} · ${chat.name}`}
-      onFocusCapture={() => {
-        aiFocus.activate();
-        markPopupSeen(chat.key);
-      }}
-      {...drop.props}
-    >
-      {drop.over && (
-        <div className={dock.dropOverlay} aria-hidden="true">
-          <span className={dock.dropTitle}>Thả tệp để gửi</span>
-          <small className={dock.dropHint}>
-            {FILE_TYPES_HINT} {FILE_DROP_HINT}
-          </small>
-        </div>
-      )}
+  function renderWindowHeader() {
+    return (
       <header className={dock.header} {...move.headerProps}>
         <span className="relative flex flex-none" title={channelName(chat.channel)}>
-          <ProfileAvatar profile={profile} />
+          <ProfileAvatar {...(profile && { profile: profile })} />
           <ChannelBadge channel={chat.channel} className="right-0.5 -bottom-1" />
         </span>
         <strong className={dock.title} title={chat.name}>
@@ -268,30 +254,32 @@ function ChannelPopupWindow({
           <Icon name="close" size={16} />
         </button>
       </header>
+    );
+  }
+  function renderMessageHistory() {
+    return (
       <ConversationChatArea
         tail={fileStatus.view(accountId + ':' + chat.threadId)}
-        backgroundId={backgroundId}
+        {...(backgroundId && { backgroundId: backgroundId })}
         backgroundThread={chat.threadId}
-        reactionScope={
-          isPersonalAccountId(accountId)
-            ? { channel: 'messenger', account: accountId, threadId: chat.threadId, group: false }
-            : undefined
-        }
+        {...(isPersonalAccountId(accountId) && {
+          reactionScope: { channel: 'messenger', account: accountId, threadId: chat.threadId, group: false },
+        })}
         messages={messages}
-        empty={
-          chatEmptyState(messages.length, loading) === 'messages' ? undefined : (
+        {...(!(chatEmptyState(messages.length, loading) === 'messages') && {
+          empty: (
             <ConversationEmpty
               title={loading ? 'Đang tải tin nhắn…' : 'Chưa có tin nhắn trong hội thoại này'}
-              action={loading ? undefined : controller.restoreForm?.(accountId)}
+              {...(!loading && { action: controller.restoreForm?.(accountId) })}
             />
-          )
-        }
+          ),
+        })}
         resetKey={chat.key}
         showSenderNames={thread?.group ?? (group || hasMultipleSenders(messages))}
         isMedia={(message) => !!message.image && !message.text.trim()}
         renderAvatar={(message) => {
-          if (!group && !message.senderId) return <ProfileAvatar profile={profile} />;
-          const peer = message.senderId && isPersonalAccountId(accountId) ? peers.get(message.senderId) : undefined;
+          if (!group && !message.senderId) return <ProfileAvatar {...(profile && { profile: profile })} />;
+          const peer = message.senderId && isPersonalAccountId(accountId) ? peers.get(message.senderId) : null;
           return (
             <ProfileAvatar
               profile={{
@@ -299,18 +287,18 @@ function ChannelPopupWindow({
                 memberOf: chat.name,
                 name: peer?.name || message.sender,
                 image: peer?.avatar,
-                onChat: peer
-                  ? () =>
-                      openPopupChat({
-                        key: `messenger:${accountId}:${peer.id}`,
-                        channel: 'messenger',
-                        accountId,
-                        group: false,
-                        name: peer.name,
-                        avatar: peer.avatar,
-                        threadId: peer.id,
-                      })
-                  : undefined,
+                ...(peer && {
+                  onChat: () =>
+                    openPopupChat({
+                      key: `messenger:${accountId}:${peer.id}`,
+                      channel: 'messenger',
+                      accountId,
+                      group: false,
+                      name: peer.name,
+                      avatar: peer.avatar,
+                      threadId: peer.id,
+                    }),
+                }),
               }}
             />
           );
@@ -322,14 +310,12 @@ function ChannelPopupWindow({
               message={message}
               brightText={controller.channel === 'discord'}
               textFileCards
-              onDownloadFile={
-                download
-                  ? async () => {
-                      const path = await download();
-                      showChatNotice(`Đã tải về: ${path}`);
-                    }
-                  : undefined
-              }
+              {...(download && {
+                onDownloadFile: async () => {
+                  const path = await download();
+                  showChatNotice(`Đã tải về: ${path}`);
+                },
+              })}
             />
           );
         }}
@@ -340,11 +326,10 @@ function ChannelPopupWindow({
           message.kind === 'image' ? 'Ảnh' : message.kind === 'file' ? 'Tệp' : 'Tin nhắn văn bản'
         }
       />
-      {fileError && (
-        <div className={dock.error} role="alert">
-          {fileError}
-        </div>
-      )}
+    );
+  }
+  function renderComposer() {
+    return (
       <ConversationChatInput
         aiContext={makeVeyraThreadContext({
           channel: controller.channel,
@@ -353,8 +338,8 @@ function ChannelPopupWindow({
           name: chat.name,
           messages,
         })}
-        media={() => messages.map((message) => message.image)}
-        accountKey={backgroundId}
+        media={() => messages.flatMap((message) => (message.image ? [message.image] : []))}
+        {...(backgroundId && { accountKey: backgroundId })}
         threadKey={chat.threadId}
         draft={draft}
         onDraftChange={setDraft}
@@ -371,7 +356,7 @@ function ChannelPopupWindow({
         maxLength={10000}
         reply={quote.reply}
         onCancelReply={quote.cancel}
-        onPasteFiles={canAttach ? (files) => void sendFiles(files) : undefined}
+        {...(canAttach && { onPasteFiles: (files) => void sendFiles(files) })}
         toolbar={
           <ChatInputTools
             disabled={!sendable}
@@ -382,6 +367,35 @@ function ChannelPopupWindow({
           />
         }
       />
+    );
+  }
+  return (
+    <section
+      className={dock.window}
+      {...move.windowProps}
+      aria-label={`${channelName(chat.channel)} · ${chat.name}`}
+      onFocusCapture={() => {
+        aiFocus.activate();
+        markPopupSeen(chat.key);
+      }}
+      {...drop.props}
+    >
+      {drop.over && (
+        <div className={dock.dropOverlay} aria-hidden="true">
+          <span className={dock.dropTitle}>Thả tệp để gửi</span>
+          <small className={dock.dropHint}>
+            {FILE_TYPES_HINT} {FILE_DROP_HINT}
+          </small>
+        </div>
+      )}
+      {renderWindowHeader()}
+      {renderMessageHistory()}
+      {fileError && (
+        <div className={dock.error} role="alert">
+          {fileError}
+        </div>
+      )}
+      {renderComposer()}
       <input
         ref={fileInput}
         type="file"

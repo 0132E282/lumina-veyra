@@ -1,3 +1,4 @@
+import { CliConnectionGate } from '@/features/settings/CliConnection';
 import '@/features/settings/Appearance';
 import '@/shared/picker-guard';
 import { store } from '@/store';
@@ -12,9 +13,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <Provider store={store}>
       <Suspense fallback={null}>
-        <IdentityGate>
-          <AIChatWindow />
-        </IdentityGate>
+        <CliConnectionGate>
+          <IdentityGate>
+            <AIChatWindow />
+          </IdentityGate>
+        </CliConnectionGate>
       </Suspense>
     </Provider>
   </React.StrictMode>,

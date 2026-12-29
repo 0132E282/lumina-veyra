@@ -14,14 +14,7 @@
     "allow-shop-link-wait",
     "allow-app-ping",
     "allow-telegram-fetch-api",
-    "shell:allow-kill",
-    {
-      "identifier": "shell:allow-spawn",
-      "allow": [
-        { "name": "binaries/lumina", "sidecar": true, "args": ["serve-http"] }
-      ]
-    },
-    "allow-open-service-profile", "allow-instagram-profile-status",
+    "allow-open-service-profile", "allow-instagram-profile-status", "allow-logout-service-profile",
     "allow-storage-location-pick",
     "allow-open-gemini-window",
     "allow-logout-messenger", 

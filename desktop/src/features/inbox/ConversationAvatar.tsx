@@ -18,7 +18,7 @@ export const ConversationAvatar = memo(function ConversationAvatar({ name, image
           src={shown}
           alt=""
           decoding="async"
-          className={pending ? 'opacity-0' : undefined}
+          {...(pending && { className: 'opacity-0' })}
           onLoad={() => setLoaded(image)}
           onError={() => setFailed(image)}
         />

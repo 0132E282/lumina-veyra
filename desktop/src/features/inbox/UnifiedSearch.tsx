@@ -31,6 +31,39 @@ export function UnifiedSearch({
   /** Shown while the left navigation is collapsed: opens it again. */ onExpandNav?: () => void;
 }) {
   const active = query.trim().length > 0;
+  function renderSearchResults() {
+    return (
+      active && (
+        <div
+          className="absolute inset-x-0 top-14 bottom-0 z-[5] overflow-y-auto bg-white dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)"
+          role="region"
+          aria-label="Kết quả tìm kiếm"
+        >
+          <p className="m-0 px-4 pt-1 pb-2 text-xs text-[#667085]" role="status">
+            {searching ? 'Đang tìm…' : results.length ? `${results.length} kết quả` : 'Không tìm thấy kết quả.'}
+          </p>
+          {results.map((result) => (
+            <div className="relative dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)" key={result.key}>
+              <ChannelThreadItem
+                thread={{
+                  id: result.threadId,
+                  accountId: result.accountId,
+                  name: result.name,
+                  preview: result.preview,
+                  timestamp: result.timestamp,
+                  unread: result.unread,
+                  ...(result.avatar ? { avatar: result.avatar } : {}),
+                }}
+                channelLabel={LABELS[result.channel]}
+                unread={result.unread}
+                onClick={() => onPick(result)}
+              />
+            </div>
+          ))}
+        </div>
+      )
+    );
+  }
   return (
     <>
       <div className="relative z-[6] mx-3 my-2.5 flex items-center gap-1.5">
@@ -67,35 +100,7 @@ export function UnifiedSearch({
           )}
         </div>
       </div>
-      {active && (
-        <div
-          className="absolute inset-x-0 top-14 bottom-0 z-[5] overflow-y-auto bg-white dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)"
-          role="region"
-          aria-label="Kết quả tìm kiếm"
-        >
-          <p className="m-0 px-4 pt-1 pb-2 text-xs text-[#667085]" role="status">
-            {searching ? 'Đang tìm…' : results.length ? `${results.length} kết quả` : 'Không tìm thấy kết quả.'}
-          </p>
-          {results.map((result) => (
-            <div className="relative dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)" key={result.key}>
-              <ChannelThreadItem
-                thread={{
-                  id: result.threadId,
-                  accountId: result.accountId,
-                  name: result.name,
-                  preview: result.preview,
-                  timestamp: result.timestamp,
-                  unread: result.unread,
-                  ...(result.avatar ? { avatar: result.avatar } : {}),
-                }}
-                channelLabel={LABELS[result.channel]}
-                unread={result.unread}
-                onClick={() => onPick(result)}
-              />
-            </div>
-          ))}
-        </div>
-      )}
+      {renderSearchResults()}
     </>
   );
 }

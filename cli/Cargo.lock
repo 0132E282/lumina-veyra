@@ -398,6 +398,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "equivalent"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
+
+[[package]]
 name = "errno"
 version = "0.3.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -418,6 +424,12 @@ name = "fallible-streaming-iterator"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
+
+[[package]]
+name = "fastrand"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fdeflate"
@@ -832,6 +844,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "indexmap"
+version = "2.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
+dependencies = [
+ "equivalent",
+ "hashbrown",
+]
+
+[[package]]
 name = "ipnet"
 version = "2.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -936,6 +958,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "linux-raw-sys"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -954,14 +982,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
-name = "lumina-sticker"
+name = "lumina-accounts"
 version = "0.1.0"
 dependencies = [
- "png",
+ "lumina-common",
+ "serde_json",
 ]
 
 [[package]]
-name = "lumina-veyra-cli"
+name = "lumina-application"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -972,8 +1001,16 @@ dependencies = [
  "imap",
  "keyring",
  "lettre",
+ "lumina-accounts",
+ "lumina-auth",
+ "lumina-common",
+ "lumina-config",
+ "lumina-protocol",
+ "lumina-providers",
  "lumina-sticker",
- "lumina-veyra-store",
+ "lumina-storage",
+ "lumina-tools",
+ "lumina-workspace",
  "mailparse",
  "png",
  "reqwest",
@@ -981,16 +1018,180 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "lumina-auth"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "keyring",
+ "lumina-protocol",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "lumina-common"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "lumina-config"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "lumina-daemon"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "dirs",
+ "getrandom 0.3.4",
+ "lumina-application",
+ "lumina-auth",
+ "lumina-common",
+ "lumina-config",
+ "lumina-mcp",
+ "lumina-protocol",
+ "lumina-providers",
+ "lumina-skills",
+ "lumina-tools",
+ "lumina-tui",
+ "lumina-workspace",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "lumina-mcp"
+version = "0.1.0"
+dependencies = [
+ "fs2",
+ "lumina-accounts",
+ "lumina-common",
+ "lumina-config",
+ "lumina-protocol",
+ "lumina-providers",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "lumina-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lumina-providers"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "lumina-auth",
+ "lumina-common",
+ "lumina-config",
+ "lumina-protocol",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "lumina-skills"
+version = "0.1.0"
+dependencies = [
+ "lumina-config",
+ "lumina-protocol",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "lumina-sticker"
+version = "0.1.0"
+dependencies = [
+ "png",
+]
+
+[[package]]
+name = "lumina-storage"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "sha2",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "lumina-tools"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "dirs",
+ "lumina-accounts",
+ "lumina-common",
+ "lumina-protocol",
+ "png",
+ "serde",
+ "serde_json",
  "sysinfo",
  "tokio",
 ]
 
 [[package]]
-name = "lumina-veyra-store"
+name = "lumina-tui"
 version = "0.1.0"
 dependencies = [
- "rusqlite",
- "sha2",
+ "dirs",
+ "lumina-application",
+ "lumina-providers",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "lumina-veyra-cli"
+version = "0.1.0"
+dependencies = [
+ "lumina-application",
+ "lumina-config",
+ "lumina-daemon",
+ "lumina-protocol",
+ "lumina-tools",
+ "lumina-tui",
+ "serde_json",
+]
+
+[[package]]
+name = "lumina-workspace"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "lumina-protocol",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1494,6 +1695,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
 
 [[package]]
+name = "rustix"
+version = "1.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "rustls"
 version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1704,6 +1918,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_spanned"
+version = "1.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
 name = "serde_urlencoded"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1882,6 +2105,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "getrandom 0.4.4",
+ "once_cell",
+ "rustix",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1979,6 +2215,45 @@ dependencies = [
  "pin-project-lite",
  "tokio",
 ]
+
+[[package]]
+name = "toml"
+version = "1.2.3+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
+dependencies = [
+ "indexmap",
+ "serde_core",
+ "serde_spanned",
+ "toml_datetime",
+ "toml_parser",
+ "toml_writer",
+ "winnow",
+]
+
+[[package]]
+name = "toml_datetime"
+version = "1.1.3+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
+name = "toml_parser"
+version = "1.1.7+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
+dependencies = [
+ "winnow",
+]
+
+[[package]]
+name = "toml_writer"
+version = "1.2.0+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tower"
@@ -2543,6 +2818,12 @@ name = "windows_x86_64_msvc"
 version = "0.53.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
+
+[[package]]
+name = "winnow"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 
 [[package]]
 name = "wit-bindgen"

@@ -1,9 +1,10 @@
+import urls from '../../cli/configs/urls.json' with { type: 'json' };
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
-const source = readFileSync(new URL('../../cli/src/messenger/mod.rs', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../../cli/src/services/messenger/personal_page.js', import.meta.url), 'utf8').replaceAll('__FACEBOOK_MESSAGES_URL__', JSON.stringify(urls.facebookMessages));
 const scanner = source.slice(source.indexOf('  const stickerLabel ='), source.indexOf('  const bigMedia =')) + source.slice(source.indexOf('  const routeId ='), source.indexOf('  window.__luminaPane ='));
 const rows = [{ id: '12', name: 'Alpha' }, { id: '123', name: 'Beta' }];
 
@@ -89,7 +90,7 @@ test('Messenger reads small stickers and ignores the linked avatar', async () =>
   const sticker = { ...element(), clientWidth: 64, clientHeight: 64 };
   cell.querySelectorAll = selector => selector === 'img,canvas' ? [{ ...sticker, closest: () => ({}) }, sticker] : [];
   cells.push(cell);
-  context.bigMedia = () => undefined;
+  context.bigMedia = () => {};
   context.mediaData = async (node, transparent) => {
     assert.equal(node, sticker);
     assert.equal(transparent, true);

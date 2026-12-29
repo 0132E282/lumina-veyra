@@ -1,3 +1,4 @@
+import { appConfig } from '../../shared/config.ts';
 import { ui } from '@/components/ui';
 import { Icon } from '@/components/Icon';
 import { useEffect, useState } from 'react';
@@ -52,7 +53,7 @@ export function ImagePicker({ images, onChange }: { images: File[]; onChange: (i
         />
       </label>
       <p className={ui.hint}>
-        Kéo ảnh vào ô hoặc chọn tệp. Page: tối đa 10 ảnh, mỗi ảnh 4 MB. Ảnh được lưu cùng bản nháp.
+        Kéo ảnh vào ô hoặc chọn tệp. Page: tối đa {appConfig.publishing.pageMaxPhotos} ảnh, mỗi ảnh {appConfig.publishing.pagePhotoMiB} MB. Ảnh được lưu cùng bản nháp.
       </p>
       {error && (
         <p className="text-sm text-(--danger)" role="alert">

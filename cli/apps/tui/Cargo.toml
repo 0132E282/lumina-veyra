@@ -1,0 +1,12 @@
+[package]
+name = "lumina-tui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dirs.workspace = true
+lumina-application.workspace = true
+lumina-providers.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

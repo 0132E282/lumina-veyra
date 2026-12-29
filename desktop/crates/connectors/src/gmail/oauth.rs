@@ -2,7 +2,7 @@
 
 use sha2::{Digest, Sha256};
 
-pub const AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
+pub const AUTH_ENDPOINT: &str = lumina_desktop_config::GOOGLE_OAUTH_AUTHORIZE;
 /// Minimum scope for read sync. Sending/modifying scopes are requested by later tasks only.
 pub const SCOPES: [&str; 1] = ["https://www.googleapis.com/auth/gmail.readonly"];
 
@@ -59,15 +59,7 @@ impl LoginAttempt {
 
     /// Validates the loopback callback query. Returns the authorization code only when the state matches.
     pub fn validate_callback(&self, query: &str) -> Result<String, CallbackError> {
-        let (mut code, mut state, mut error) = (None, None, None);
-        for pair in query.trim_start_matches('?').split('&') {
-            match pair.split_once('=') {
-                Some(("code", v)) => code = Some(v.to_owned()),
-                Some(("state", v)) => state = Some(v.to_owned()),
-                Some(("error", v)) => error = Some(v.to_owned()),
-                _ => {}
-            }
-        }
+        let (code, state, error) = callback_fields(query);
         if error.is_some() {
             return Err(CallbackError::Cancelled); // user denied/cancelled; detail text is not propagated
         }
@@ -78,6 +70,19 @@ impl LoginAttempt {
             _ => Err(CallbackError::Invalid),
         }
     }
+}
+
+fn callback_fields(query: &str) -> (Option<String>, Option<String>, Option<String>) {
+    let (mut code, mut state, mut error) = (None, None, None);
+    for pair in query.trim_start_matches('?').split('&') {
+        match pair.split_once('=') {
+            Some(("code", v)) => code = Some(v.to_owned()),
+            Some(("state", v)) => state = Some(v.to_owned()),
+            Some(("error", v)) => error = Some(v.to_owned()),
+            _ => {}
+        }
+    }
+    (code, state, error)
 }
 
 #[derive(Debug, PartialEq, Eq)]

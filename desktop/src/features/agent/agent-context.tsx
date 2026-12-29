@@ -124,23 +124,23 @@ export interface ActiveAgentContext {
   quickPrompts: string[];
   summary: () => string;
   ideaSource: () => string;
-  prepareWrittenReply: () => ((text: string) => boolean) | undefined;
+  prepareWrittenReply: () => ((text: string) => boolean) | null;
   actions: () => AgentAction[];
-  guide: () => PromptSpec | undefined;
-  pipeline: () => AgentPipeline | undefined;
+  guide: () => PromptSpec | null;
+  pipeline: () => AgentPipeline | null;
   dataReply: (text: string) => AgentDataReply | null;
 }
 
-function pick(scope: string | null, entries: Entry[] = entryStore.get()): Entry | undefined {
+function pick(scope: string | null, entries: Entry[] = entryStore.get()): Entry | null {
   const usable = entries.filter((entry) => !entry.meta.scope || entry.meta.scope === scope);
-  return usable.reduce<Entry | undefined>(
+  return usable.reduce<Entry | null>(
     (best, entry) =>
       !best ||
       (entry.meta.priority ?? 1) > (best.meta.priority ?? 1) ||
       ((entry.meta.priority ?? 1) === (best.meta.priority ?? 1) && entry.token > best.token)
         ? entry
         : best,
-    undefined,
+    null,
   );
 }
 
@@ -160,10 +160,10 @@ export function useActiveAgentContext(scope: string | null): ActiveAgentContext 
     quickPrompts: entry.meta.quickPrompts ?? [],
     summary: () => entry.get().summary(),
     ideaSource: () => entry.get().ideaSource?.() ?? '',
-    prepareWrittenReply: () => entry.get().prepareWrittenReply?.(),
+    prepareWrittenReply: () => entry.get().prepareWrittenReply?.() ?? null,
     actions: () => entry.get().actions ?? [],
-    guide: () => entry.get().guide?.(),
-    pipeline: () => entry.get().pipeline,
+    guide: () => entry.get().guide?.() ?? null,
+    pipeline: () => entry.get().pipeline ?? null,
     dataReply: (text) => entry.get().dataReply?.(text) ?? null,
   };
 }

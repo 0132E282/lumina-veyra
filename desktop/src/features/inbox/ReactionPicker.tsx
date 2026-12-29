@@ -41,6 +41,12 @@ function settings(key: string) {
   }
 }
 
+function batchTags(art: Art, query: string, taken: Set<string>, index: number) {
+  const base = [art.caption || moods[art.mood]![1], query].filter(Boolean).join(', ').slice(0, 140);
+  let tags = base + ' ' + index;
+  for (let count = index + 1; taken.has(tags); count++) tags = base + ' ' + count;
+  return tags;
+}
 export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gif: boolean; close: () => void }) {
   const { send, failed } = useQuickSend(target, close);
   const [manage, setManage] = useState(false);
@@ -56,9 +62,9 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
   const [adding, menu] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [owned, own] = useState(false);
-  const [copies, selectCopies] = useState<string>();
+  const [copies, selectCopies] = useState<string | null>(null);
   const snapshot = useSyncExternalStore(subscribeSources, sourceSnapshot);
-  const browsing = copies !== undefined;
+  const browsing = copies != null;
   const sources = useMemo(
     () =>
       browsing
@@ -68,19 +74,22 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
         : [],
     [snapshot, browsing, target.scope],
   );
-  const images = !copies
-    ? []
-    : copies === 'current'
-      ? (target.media?.() ?? [])
-      : (sources.find((row) => row.id === copies)?.media ?? []);
-  const choices = [
-    ...new Set(
-      images.filter(
-        (src): src is string =>
-          !!src && (gif ? src.startsWith('data:image/gif;') : /^data:image\/(png|webp|jpeg);/.test(src)),
+  const choices = copyChoices();
+  function copyChoices() {
+    const images = !copies
+      ? []
+      : copies === 'current'
+        ? (target.media?.() ?? [])
+        : (sources.find((row) => row.id === copies)?.media ?? []);
+    return [
+      ...new Set(
+        images.filter(
+          (src): src is string =>
+            !!src && (gif ? src.startsWith('data:image/gif;') : /^data:image\/(png|webp|jpeg);/.test(src)),
+        ),
       ),
-    ),
-  ].reverse();
+    ].reverse();
+  }
   const upload = useRef<HTMLInputElement>(null);
   const [query, search] = useState('');
   const [pack, setPack] = useState(0);
@@ -89,15 +98,19 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
   const [error, fail] = useState('');
   const [notice, setNotice] = useState('');
   const [count, setCount] = useState('1');
-  const [progress, setProgress] = useState<[number, number]>();
-  const [preview, setPreview] = useState<{ file: File; url: string }>();
-  const stop = useRef<AbortController | undefined>(undefined);
+  const [progress, setProgress] = useState<[number, number] | null>(null);
+  const [preview, setPreview] = useState<{ file: File; url: string } | null>(null);
+  const stop = useRef<AbortController | null>(null);
   const google = getBrowserGoogleKey();
-  const options = allModelOptions(ai.anthropicModels, ai.openaiModels).filter((option) =>
-    isModelReady(ai.providers, option),
-  );
-  const model =
-    options.find((option) => option.id === (prefs.model || ai.model)) ?? (!prefs.model ? options[0] : undefined);
+  const { options, model } = availableModels();
+  function availableModels() {
+    const options = allModelOptions(ai.anthropicModels, ai.openaiModels).filter((option) =>
+      isModelReady(ai.providers, option),
+    );
+    const model =
+      options.find((option) => option.id === (prefs.model || ai.model)) ?? (!prefs.model ? options[0] : null);
+    return { options, model };
+  }
   const gemini = google && (!prefs.model || prefs.model === 'google');
   useEffect(() => {
     if (create && !ai.checked) void refreshProviders();
@@ -153,14 +166,14 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
         },
         remove,
       );
-      setPreview(undefined);
+      setPreview(null);
       setManage(false);
       fail('');
       if (create && !remove && !savedId) {
         setNotice('Đã lưu, tạo tiếp');
       } else {
         customize(false);
-        selectCopies(undefined);
+        selectCopies(null);
         search('');
       }
     } catch {
@@ -179,6 +192,37 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
       view(file, tags);
     }
   }
+  async function providerIdea(
+    id: string,
+    model: Parameters<typeof startChat>[1],
+    prompt: string,
+    job: AbortController,
+  ) {
+    let text = '';
+    await startChat(id, model, 'low', prompt);
+    if (job.signal.aborted) {
+      await cancelChat(id);
+      return '';
+    }
+    job.signal.addEventListener('abort', () => void cancelChat(id), {
+      once: true,
+    });
+    const deadline = Date.now() + 60000;
+    while (!job.signal.aborted) {
+      const result = await pollChat(id);
+      if (result.status === 'done') {
+        text = result.text;
+        break;
+      }
+      if (result.status !== 'running') throw Error();
+      if (Date.now() > deadline) {
+        await cancelChat(id);
+        throw Error();
+      }
+      await new Promise((record) => setTimeout(record, 450));
+    }
+    return text;
+  }
   async function idea(job: AbortController, variant?: [number, string[]]) {
     const id = crypto.randomUUID();
     const prompt = await buildPrompt({
@@ -194,28 +238,7 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
     let text = '';
     if (gemini) text = await googleChat(google, prompt, job.signal);
     else if (model) {
-      await startChat(id, model, 'low', prompt);
-      if (job.signal.aborted) {
-        await cancelChat(id);
-        return;
-      }
-      job.signal.addEventListener('abort', () => void cancelChat(id), {
-        once: true,
-      });
-      const deadline = Date.now() + 60000;
-      while (!job.signal.aborted) {
-        const result = await pollChat(id);
-        if (result.status === 'done') {
-          text = result.text;
-          break;
-        }
-        if (result.status !== 'running') throw Error();
-        if (Date.now() > deadline) {
-          await cancelChat(id);
-          throw Error();
-        }
-        await new Promise((record) => setTimeout(record, 450));
-      }
+      text = await providerIdea(id, model, prompt, job);
     }
     if (job.signal.aborted) return;
     const value = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
@@ -245,9 +268,7 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
         used.push(moods[art.mood]![1] + ': ' + art.caption);
         const file = await renderArt(art, gif);
         if (job.signal.aborted) break;
-        const base = [art.caption || moods[art.mood]![1], query].filter(Boolean).join(', ').slice(0, 140);
-        let tags = base + ' ' + index;
-        for (let count = index + 1; taken.has(tags); count++) tags = base + ' ' + count;
+        const tags = batchTags(art, query, taken, index);
         taken.add(tags);
         await storeMedia(
           {
@@ -282,517 +303,547 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
     } catch {
       fail('Không tạo được ảnh. Hãy thử lại.');
     } finally {
-      stop.current = undefined;
-      setProgress(undefined);
+      stop.current = null;
+      setProgress(null);
       setBusy(false);
     }
   }
   const mine = library.filter((item) => item.gif === gif && (!query || matchesWords(item.words, query, true)));
   const kind = gif ? 'GIF' : 'sticker';
-  return (
-    <>
-      {preview ? (
-        <div className="grid flex-1 [align-content:safe_center] justify-center justify-items-center gap-3 overflow-auto p-3">
-          <img
-            className="max-h-[min(178px,24vh)] max-w-full rounded-2xl object-contain"
-            src={preview.url}
-            alt="Xem trước"
-          />
-          <input
-            className="w-full rounded-[10px] border border-(--line) bg-(--surface) px-3 py-2 text-sm text-(--ink) dark:bg-(--raised)"
-            aria-label="Từ khóa"
-            value={words}
-            maxLength={160}
-            placeholder="Từ khóa, cách nhau bằng dấu phẩy"
-            onChange={(event) => keywords(event.target.value)}
-          />
-          {error && <small role="alert">{error}</small>}
-          <div>
-            <button type="button" className={pickerStyle.plain} onClick={() => setPreview(undefined)}>
-              Quay lại
+  function renderPreview(preview: { file: File; url: string }) {
+    return (
+      <div className="grid flex-1 [align-content:safe_center] justify-center justify-items-center gap-3 overflow-auto p-3">
+        <img
+          className="max-h-[min(178px,24vh)] max-w-full rounded-2xl object-contain"
+          src={preview.url}
+          alt="Xem trước"
+        />
+        <input
+          className="w-full rounded-[10px] border border-(--line) bg-(--surface) px-3 py-2 text-sm text-(--ink) dark:bg-(--raised)"
+          aria-label="Từ khóa"
+          value={words}
+          maxLength={160}
+          placeholder="Từ khóa, cách nhau bằng dấu phẩy"
+          onChange={(event) => keywords(event.target.value)}
+        />
+        {error && <small role="alert">{error}</small>}
+        <div>
+          <button type="button" className={pickerStyle.plain} onClick={() => setPreview(null)}>
+            Quay lại
+          </button>
+          {savedId && (
+            <button type="button" className={pickerStyle.plain} disabled={busy} onClick={() => void save(true)}>
+              Gỡ
             </button>
-            {savedId && (
-              <button type="button" className={pickerStyle.plain} disabled={busy} onClick={() => void save(true)}>
-                Gỡ
-              </button>
-            )}
+          )}
+          <button
+            type="button"
+            className={pickerStyle.plain}
+            disabled={busy || !words.trim()}
+            onClick={() => void save()}
+          >
+            {savedId ? 'Cập nhật' : 'Lưu'}
+          </button>
+          <button
+            type="button"
+            className={pickerStyle.primary}
+            onClick={() => {
+              target.send([preview.file]);
+              close();
+            }}
+          >
+            Gửi {gif ? 'GIF' : 'ảnh PNG'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  function renderLibraryTabs() {
+    return (
+      <div className={pickerStyle.search}>
+        <input
+          className={pickerStyle.field}
+          type="search"
+          disabled={busy}
+          aria-label={'Tìm kiếm ' + kind}
+          placeholder={create ? 'Mô tả ' + kind + ' muốn tạo…' : 'Tìm kiếm ' + kind}
+          maxLength={160}
+          value={query}
+          onChange={(event) => search(event.target.value)}
+        />
+        <button
+          type="button"
+          className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-(--blue-soft) text-(--blue) transition-colors hover:bg-(--blue) hover:text-white disabled:opacity-55"
+          disabled={busy}
+          aria-label={create || copies ? 'Về bộ sưu tập' : 'Thêm mới'}
+          onClick={() => {
+            fail('');
+            if (create || copies) {
+              customize(false);
+              selectCopies(null);
+            } else menu(!adding);
+          }}
+        >
+          {create || copies ? '←' : <Icon name="plus" size={18} />}
+        </button>
+        <input
+          hidden
+          type="file"
+          ref={upload}
+          accept={gif ? 'image/gif' : 'image/png,image/jpeg,image/webp'}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            menu(false);
+            if (file) void loadFile(file);
+          }}
+        />
+      </div>
+    );
+  }
+  function renderManualDialog() {
+    return (
+      manual && (
+        <MediaDialog title={'Tạo ' + kind} dismiss={() => setManual(false)}>
+          <div className={pickerStyle.agent}>
+            <ArtPreview
+              className="w-36 justify-self-center rounded-[18px]"
+              art={{
+                pack,
+                mood,
+                ...((caption || gif) && { caption: caption || moods[mood]![1] }),
+              }}
+            />
+            <label className={pickerStyle.label}>
+              Nhân vật
+              <Select value={pack} onChange={(event) => setPack(Number(event.target.value))}>
+                {packs.map((name, index) => (
+                  <option key={name} value={index}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className={pickerStyle.label}>
+              Biểu cảm
+              <Select value={mood} onChange={(event) => setMood(Number(event.target.value))}>
+                {moods.map(([icon, title], index) => (
+                  <option key={title} value={index}>
+                    {icon} {title}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className={pickerStyle.label}>
+              Lời nhắn
+              <input
+                className={pickerStyle.field}
+                maxLength={20}
+                value={caption}
+                onChange={(event) => setCaption(event.target.value)}
+                placeholder={gif ? moods[mood]![1] : 'Tùy chọn'}
+              />
+            </label>
             <button
               type="button"
-              className={pickerStyle.plain}
-              disabled={busy || !words.trim()}
-              onClick={() => void save()}
-            >
-              {savedId ? 'Cập nhật' : 'Lưu'}
-            </button>
-            <button
-              type="button"
+              disabled={busy}
               className={pickerStyle.primary}
               onClick={() => {
-                target.send([preview.file]);
-                close();
+                setManual(false);
+                void build({
+                  pack,
+                  mood,
+                  ...((caption.trim() || gif) && { caption: caption.trim() || moods[mood]![1] }),
+                });
               }}
             >
-              Gửi {gif ? 'GIF' : 'ảnh PNG'}
+              Tạo {kind}
             </button>
           </div>
-        </div>
-      ) : (
-        <>
-          <div className={pickerStyle.search}>
-            <input
-              className={pickerStyle.field}
-              type="search"
-              disabled={busy}
-              aria-label={'Tìm kiếm ' + kind}
-              placeholder={create ? 'Mô tả ' + kind + ' muốn tạo…' : 'Tìm kiếm ' + kind}
-              maxLength={160}
-              value={query}
-              onChange={(event) => search(event.target.value)}
-            />
+        </MediaDialog>
+      )
+    );
+  }
+  function renderAddDialog() {
+    return (
+      <MediaDialog title={'Thêm ' + kind} dismiss={() => menu(false)}>
+        <div
+          className={pickerStyle.add}
+          onPaste={(event) => {
+            const file = [...event.clipboardData.files].find((file) => file.type.startsWith('image/'));
+            if (!file || busy) return;
+            event.preventDefault();
+            menu(false);
+            void loadFile(file);
+          }}
+        >
+          <button
+            type="button"
+            disabled={busy}
+            className={
+              pickerStyle.drop +
+              (dragging
+                ? 'border-solid! border-(--blue)! bg-(--blue)! text-white!'
+                : 'border-dashed! border-(--blue)! bg-(--blue-soft)! text-(--blue)!')
+            }
+            onClick={() => {
+              menu(false);
+              upload.current?.click();
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              const file = event.dataTransfer.files[0];
+              if (!file || busy) return;
+              menu(false);
+              void loadFile(file);
+            }}
+          >
+            <span className="text-[28px] leading-none" aria-hidden="true">
+              ⇪
+            </span>
+            <b className="font-semibold">Kéo thả hoặc bấm để chọn tệp {gif ? 'GIF' : 'PNG, JPG, WebP'}</b>
+            <small className={'text-xs! ' + (dragging ? 'text-white!' : 'text-(--muted)!')}>
+              Dán ảnh bằng Ctrl/Cmd+V cũng được
+            </small>
+          </button>
+          <div className="grid grid-cols-2 gap-2 max-[360px]:grid-cols-1">
             <button
               type="button"
-              className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-(--blue-soft) text-(--blue) transition-colors hover:bg-(--blue) hover:text-white disabled:opacity-55"
-              disabled={busy}
-              aria-label={create || copies ? 'Về bộ sưu tập' : 'Thêm mới'}
+              className={pickerStyle.card}
               onClick={() => {
-                fail('');
-                if (create || copies) {
-                  customize(false);
-                  selectCopies(undefined);
-                } else menu(!adding);
+                menu(false);
+                setManual(true);
               }}
             >
-              {create || copies ? '←' : <Icon name="plus" size={18} />}
+              <span className="w-5 flex-none text-center" aria-hidden="true">
+                ▦
+              </span>
+              Thư viện mẫu
             </button>
-            <input
-              hidden
-              type="file"
-              ref={upload}
-              accept={gif ? 'image/gif' : 'image/png,image/jpeg,image/webp'}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
+            <button
+              type="button"
+              className={pickerStyle.card}
+              onClick={() => {
                 menu(false);
-                if (file) void loadFile(file);
+                customize(true);
               }}
-            />
+            >
+              <span className="w-5 flex-none text-center" aria-hidden="true">
+                ✦
+              </span>
+              Tạo bằng AI
+            </button>
+            <button
+              type="button"
+              className={pickerStyle.card}
+              onClick={() => {
+                menu(false);
+                selectCopies('current');
+              }}
+            >
+              <span className="w-5 flex-none text-center" aria-hidden="true">
+                ⧉
+              </span>
+              Sao chép từ hội thoại
+            </button>
+            <button
+              type="button"
+              className={pickerStyle.card}
+              title="Chỉ áp dụng trong Lumina"
+              onClick={() => {
+                menu(false);
+                own(true);
+              }}
+            >
+              <span className="w-5 flex-none text-center" aria-hidden="true">
+                ☰
+              </span>
+              Quản lý {kind} của tôi
+            </button>
           </div>
-          <div className={pickerStyle.scroll}>
-            {failed && <small role="alert">Không tạo được ảnh. Thử lại.</small>}
-            {manual && (
-              <MediaDialog title={'Tạo ' + kind} dismiss={() => setManual(false)}>
-                <div className={pickerStyle.agent}>
-                  <ArtPreview
-                    className="w-36 justify-self-center rounded-[18px]"
-                    art={{
-                      pack,
-                      mood,
-                      caption: caption || (gif ? moods[mood]![1] : undefined),
-                    }}
-                  />
-                  <label className={pickerStyle.label}>
-                    Nhân vật
-                    <Select value={pack} onChange={(event) => setPack(Number(event.target.value))}>
-                      {packs.map((name, index) => (
-                        <option key={name} value={index}>
-                          {name}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className={pickerStyle.label}>
-                    Biểu cảm
-                    <Select value={mood} onChange={(event) => setMood(Number(event.target.value))}>
-                      {moods.map(([icon, title], index) => (
-                        <option key={title} value={index}>
-                          {icon} {title}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className={pickerStyle.label}>
-                    Lời nhắn
-                    <input
-                      className={pickerStyle.field}
-                      maxLength={20}
-                      value={caption}
-                      onChange={(event) => setCaption(event.target.value)}
-                      placeholder={gif ? moods[mood]![1] : 'Tùy chọn'}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className={pickerStyle.primary}
-                    onClick={() => {
-                      setManual(false);
-                      void build({
-                        pack,
-                        mood,
-                        caption: caption.trim() || (gif ? moods[mood]![1] : undefined),
-                      });
-                    }}
-                  >
-                    Tạo {kind}
-                  </button>
-                </div>
-              </MediaDialog>
-            )}
-            {adding && (
-              <MediaDialog title={'Thêm ' + kind} dismiss={() => menu(false)}>
-                <div
-                  className={pickerStyle.add}
-                  onPaste={(event) => {
-                    const file = [...event.clipboardData.files].find((file) => file.type.startsWith('image/'));
-                    if (!file || busy) return;
-                    event.preventDefault();
-                    menu(false);
-                    void loadFile(file);
-                  }}
-                >
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className={
-                      pickerStyle.drop +
-                      (dragging
-                        ? 'border-solid! border-(--blue)! bg-(--blue)! text-white!'
-                        : 'border-dashed! border-(--blue)! bg-(--blue-soft)! text-(--blue)!')
-                    }
-                    onClick={() => {
-                      menu(false);
-                      upload.current?.click();
-                    }}
-                    onDragOver={(event) => {
-                      event.preventDefault();
-                      setDragging(true);
-                    }}
-                    onDragLeave={() => setDragging(false)}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      setDragging(false);
-                      const file = event.dataTransfer.files[0];
-                      if (!file || busy) return;
-                      menu(false);
-                      void loadFile(file);
-                    }}
-                  >
-                    <span className="text-[28px] leading-none" aria-hidden="true">
-                      ⇪
-                    </span>
-                    <b className="font-semibold">Kéo thả hoặc bấm để chọn tệp {gif ? 'GIF' : 'PNG, JPG, WebP'}</b>
-                    <small className={'text-xs! ' + (dragging ? 'text-white!' : 'text-(--muted)!')}>
-                      Dán ảnh bằng Ctrl/Cmd+V cũng được
-                    </small>
-                  </button>
-                  <div className="grid grid-cols-2 gap-2 max-[360px]:grid-cols-1">
+          <button
+            type="button"
+            className={pickerStyle.link}
+            disabled={busy}
+            onClick={async () => {
+              try {
+                const file = await renderArt({ pack, mood: 0, caption: 'Chào nha' }, gif);
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(file);
+                link.download = file.name;
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+              } catch {
+                fail('Không tạo được tệp mẫu.');
+              }
+            }}
+          >
+            Tải tệp mẫu {gif ? 'GIF' : 'PNG'}
+          </button>
+          {error && <small role="alert">{error}</small>}
+        </div>
+      </MediaDialog>
+    );
+  }
+  function renderOwnedDialog() {
+    return (
+      owned && (
+        <MediaDialog title={kind + ' của tôi'} dismiss={() => own(false)}>
+          <div className={pickerStyle.add}>
+            <small>
+              Chỉ áp dụng trong Lumina: xóa chỉ gỡ khỏi bộ sưu tập lưu trên máy này, không ảnh hưởng tin nhắn hay dữ
+              liệu của kênh.
+            </small>
+            {!library.filter((item) => item.gif === gif).length && <small>Chưa có {kind} tự thêm.</small>}
+            <div className="grid grid-cols-4 gap-1">
+              {library
+                .filter((item) => item.gif === gif)
+                .map((item) => (
+                  <div className="grid min-w-0 gap-1" key={item.id}>
+                    <SavedThumb item={item} className="block aspect-square h-auto w-full rounded-lg object-contain" />
                     <button
                       type="button"
-                      className={pickerStyle.card}
-                      onClick={() => {
-                        menu(false);
-                        setManual(true);
+                      className={pickerStyle.owned}
+                      aria-label={'Xóa ' + (item.words || kind)}
+                      onClick={async () => {
+                        if (!(await confirmDialog('Xóa mục này khỏi bộ sưu tập Lumina?'))) return;
+                        storeMedia(item, true).catch(() => fail('Không xóa được khỏi bộ sưu tập.'));
                       }}
                     >
-                      <span className="w-5 flex-none text-center" aria-hidden="true">
-                        ▦
-                      </span>
-                      Thư viện mẫu
-                    </button>
-                    <button
-                      type="button"
-                      className={pickerStyle.card}
-                      onClick={() => {
-                        menu(false);
-                        customize(true);
-                      }}
-                    >
-                      <span className="w-5 flex-none text-center" aria-hidden="true">
-                        ✦
-                      </span>
-                      Tạo bằng AI
-                    </button>
-                    <button
-                      type="button"
-                      className={pickerStyle.card}
-                      onClick={() => {
-                        menu(false);
-                        selectCopies('current');
-                      }}
-                    >
-                      <span className="w-5 flex-none text-center" aria-hidden="true">
-                        ⧉
-                      </span>
-                      Sao chép từ hội thoại
-                    </button>
-                    <button
-                      type="button"
-                      className={pickerStyle.card}
-                      title="Chỉ áp dụng trong Lumina"
-                      onClick={() => {
-                        menu(false);
-                        own(true);
-                      }}
-                    >
-                      <span className="w-5 flex-none text-center" aria-hidden="true">
-                        ☰
-                      </span>
-                      Quản lý {kind} của tôi
+                      Xóa
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    className={pickerStyle.link}
-                    disabled={busy}
-                    onClick={async () => {
-                      try {
-                        const file = await renderArt({ pack, mood: 0, caption: 'Chào nha' }, gif);
-                        const link = document.createElement('a');
-                        link.href = URL.createObjectURL(file);
-                        link.download = file.name;
-                        link.click();
-                        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-                      } catch {
-                        fail('Không tạo được tệp mẫu.');
-                      }
-                    }}
-                  >
-                    Tải tệp mẫu {gif ? 'GIF' : 'PNG'}
-                  </button>
-                  {error && <small role="alert">{error}</small>}
-                </div>
-              </MediaDialog>
-            )}
-            {owned && (
-              <MediaDialog title={kind + ' của tôi'} dismiss={() => own(false)}>
-                <div className={pickerStyle.add}>
-                  <small>
-                    Chỉ áp dụng trong Lumina: xóa chỉ gỡ khỏi bộ sưu tập lưu trên máy này, không ảnh hưởng tin nhắn hay
-                    dữ liệu của kênh.
-                  </small>
-                  {!library.filter((item) => item.gif === gif).length && <small>Chưa có {kind} tự thêm.</small>}
-                  <div className="grid grid-cols-4 gap-1">
-                    {library
-                      .filter((item) => item.gif === gif)
-                      .map((item) => (
-                        <div className="grid min-w-0 gap-1" key={item.id}>
-                          <SavedThumb
-                            item={item}
-                            className="block aspect-square h-auto w-full rounded-lg object-contain"
-                          />
-                          <button
-                            type="button"
-                            className={pickerStyle.owned}
-                            aria-label={'Xóa ' + (item.words || kind)}
-                            onClick={async () => {
-                              if (!(await confirmDialog('Xóa mục này khỏi bộ sưu tập Lumina?'))) return;
-                              storeMedia(item, true).catch(() => fail('Không xóa được khỏi bộ sưu tập.'));
-                            }}
-                          >
-                            Xóa
-                          </button>
-                        </div>
-                      ))}
-                  </div>
-                  {error && <small role="alert">{error}</small>}
-                </div>
-              </MediaDialog>
-            )}
-            {copies ? (
-              <>
-                <Select
-                  className="mt-1 mb-2.5"
-                  aria-label="Hội thoại nguồn"
-                  value={copies}
-                  onChange={(event) => selectCopies(event.target.value)}
-                >
-                  <option value="current">
-                    Hội thoại này · {target.account.startsWith('zalo:') ? 'Zalo' : 'Messenger'}
-                  </option>
-                  {sources.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.owner} · {row.name}
-                    </option>
-                  ))}
-                </Select>
-                {!choices.length && <small>Chưa có {gif ? 'GIF' : 'ảnh'} đã tải trong hội thoại.</small>}
-                <div className="grid grid-cols-4 gap-1">
-                  {choices.map((src, index) => (
-                    <button
-                      type="button"
-                      key={index}
-                      className={pickerStyle.tile}
-                      disabled={busy}
-                      onClick={() => void loadFile(src)}
-                    >
-                      <img className={pickerStyle.thumb} loading="lazy" src={src} alt={'Sao chép ' + (index + 1)} />
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : create ? (
-              <MediaDialog
-                title={'Tạo ' + kind + ' bằng AI'}
-                dismiss={() => {
-                  stop.current?.abort();
-                  customize(false);
-                  fail('');
-                  setNotice('');
-                }}
+                ))}
+            </div>
+            {error && <small role="alert">{error}</small>}
+          </div>
+        </MediaDialog>
+      )
+    );
+  }
+  function renderCopySource(copies: string) {
+    return (
+      <>
+        <Select
+          className="mt-1 mb-2.5"
+          aria-label="Hội thoại nguồn"
+          value={copies}
+          onChange={(event) => selectCopies(event.target.value)}
+        >
+          <option value="current">Hội thoại này · {target.account.startsWith('zalo:') ? 'Zalo' : 'Messenger'}</option>
+          {sources.map((row) => (
+            <option key={row.id} value={row.id}>
+              {row.owner} · {row.name}
+            </option>
+          ))}
+        </Select>
+        {!choices.length && <small>Chưa có {gif ? 'GIF' : 'ảnh'} đã tải trong hội thoại.</small>}
+        <div className="grid grid-cols-4 gap-1">
+          {choices.map((src, index) => (
+            <button
+              type="button"
+              key={index}
+              className={pickerStyle.tile}
+              disabled={busy}
+              onClick={() => void loadFile(src)}
+            >
+              <img className={pickerStyle.thumb} loading="lazy" src={src} alt={'Sao chép ' + (index + 1)} />
+            </button>
+          ))}
+        </div>
+      </>
+    );
+  }
+  function renderModelChoice() {
+    return (
+      <label className={pickerStyle.label}>
+        AI Agent
+        <Select disabled={busy} value={prefs.model} onChange={(event) => change({ model: event.target.value })}>
+          <option value="">Mặc định {google ? '· Gemini' : model ? '· ' + model.label : ''}</option>
+          {google && <option value="google">Gemini</option>}
+          {options.map((optionItem) => (
+            <option key={optionItem.id} value={optionItem.id}>
+              {optionItem.label} · {optionItem.hint}
+            </option>
+          ))}
+        </Select>
+      </label>
+    );
+  }
+  function renderGenerateButton() {
+    return (
+      <button
+        type="button"
+        className={pickerStyle.primary}
+        disabled={busy || !query.trim() || !(model || gemini)}
+        onClick={() => void build()}
+      >
+        {busy
+          ? progress
+            ? 'Đang tạo ' + progress[0] + '/' + progress[1] + '…'
+            : 'Đang tạo…'
+          : Number(count) > 1
+            ? 'Tạo ' + count + ' ' + kind + ' bằng AI'
+            : 'Tạo ' + kind + ' bằng AI'}
+      </button>
+    );
+  }
+  function renderSavedMedia() {
+    return (
+      <>
+        {!!mine.length && (
+          <>
+            <h4>
+              Của tôi{' '}
+              <button
+                type="button"
+                className={pickerStyle.edit}
+                aria-pressed={manage}
+                onClick={() => setManage(!manage)}
               >
-                <div className={pickerStyle.agent}>
-                  <label className={pickerStyle.label}>
-                    Mô tả ý tưởng
-                    <textarea
-                      className={pickerStyle.textarea}
-                      autoFocus
-                      rows={3}
-                      disabled={busy}
-                      value={query}
-                      maxLength={160}
-                      placeholder="Ví dụ: mèo vẫy tay chào bạn mới"
-                      onChange={(event) => search(event.target.value)}
-                    />
-                  </label>
-                  <div className="flex flex-wrap gap-1.5" aria-label="Prompt mẫu">
-                    {[
-                      'Vẫy tay chào bạn mới, lời chào thân mật',
-                      'Cười tít mắt mừng sinh nhật bạn thân',
-                      'Thả tim cảm ơn khách hàng',
-                      'Ngượng ngùng xin lỗi vì đến muộn',
-                    ].map((text) => (
-                      <button
-                        type="button"
-                        key={text}
-                        className={pickerStyle.chip}
-                        disabled={busy}
-                        onClick={() => search(text)}
-                      >
-                        {text}
-                      </button>
-                    ))}
-                  </div>
-                  {error && <small role="alert">{error}</small>}
-                  {notice && (
-                    <small role="status" className="text-[var(--accent,inherit)]!">
-                      {notice}
-                    </small>
-                  )}
-                  <label className={pickerStyle.label}>
-                    AI Agent
-                    <Select
-                      disabled={busy}
-                      value={prefs.model}
-                      onChange={(event) => change({ model: event.target.value })}
-                    >
-                      <option value="">Mặc định {google ? '· Gemini' : model ? '· ' + model.label : ''}</option>
-                      {google && <option value="google">Gemini</option>}
-                      {options.map((optionItem) => (
-                        <option key={optionItem.id} value={optionItem.id}>
-                          {optionItem.label} · {optionItem.hint}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className={pickerStyle.label}>
-                    Số lượng (1–9)
-                    <input
-                      className={pickerStyle.field}
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={9}
-                      step={1}
-                      disabled={busy}
-                      value={count}
-                      onChange={(event) => setCount(event.target.value.slice(0, 1))}
-                      onBlur={() => setCount(String(Math.min(9, Math.max(1, Math.trunc(Number(count)) || 1))))}
-                    />
-                  </label>
-                  <label className={pickerStyle.label}>
-                    Phong cách
-                    <input
-                      className={pickerStyle.field}
-                      disabled={busy}
-                      maxLength={100}
-                      value={prefs.style}
-                      onChange={(event) => change({ style: event.target.value })}
-                    />
-                  </label>
-                  {Number(count) > 1 && (
-                    <small>
-                      Mỗi {kind} được tạo lần lượt và tự lưu vào thư viện của Lumina; bấm × để dừng, các cái đã lưu vẫn
-                      được giữ.
-                    </small>
-                  )}
-                  <small>
-                    {model || gemini
-                      ? 'Lưu lựa chọn cho hội thoại này. AI chọn biểu cảm và viết lời.'
-                      : 'Kết nối AI trong Cài đặt → Kết nối.'}
-                  </small>
-                  <button
-                    type="button"
-                    className={pickerStyle.primary}
-                    disabled={busy || !query.trim() || !(model || gemini)}
-                    onClick={() => void build()}
-                  >
-                    {busy
-                      ? progress
-                        ? 'Đang tạo ' + progress[0] + '/' + progress[1] + '…'
-                        : 'Đang tạo…'
-                      : Number(count) > 1
-                        ? 'Tạo ' + count + ' ' + kind + ' bằng AI'
-                        : 'Tạo ' + kind + ' bằng AI'}
-                  </button>
-                  {busy && progress && (
-                    <button type="button" className={pickerStyle.plain} onClick={() => stop.current?.abort()}>
-                      Hủy
-                    </button>
-                  )}
-                </div>
-              </MediaDialog>
-            ) : (
-              <>
-                {!!mine.length && (
-                  <>
-                    <h4>
-                      Của tôi{' '}
-                      <button
-                        type="button"
-                        className={pickerStyle.edit}
-                        aria-pressed={manage}
-                        onClick={() => setManage(!manage)}
-                      >
-                        {manage ? 'Xong' : 'Chỉnh sửa'}
-                      </button>
-                    </h4>
-                    <div className="grid grid-cols-4 gap-1">
-                      {mine.map((item) => (
-                        <button
-                          type="button"
-                          key={item.id}
-                          className={pickerStyle.tile}
-                          onClick={() => (manage ? view(item.file, item.words, item.id) : send(item.file, gif))}
-                        >
-                          <SavedThumb item={item} />
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-                {!mine.length && (
-                  <small>
-                    {query ? `Không tìm thấy ${kind} phù hợp.` : `Chưa có ${kind} nào. Bấm ＋ để thêm ảnh của bạn.`}
-                  </small>
-                )}
-              </>
-            )}
-            {error && <p role="alert">{error}</p>}
+                {manage ? 'Xong' : 'Chỉnh sửa'}
+              </button>
+            </h4>
+            <div className="grid grid-cols-4 gap-1">
+              {mine.map((item) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  className={pickerStyle.tile}
+                  onClick={() => (manage ? view(item.file, item.words, item.id) : send(item.file, gif))}
+                >
+                  <SavedThumb item={item} />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {!mine.length && (
+          <small>
+            {query ? `Không tìm thấy ${kind} phù hợp.` : `Chưa có ${kind} nào. Bấm ＋ để thêm ảnh của bạn.`}
+          </small>
+        )}
+      </>
+    );
+  }
+  function renderGenerationDialog() {
+    return (
+      <MediaDialog
+        title={'Tạo ' + kind + ' bằng AI'}
+        dismiss={() => {
+          stop.current?.abort();
+          customize(false);
+          fail('');
+          setNotice('');
+        }}
+      >
+        <div className={pickerStyle.agent}>
+          <label className={pickerStyle.label}>
+            Mô tả ý tưởng
+            <textarea
+              className={pickerStyle.textarea}
+              autoFocus
+              rows={3}
+              disabled={busy}
+              value={query}
+              maxLength={160}
+              placeholder="Ví dụ: mèo vẫy tay chào bạn mới"
+              onChange={(event) => search(event.target.value)}
+            />
+          </label>
+          <div className="flex flex-wrap gap-1.5" aria-label="Prompt mẫu">
+            {[
+              'Vẫy tay chào bạn mới, lời chào thân mật',
+              'Cười tít mắt mừng sinh nhật bạn thân',
+              'Thả tim cảm ơn khách hàng',
+              'Ngượng ngùng xin lỗi vì đến muộn',
+            ].map((text) => (
+              <button
+                type="button"
+                key={text}
+                className={pickerStyle.chip}
+                disabled={busy}
+                onClick={() => search(text)}
+              >
+                {text}
+              </button>
+            ))}
           </div>
-        </>
-      )}
-    </>
-  );
+          {error && <small role="alert">{error}</small>}
+          {notice && (
+            <small role="status" className="text-[var(--accent,inherit)]!">
+              {notice}
+            </small>
+          )}
+          {renderModelChoice()}
+          <label className={pickerStyle.label}>
+            Số lượng (1–9)
+            <input
+              className={pickerStyle.field}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={9}
+              step={1}
+              disabled={busy}
+              value={count}
+              onChange={(event) => setCount(event.target.value.slice(0, 1))}
+              onBlur={() => setCount(String(Math.min(9, Math.max(1, Math.trunc(Number(count)) || 1))))}
+            />
+          </label>
+          <label className={pickerStyle.label}>
+            Phong cách
+            <input
+              className={pickerStyle.field}
+              disabled={busy}
+              maxLength={100}
+              value={prefs.style}
+              onChange={(event) => change({ style: event.target.value })}
+            />
+          </label>
+          {Number(count) > 1 && (
+            <small>
+              Mỗi {kind} được tạo lần lượt và tự lưu vào thư viện của Lumina; bấm × để dừng, các cái đã lưu vẫn được
+              giữ.
+            </small>
+          )}
+          <small>
+            {model || gemini
+              ? 'Lưu lựa chọn cho hội thoại này. AI chọn biểu cảm và viết lời.'
+              : 'Kết nối AI trong Cài đặt → Kết nối.'}
+          </small>
+          {renderGenerateButton()}
+          {busy && progress && (
+            <button type="button" className={pickerStyle.plain} onClick={() => stop.current?.abort()}>
+              Hủy
+            </button>
+          )}
+        </div>
+      </MediaDialog>
+    );
+  }
+  function renderLibrary() {
+    return (
+      <>
+        {renderLibraryTabs()}
+        <div className={pickerStyle.scroll}>
+          {failed && <small role="alert">Không tạo được ảnh. Thử lại.</small>}
+          {renderManualDialog()}
+          {adding && renderAddDialog()}
+          {renderOwnedDialog()}
+          {copies ? renderCopySource(copies) : create ? renderGenerationDialog() : renderSavedMedia()}
+          {error && <p role="alert">{error}</p>}
+        </div>
+      </>
+    );
+  }
+  return <>{preview ? renderPreview(preview) : renderLibrary()}</>;
 }
 
 function MediaDialog({ title, dismiss, children }: { title: string; dismiss: () => void; children: React.ReactNode }) {

@@ -6,6 +6,7 @@ rust-version = "1.77"
 publish = false
 
 [dependencies]
+lumina-desktop-config = { path = "../../helpers/config" }
 sha2 = "0.10"
 getrandom = "0.3"
 lumina-veyra-store = { path = "../store" }

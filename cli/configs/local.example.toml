@@ -1,0 +1,10 @@
+# Sao chép thành local.toml (không commit). Bản phát hành đọc cli.toml trong thư mục dữ liệu của app.
+# Biến môi trường đã đặt sẵn được ưu tiên.
+
+[database]
+# Đường dẫn tuyệt đối tới file SQLite. Bỏ trống để dùng file mặc định trong thư mục dữ liệu.
+# path = "/absolute/path/veyra.db"
+
+[env]
+# GOOGLE_CLIENT_ID = ""
+# GOOGLE_CLIENT_SECRET = ""

@@ -1,6 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
-import { subscribeLuminaEvents } from '@/features/ai/luminaEvents';
+import { requestLuminaCli } from '@/shared/luminaCli';
+import { subscribeLuminaEvents } from '@/shared/luminaEvents';
 import { createStore } from '@/store/createStore';
 import type { ChannelAccount, ChannelMessage, ChannelThread } from '@/features/inbox/channel';
 
@@ -46,9 +46,26 @@ type WorkerEvent = {
   attempt: string;
   data: { event: string; kind?: 'code' | 'password'; message?: string; profile?: { name?: string } };
 };
+function stopSlot(slot: string, attempt: string, data: WorkerEvent['data'], current: Model) {
+  const entry = current.slots.find((x) => x.slot === slot);
+  patch({
+    slots: current.slots
+      .filter((x) => x.slot !== slot || x.stored)
+      .map((x) => (x.slot === slot ? { ...x, connected: false } : x)),
+    prompt: null,
+    busy: null,
+    error: data.event === 'error' ? data.message || 'Không kết nối được Telegram.' : current.error,
+  });
+  if (entry) void call('telegram_close', { slot, attempt }).catch(() => {});
+}
+
+function isCurrentAttempt(slots: Slot[], slot: string, attempt: string) {
+  return slots.some((item) => item.slot === slot && item.attempt === attempt);
+}
+
 function onWorkerEvent({ slot, data, attempt }: WorkerEvent) {
   const current = model.get();
-  if (!current.slots.some((x) => x.slot === slot && x.attempt === attempt)) return;
+  if (!isCurrentAttempt(current.slots, slot, attempt)) return;
   if (data.event === 'auth_prompt' && data.kind) patch({ prompt: { slot, kind: data.kind } });
   else if (data.event === 'connected') {
     patch({
@@ -61,16 +78,7 @@ function onWorkerEvent({ slot, data, attempt }: WorkerEvent) {
     });
     void refreshSlot(slot);
   } else if (data.event === 'error' || data.event === 'stopped') {
-    const entry = current.slots.find((x) => x.slot === slot);
-    patch({
-      slots: current.slots
-        .filter((x) => x.slot !== slot || x.stored)
-        .map((x) => (x.slot === slot ? { ...x, connected: false } : x)),
-      prompt: null,
-      busy: null,
-      error: data.event === 'error' ? data.message || 'Không kết nối được Telegram.' : current.error,
-    });
-    if (entry) void call('telegram_close', { slot, attempt }).catch(() => {});
+    stopSlot(slot, attempt, data, current);
   }
 }
 // The CLI restarted or dropped events: close every live session instead of showing a state it no longer has.
@@ -127,7 +135,7 @@ export async function connectTelegram(
       restore: !!existing,
     });
   } catch (error) {
-    if (model.get().slots.some((x) => x.slot === slot && x.attempt === attempt))
+    if (isCurrentAttempt(model.get().slots, slot, attempt))
       patch({
         busy: null,
         error: errorText(error),
@@ -142,31 +150,30 @@ export async function authTelegram(slot: string, kind: 'code' | 'password', valu
   try {
     await call('telegram_auth_input', { slot, attempt, kind, value });
     const current = model.get();
-    if (
-      current.slots.some((item) => item.slot === slot && item.attempt === attempt) &&
-      current.prompt?.slot === slot &&
-      current.prompt.kind === kind
-    )
+    if (isCurrentAttempt(current.slots, slot, attempt) && current.prompt?.slot === slot && current.prompt.kind === kind)
       patch({ prompt: null, error: null });
   } catch (error) {
-    if (model.get().slots.some((item) => item.slot === slot && item.attempt === attempt))
-      patch({ error: errorText(error) });
+    if (isCurrentAttempt(model.get().slots, slot, attempt)) patch({ error: errorText(error) });
     throw error;
   }
 }
+function removeSlot(slot: string) {
+  const m = model.get();
+  patch({
+    slots: m.slots.filter((x) => x.slot !== slot),
+    threads: m.threads.filter((x) => x.accountId !== slot),
+    messages: Object.fromEntries(Object.entries(m.messages).filter(([k]) => !k.startsWith(slot + ':'))),
+    prompt: null,
+    busy: null,
+    open: m.open?.slot === slot ? null : m.open,
+  });
+}
+
 export async function forgetTelegram(slot: string) {
   patch({ busy: slot, error: null });
   try {
     await call('telegram_forget', { slot });
-    const m = model.get();
-    patch({
-      slots: m.slots.filter((x) => x.slot !== slot),
-      threads: m.threads.filter((x) => x.accountId !== slot),
-      messages: Object.fromEntries(Object.entries(m.messages).filter(([k]) => !k.startsWith(slot + ':'))),
-      prompt: null,
-      busy: null,
-      open: m.open?.slot === slot ? null : m.open,
-    });
+    removeSlot(slot);
   } catch (error) {
     patch({
       busy: null,
@@ -181,7 +188,13 @@ function activeAttempt(slot: string, attempt?: string) {
     !!attempt && model.get().slots.some((item) => item.slot === slot && item.connected && item.attempt === attempt)
   );
 }
-async function rpc<T>(slot: string, op: string, threadId?: string, text?: string, expectedAttempt?: string) {
+async function rpc<T>(
+  slot: string,
+  op: string,
+  threadId: string | null = null,
+  text: string | null = null,
+  expectedAttempt?: string,
+) {
   const attempt = expectedAttempt || model.get().slots.find((item) => item.slot === slot && item.connected)?.attempt;
   if (!activeAttempt(slot, attempt)) throw new Error('Phiên Telegram đã thay đổi.');
   return call<T>('telegram_request', { slot, attempt, op, threadId: threadId ?? null, text: text ?? null });
@@ -201,25 +214,30 @@ export async function refreshSlot(slot: string) {
     if (refreshing.get(scope) === run) refreshing.delete(scope);
   }
 }
+async function refreshBotMessages(slot: string, attempt?: string) {
+  const updates = await rpc<Incoming[]>(slot, 'updates', null, null, attempt);
+  const current = model.get();
+  const messages = { ...current.messages };
+  for (const item of updates) {
+    const k = key(slot, item.threadId);
+    const old = messages[k] || [];
+    if (!old.some((m) => m.id === item.id)) messages[k] = [...old, { ...item }];
+  }
+  if (!activeAttempt(slot, attempt)) return false;
+  patch({ messages });
+  return true;
+}
+
 async function refreshSlotOnce(slot: string) {
   const owner = model.get().slots.find((x) => x.slot === slot && x.connected);
   if (!owner) return;
   try {
     if (owner.kind === 'bot') {
-      const updates = await rpc<Incoming[]>(slot, 'updates', undefined, undefined, owner.attempt);
-      const current = model.get();
-      const messages = { ...current.messages };
-      for (const item of updates) {
-        const k = key(slot, item.threadId);
-        const old = messages[k] || [];
-        if (!old.some((m) => m.id === item.id)) messages[k] = [...old, { ...item }];
-      }
-      if (!activeAttempt(slot, owner.attempt)) return;
-      patch({ messages });
+      if (!(await refreshBotMessages(slot, owner.attempt))) return;
     }
     const items = await rpc<
       { id: string; name: string; group: boolean; unread?: boolean; timestamp?: number; preview?: string }[]
-    >(slot, 'dialogs', undefined, undefined, owner.attempt);
+    >(slot, 'dialogs', null, null, owner.attempt);
     if (!activeAttempt(slot, owner.attempt)) return;
     const threads = items.map((t) => ({
       ...t,
@@ -245,7 +263,7 @@ async function loadTelegramThread(slot: string, thread: string) {
     return;
   }
   try {
-    const rows = await rpc<ChannelMessage[]>(slot, 'messages', thread, undefined, owner.attempt);
+    const rows = await rpc<ChannelMessage[]>(slot, 'messages', thread, null, owner.attempt);
     if (activeAttempt(slot, owner.attempt)) patch({ messages: { ...model.get().messages, [key(slot, thread)]: rows } });
   } catch (error) {
     if (activeAttempt(slot, owner.attempt)) patch({ error: errorText(error) });

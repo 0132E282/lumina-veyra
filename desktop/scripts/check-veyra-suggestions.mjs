@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import { esbuildToml } from './toml.mjs';
 import { makeVeyraThreadContext } from '../src/features/agent/thread-context.ts';
 
 const stubs = {
@@ -17,7 +18,7 @@ const stubs = {
   '@/features/chat/googleChat': `export const googleChat = async () => { throw new Error('network forbidden'); };`,
   '@/prompts/build': `export const buildPrompt = async ({ title, context, request, previous }) => JSON.stringify({ title, context, request, previous });`,
 };
-const built = await build({
+const built = await build({ plugins: [esbuildToml],
   entryPoints: ['src/features/agent/suggestReplies.ts'],
   bundle: true,
   platform: 'node',
@@ -74,7 +75,7 @@ test('missing explicit conversation refuses to use another context or call the m
 
 test('exact Veyra message command passes its text and selected chat to a mocked model', async () => {
   globalThis.__testVeyraPrompts = [];
-  const commandBundle = await build({
+  const commandBundle = await build({ plugins: [esbuildToml],
     entryPoints: ['src/features/agent/veyraCommands.ts'], bundle: true, alias: { '@': './src' },
     platform: 'node', format: 'esm', write: false, logLevel: 'silent',
   });
@@ -96,7 +97,7 @@ test('exact Veyra message command passes its text and selected chat to a mocked 
 
 test('another set passes the same source and chat context with prior suggestions to a mocked model', async () => {
   globalThis.__testVeyraPrompts = [];
-  const commands = await build({
+  const commands = await build({ plugins: [esbuildToml],
     entryPoints: ['src/features/agent/veyraCommands.ts'], bundle: true, alias: { '@': './src' },
     platform: 'node', format: 'esm', write: false, logLevel: 'silent',
   });

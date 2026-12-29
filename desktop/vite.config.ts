@@ -2,12 +2,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath, URL } from 'node:url';
+import { viteToml } from './scripts/toml.mjs';
 import { identity, identityPath } from './scripts/tauri-dev-identity.mjs';
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    viteToml,
     {
       name: 'lumina-dev-identity',
       configureServer(server) {

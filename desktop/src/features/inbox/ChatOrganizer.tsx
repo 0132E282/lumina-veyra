@@ -27,12 +27,12 @@ const cache = new Map<string, Data>();
 const listeners = new Map<string, Set<() => void>>();
 const storageKey = (scope: string) => 'veyra.organizer.v1.' + scope;
 
-export function chatScope(account?: string, thread?: string) {
-  return account && thread ? JSON.stringify([account, thread]) : undefined;
+export function chatScope(account?: string | null, thread?: string | null) {
+  return account && thread ? JSON.stringify([account, thread]) : null;
 }
 export function chatAccount(channel: ChannelId, id: string, personal?: string) {
-  if (!id || channel === 'mail') return undefined;
-  if (channel === 'messenger' && isPersonalAccountId(id)) return personal;
+  if (!id || channel === 'mail') return null;
+  if (channel === 'messenger' && isPersonalAccountId(id)) return personal ?? null;
   return channel + ':' + id;
 }
 function read(scope: string) {
@@ -68,11 +68,11 @@ export function addChatNote(scope: string, text: string, author = 'Bạn') {
     notes: [{ id: crypto.randomUUID(), author, at: Date.now(), text: clean }, ...read(scope).notes],
   });
 }
-export function nicknameOf(account?: string, thread?: string) {
+export function nicknameOf(account?: string | null, thread?: string | null) {
   const scope = chatScope(account, thread);
   return scope ? read(scope).nickname : '';
 }
-export function useOrganizer(scope?: string) {
+export function useOrganizer(scope?: string | null) {
   return useSyncExternalStore(
     (fn) => {
       if (!scope) return () => {};
@@ -88,7 +88,7 @@ export function useOrganizer(scope?: string) {
   );
 }
 
-export function ChatName({ scope, name }: { scope?: string; name: string }) {
+export function ChatName({ scope, name }: { scope?: string | null; name: string }) {
   return useOrganizer(scope).nickname || name;
 }
 
@@ -234,6 +234,15 @@ export function saveMessage(scope: string, chatMessageBase: ChatMessageBase, kin
   if (write(scope, { [kind]: next }) && kind === 'notes') showChatNotice('Đã lưu vào ghi chú hội thoại');
 }
 
+function SavedEntryMeta({ item, pin }: { item: Entry; pin: boolean }) {
+  return (
+    <small className="flex items-center gap-1.5 text-[13px] text-(--muted) [&_svg]:text-(--blue)">
+      <Icon name={pin ? 'pin' : 'file'} size={15} />
+      {item.author} {item.at ? '· ' + new Date(item.at).toLocaleString('vi-VN') : ''}
+    </small>
+  );
+}
+
 export function SavedItems({
   scope,
   jump,
@@ -325,6 +334,9 @@ export function SavedItems({
         setText('');
       return;
     }
+    savePinnedNote(quote);
+  }
+  function savePinnedNote(quote: Entry) {
     const note = { ...quote, annotation: annotation.trim() };
     if (
       write(scope, {
@@ -338,18 +350,156 @@ export function SavedItems({
     }
   }
   const entries = useMemo(() => {
-    const pinned = new Set(pins.map((item) => item.id));
     const noted = new Map(notes.map((item) => [item.id, item]));
-    return [
-      ...pins.map((item) => ({ item, pin: true, note: noted.get(item.id) })),
-      ...notes.filter((item) => !pinned.has(item.id)).map((item) => ({ item, pin: false, note: item })),
-    ];
+    const pinned = new Set<string>();
+    const entries = pins.map((item) => {
+      pinned.add(item.id);
+      return { item, pin: true, note: noted.get(item.id) ?? null };
+    });
+    for (const item of notes) {
+      if (!pinned.has(item.id)) entries.push({ item, pin: false, note: item });
+    }
+    return entries;
   }, [pins, notes]);
   const trigger = (button: HTMLElement) => {
     if (dialog.current?.matches(':popover-open')) return;
     setAnchor(button);
   };
   const first = pins[0];
+  function renderDialogHeader() {
+    return (
+      <div className="flex items-center justify-between gap-2.5 [overflow-wrap:anywhere]">
+        <h2 className="m-0! text-[17px]! font-semibold!">
+          {quote ? (alreadyPinned ? 'Ghi chú cho tin ghim' : 'Ghim tin nhắn') : title}
+        </h2>
+        <button
+          className={savedHeadingButton}
+          aria-label="Đóng"
+          type="button"
+          onClick={() => dialog.current?.hidePopover()}
+        >
+          <Icon name="close" size={20} />
+        </button>
+      </div>
+    );
+  }
+  function renderFormActions() {
+    return (
+      <footer className="flex flex-wrap items-center justify-between gap-1.5 text-(--muted) [&_button]:min-h-9! [&_button]:px-3! [&_button]:text-sm!">
+        <small className="mr-auto flex items-center gap-1.5 text-(--muted)">Chỉ lưu trên máy này</small>
+        {quote && (
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            onClick={() => (alreadyPinned ? setQuote(null) : dialog.current?.hidePopover())}
+          >
+            Hủy
+          </button>
+        )}
+        <button className={ui.btnPrimary} disabled={!canSave}>
+          {quote ? (alreadyPinned ? 'Lưu ghi chú' : draft.trim() ? 'Ghim và lưu' : 'Ghim') : 'Tạo ghi chú'}
+        </button>
+      </footer>
+    );
+  }
+  function renderSavedItemsDialog() {
+    return (
+      <div
+        id={panelId}
+        ref={dialog}
+        popover="auto"
+        role="dialog"
+        className={
+          ui.dialog +
+          ' fixed inset-auto m-0! max-h-[80dvh] w-(--saved-width)! max-w-none overflow-auto overscroll-contain border-(--line) bg-(--surface)! p-4! text-[15px] text-(--ink) shadow-[0_6px_28px_rgb(0_0_0/20%)]! [--saved-width:min(410px,calc(100vw-16px))] data-[centered=true]:inset-0 data-[centered=true]:m-auto! data-[centered=true]:h-fit data-[centered=true]:max-h-[min(540px,90dvh)] data-[centered=true]:backdrop:bg-[rgb(15_23_42/32%)]'
+        }
+        data-centered={!anchor}
+        aria-label={title}
+        onBeforeToggle={(event) => {
+          if (event.newState === 'closed') {
+            setAnchor(null);
+            setQuote(null);
+          } else event.currentTarget.scrollTop = 0;
+        }}
+      >
+        {renderDialogHeader()}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          {quote && (
+            <blockquote className={savedQuote}>
+              <strong className="mb-0.5 block text-sm font-semibold">{quote.author}</strong>
+              <span className="line-clamp-4">{quote.text}</span>
+            </blockquote>
+          )}
+          <textarea
+            className="mt-3 mb-3 min-h-20 w-full resize-y rounded-lg border border-(--line) bg-white p-3 text-base! text-(--ink) placeholder:text-(--muted)/70 focus:border-(--blue) focus:ring-2 focus:ring-(--blue)/25 focus-visible:outline-none dark:bg-(--raised)"
+            ref={editor}
+            aria-label="Nội dung ghi chú"
+            placeholder={quote ? 'Ghi chú cho tin nhắn (tùy chọn)…' : 'Viết ghi chú mới…'}
+            maxLength={4000}
+            value={draft}
+            onChange={(event) => (quote ? setAnnotation : setText)(event.target.value)}
+          />
+          {renderFormActions()}
+        </form>
+        {!quote && !entries.length && (
+          <p className="mx-0 mt-5 mb-0 text-sm leading-normal text-(--muted)">
+            Bạn cũng có thể chọn “Ghim tin nhắn” trong menu của tin nhắn.
+          </p>
+        )}
+        {!quote &&
+          entries.map(({ item, pin, note }) => (
+            <article className="mt-3 border-t border-(--line) pt-3" key={item.id}>
+              <SavedEntryMeta item={item} pin={pin} />
+              {note?.annotation ? (
+                <>
+                  <blockquote className={savedQuote}>{item.text}</blockquote>
+                  <p className={savedText}>{note.annotation}</p>
+                </>
+              ) : (
+                <p className={savedText}>{item.text}</p>
+              )}
+              {pin && (
+                <button className={savedArticleButton} onClick={() => editPin(item)}>
+                  {note?.annotation ? 'Sửa ghi chú' : 'Thêm ghi chú'}
+                </button>
+              )}
+              {pin && (
+                <>
+                  <button
+                    className={savedArticleButton}
+                    onClick={() => {
+                      dialog.current?.hidePopover();
+                      jump(item.id);
+                    }}
+                  >
+                    Đến tin nhắn
+                  </button>
+                  <button
+                    className={savedArticleButton}
+                    onClick={() => write(scope, { pins: pins.filter((row) => row.id !== item.id) })}
+                  >
+                    Bỏ ghim
+                  </button>
+                </>
+              )}
+              {note && (
+                <button
+                  className={savedArticleButton}
+                  onClick={() => write(scope, { notes: notes.filter((row) => row.id !== item.id) })}
+                >
+                  Xóa ghi chú
+                </button>
+              )}
+            </article>
+          ))}
+      </div>
+    );
+  }
   return (
     <>
       {quick &&
@@ -404,129 +554,7 @@ export function SavedItems({
           </button>
         </div>
       )}
-      <div
-        id={panelId}
-        ref={dialog}
-        popover="auto"
-        role="dialog"
-        className={
-          ui.dialog +
-          ' fixed inset-auto m-0! max-h-[80dvh] w-(--saved-width)! max-w-none overflow-auto overscroll-contain border-(--line) bg-(--surface)! p-4! text-[15px] text-(--ink) shadow-[0_6px_28px_rgb(0_0_0/20%)]! [--saved-width:min(410px,calc(100vw-16px))] data-[centered=true]:inset-0 data-[centered=true]:m-auto! data-[centered=true]:h-fit data-[centered=true]:max-h-[min(540px,90dvh)] data-[centered=true]:backdrop:bg-[rgb(15_23_42/32%)]'
-        }
-        data-centered={!anchor}
-        aria-label={title}
-        onBeforeToggle={(event) => {
-          if (event.newState === 'closed') {
-            setAnchor(null);
-            setQuote(null);
-          } else event.currentTarget.scrollTop = 0;
-        }}
-      >
-        <div className="flex items-center justify-between gap-2.5 [overflow-wrap:anywhere]">
-          <h2 className="m-0! text-[17px]! font-semibold!">
-            {quote ? (alreadyPinned ? 'Ghi chú cho tin ghim' : 'Ghim tin nhắn') : title}
-          </h2>
-          <button
-            className={savedHeadingButton}
-            aria-label="Đóng"
-            type="button"
-            onClick={() => dialog.current?.hidePopover()}
-          >
-            <Icon name="close" size={20} />
-          </button>
-        </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit();
-          }}
-        >
-          {quote && (
-            <blockquote className={savedQuote}>
-              <strong className="mb-0.5 block text-sm font-semibold">{quote.author}</strong>
-              <span className="line-clamp-4">{quote.text}</span>
-            </blockquote>
-          )}
-          <textarea
-            className="mt-3 mb-3 min-h-20 w-full resize-y rounded-lg border border-(--line) bg-white p-3 text-base! text-(--ink) placeholder:text-(--muted)/70 focus:border-(--blue) focus:ring-2 focus:ring-(--blue)/25 focus-visible:outline-none dark:bg-(--raised)"
-            ref={editor}
-            aria-label="Nội dung ghi chú"
-            placeholder={quote ? 'Ghi chú cho tin nhắn (tùy chọn)…' : 'Viết ghi chú mới…'}
-            maxLength={4000}
-            value={draft}
-            onChange={(event) => (quote ? setAnnotation : setText)(event.target.value)}
-          />
-          <footer className="flex flex-wrap items-center justify-between gap-1.5 text-(--muted) [&_button]:min-h-9! [&_button]:px-3! [&_button]:text-sm!">
-            <small className="mr-auto flex items-center gap-1.5 text-(--muted)">Chỉ lưu trên máy này</small>
-            {quote && (
-              <button
-                type="button"
-                className={ui.btnSecondary}
-                onClick={() => (alreadyPinned ? setQuote(null) : dialog.current?.hidePopover())}
-              >
-                Hủy
-              </button>
-            )}
-            <button className={ui.btnPrimary} disabled={!canSave}>
-              {quote ? (alreadyPinned ? 'Lưu ghi chú' : draft.trim() ? 'Ghim và lưu' : 'Ghim') : 'Tạo ghi chú'}
-            </button>
-          </footer>
-        </form>
-        {!quote && !entries.length && (
-          <p className="mx-0 mt-5 mb-0 text-sm leading-normal text-(--muted)">
-            Bạn cũng có thể chọn “Ghim tin nhắn” trong menu của tin nhắn.
-          </p>
-        )}
-        {!quote &&
-          entries.map(({ item, pin, note }) => (
-            <article className="mt-3 border-t border-(--line) pt-3" key={item.id}>
-              <small className="flex items-center gap-1.5 text-[13px] text-(--muted) [&_svg]:text-(--blue)">
-                <Icon name={pin ? 'pin' : 'file'} size={15} />
-                {item.author} {item.at ? '· ' + new Date(item.at).toLocaleString('vi-VN') : ''}
-              </small>
-              {note?.annotation ? (
-                <>
-                  <blockquote className={savedQuote}>{item.text}</blockquote>
-                  <p className={savedText}>{note.annotation}</p>
-                </>
-              ) : (
-                <p className={savedText}>{item.text}</p>
-              )}
-              {pin && (
-                <button className={savedArticleButton} onClick={() => editPin(item)}>
-                  {note?.annotation ? 'Sửa ghi chú' : 'Thêm ghi chú'}
-                </button>
-              )}
-              {pin && (
-                <>
-                  <button
-                    className={savedArticleButton}
-                    onClick={() => {
-                      dialog.current?.hidePopover();
-                      jump(item.id);
-                    }}
-                  >
-                    Đến tin nhắn
-                  </button>
-                  <button
-                    className={savedArticleButton}
-                    onClick={() => write(scope, { pins: pins.filter((row) => row.id !== item.id) })}
-                  >
-                    Bỏ ghim
-                  </button>
-                </>
-              )}
-              {note && (
-                <button
-                  className={savedArticleButton}
-                  onClick={() => write(scope, { notes: notes.filter((row) => row.id !== item.id) })}
-                >
-                  Xóa ghi chú
-                </button>
-              )}
-            </article>
-          ))}
-      </div>
+      {renderSavedItemsDialog()}
     </>
   );
 }

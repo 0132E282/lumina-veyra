@@ -1,5 +1,5 @@
 import { ui } from '@/components/ui';
-import { requestLuminaCli } from '@/features/ai/luminaCli';
+import { requestLuminaCli } from '@/shared/luminaCli';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 
@@ -26,11 +26,11 @@ export function StorageSettings() {
     if (!isTauri()) return;
     void requestLuminaCli('storage_location_get', {}).then(
       (value) => setLocation(value as Location),
-      () => undefined,
+      () => {},
     );
     void requestLuminaCli('storage_location_suggestions', {}).then(
       (value) => setSuggestions(value as Suggestion[]),
-      () => undefined,
+      () => {},
     );
   }, []);
   if (!isTauri()) return null;
@@ -56,6 +56,24 @@ export function StorageSettings() {
     } catch (failure) {
       setNote(typeof failure === 'string' ? failure : 'Không mở được hộp chọn thư mục.');
     }
+  }
+
+  function renderMoveConfirmation() {
+    return (
+      path && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-(--line) pt-4">
+          <span className="min-w-0 flex-1 text-sm break-all text-(--ink)">
+            Chuyển sang <strong>{path}</strong>? Dữ liệu hiện có được chép theo.
+          </span>
+          <button type="button" className={ui.btnSecondary} disabled={busy} onClick={() => setPath('')}>
+            Hủy
+          </button>
+          <button type="button" className={ui.btnPrimary} disabled={busy} onClick={() => void apply(path)}>
+            {busy ? 'Đang chuyển…' : 'Chuyển dữ liệu'}
+          </button>
+        </div>
+      )
+    );
   }
 
   return (
@@ -94,19 +112,7 @@ export function StorageSettings() {
           </button>
         )}
       </div>
-      {path && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-(--line) pt-4">
-          <span className="min-w-0 flex-1 text-sm break-all text-(--ink)">
-            Chuyển sang <strong>{path}</strong>? Dữ liệu hiện có được chép theo.
-          </span>
-          <button type="button" className={ui.btnSecondary} disabled={busy} onClick={() => setPath('')}>
-            Hủy
-          </button>
-          <button type="button" className={ui.btnPrimary} disabled={busy} onClick={() => void apply(path)}>
-            {busy ? 'Đang chuyển…' : 'Chuyển dữ liệu'}
-          </button>
-        </div>
-      )}
+      {renderMoveConfirmation()}
       {note && (
         <p className="m-0 text-[13px] text-(--muted)" role="status">
           {note}

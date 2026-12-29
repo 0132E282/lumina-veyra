@@ -1,4 +1,4 @@
-import { invoke as cliInvoke } from '@/features/ai/cliBridge';
+import { invoke as cliInvoke } from '@/shared/cliBridge';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 
 /** Quiet hours: no desktop notifications between `quietFrom` and `quietTo` ("HH:MM", local time; may cross midnight). `bubbles`: show a small chat bubble at the screen corner for a new message. */
@@ -67,11 +67,11 @@ let mutes = loadMutes();
 
 export function muteUntil(scope: string) {
   const end = mutes.get(scope);
-  return end === 0 || (end !== undefined && end > Date.now()) ? end : undefined;
+  return end === 0 || (end != null && end > Date.now()) ? end : null;
 }
 
 export function chatMuted(account: string, thread: string) {
-  return muteUntil(JSON.stringify([account, thread])) !== undefined;
+  return muteUntil(JSON.stringify([account, thread])) != null;
 }
 
 // Lumina overrides keyed by channel:account. Missing fields use the shared defaults.
@@ -81,18 +81,30 @@ export type NotifyScope = 'all' | 'mentions';
 export type AccountNotice = Partial<Pick<NotificationSettings, 'sound' | 'preview'>> & { notifyScope?: NotifyScope };
 const accountKey = 'lumina.notifications.accounts.v1';
 // Only shared controls in Lumina Settings remain effective. Preserve legacy account entries on disk.
-const sharedScopes = new Set(['discord', 'discord:personal', 'messenger', 'messenger:personal', 'zalo', 'mail', 'linkedin']);
+const sharedScopes = new Set([
+  'discord',
+  'discord:personal',
+  'messenger',
+  'messenger:personal',
+  'zalo',
+  'mail',
+  'linkedin',
+]);
 const soundScopes = new Set(['discord', 'messenger', 'zalo', 'mail', 'linkedin']);
 function sharedAccountSettings() {
-  return Object.fromEntries(Object.entries(overrides())
-    .filter(([key, value]) => soundScopes.has(key) && typeof value.sound === 'boolean')
-    .map(([key, value]) => [key, { sound: value.sound }]));
+  return Object.fromEntries(
+    Object.entries(overrides())
+      .filter(([key, value]) => soundScopes.has(key) && typeof value.sound === 'boolean')
+      .map(([key, value]) => [key, { sound: value.sound }]),
+  );
 }
 function isConversationScope(scope: string) {
   try {
     const parts: unknown = JSON.parse(scope);
     return Array.isArray(parts) && parts.length === 2 && parts.every((part) => typeof part === 'string');
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 function overrides(): Record<string, AccountNotice> {
@@ -105,14 +117,11 @@ function overrides(): Record<string, AccountNotice> {
         return [
           key,
           {
-            sound: typeof sound === 'boolean' ? sound : undefined,
-            preview: preview === 'hidden' || preview === 'sender' || preview === 'full' ? preview : undefined,
-            notifyScope:
-              notifyScope === 'all' || notifyScope === 'mentions'
-                ? notifyScope
-                : allMessages === true
-                  ? 'all'
-                  : undefined,
+            ...(typeof sound === 'boolean' && { sound: sound }),
+            ...((preview === 'hidden' || preview === 'sender' || preview === 'full') && { preview: preview }),
+            ...((notifyScope === 'all' || notifyScope === 'mentions' || allMessages === true) && {
+              notifyScope: notifyScope === 'mentions' ? 'mentions' : 'all',
+            }),
           },
         ];
       }),
@@ -168,7 +177,9 @@ function configure(settings: NotificationSettings) {
     quietHours: settings.quiet
       ? { from: minutes(settings.quietFrom), to: minutes(settings.quietTo), offset: -new Date().getTimezoneOffset() }
       : null,
-    mutedChats: Object.fromEntries([...mutes].filter(([scope]) => isConversationScope(scope) && scope.startsWith('["messenger:personal:'))),
+    mutedChats: Object.fromEntries(
+      [...mutes].filter(([scope]) => isConversationScope(scope) && scope.startsWith('["messenger:personal:')),
+    ),
   };
   // Messenger and Discord decide what is worth a notice inside the CLI: it needs the group scopes and muted chats too.
   chatNotify = { mutedChats: native.mutedChats, accountSettings: native.accountSettings };
@@ -185,7 +196,7 @@ export function resendChatNotifySettings(): Promise<unknown> {
 export async function setMute(scope: string, until?: number) {
   const previous = mutes;
   const next = loadMutes();
-  if (until === undefined) next.delete(scope);
+  if (until == null) next.delete(scope);
   else next.set(scope, until);
   localStorage.setItem(muteKey, JSON.stringify(Object.fromEntries(next)));
   mutes = next;

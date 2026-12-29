@@ -15,12 +15,13 @@ export type ReplyMessage = {
 };
 
 export function incomingText(message?: ReplyMessage) {
-  return message && !message.self && !message.kind && !message.unsupported && message.text.trim() ? message : undefined;
+  if (message && !message.self && !message.kind && !message.unsupported && message.text.trim()) return message;
+  return null;
 }
 
 // Only an append to an already displayed conversation qualifies. Ignore initial
 // history, refreshing metadata, prepending older pages and replacing a thread.
-export function hasNewIncoming(previous: ReplyMessage | undefined, messages: ReplyMessage[], now: number) {
+export function hasNewIncoming(previous: ReplyMessage | null = null, messages: ReplyMessage[], now: number) {
   const last = incomingText(messages.at(-1));
   if (!previous || !last || previous.id === last.id) return false;
   const age = now - toMs(last.timestamp);
@@ -37,7 +38,7 @@ export function hasNewIncoming(previous: ReplyMessage | undefined, messages: Rep
  * In a group the AI only answers a message aimed at the account: it tags the account's name, or answers
  * one of the account's own messages. Anything else in the group is left alone.
  */
-export function addressesAccount(message: ReplyMessage | undefined, messages: ReplyMessage[], name?: string | null) {
+export function addressesAccount(message: ReplyMessage | null = null, messages: ReplyMessage[], name?: string | null) {
   if (!message) return false;
   if (mentionsAccount(message.text, name)) return true;
   const target = message.reply?.targetId;

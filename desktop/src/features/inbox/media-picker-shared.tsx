@@ -5,7 +5,7 @@ import type { SavedMedia } from '@/features/inbox/media-library';
 
 export type MediaTarget = {
   account: string;
-  media?: () => (string | undefined)[];
+  media?: () => string[];
   scope: string;
   draft: string;
   send: (files: File[]) => void;

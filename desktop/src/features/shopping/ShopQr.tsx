@@ -3,7 +3,7 @@ import { toDataURL } from 'qrcode';
 import { ui } from '@/components/ui';
 import { SHOPS } from '@/features/chat/shopping';
 import { CARTS } from '@/features/shopping/qr';
-import { fillCart, useShopping } from '@/features/shopping/runner';
+import { fillCart, useShopping, type Run } from '@/features/shopping/runner';
 import type { Pick } from '@/features/shopping/suggest';
 
 function Qr({ link, label, note }: { link: string; label: string; note: string }) {
@@ -79,14 +79,18 @@ export function PickQr({ picks }: { picks: Pick[] }) {
           )}
         </>
       )}
-      {adding && run && (
-        <div role="status">
-          <p className="m-0 text-sm whitespace-pre-wrap">
-            {run.running ? (run.lines.at(-1) ?? 'Đang mở giỏ…') : run.result}
-          </p>
-          {run.cart && <CartQr shop={run.cart} />}
-        </div>
-      )}
+      {adding && run && renderPurchaseStatus(run)}
+    </div>
+  );
+}
+
+function renderPurchaseStatus(run: Run) {
+  return (
+    <div role="status">
+      <p className="m-0 text-sm whitespace-pre-wrap">
+        {run.running ? (run.lines.at(-1) ?? 'Đang mở giỏ…') : run.result}
+      </p>
+      {run.cart && <CartQr shop={run.cart} />}
     </div>
   );
 }

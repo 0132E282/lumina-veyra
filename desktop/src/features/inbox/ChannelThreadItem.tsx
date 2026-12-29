@@ -27,7 +27,7 @@ export function ChannelThreadItem({
   /** Name the server next to a channel (when the list is not already inside one server). */ showSpace?: boolean;
   thread: ChannelThread;
   pinned?: boolean;
-  scope?: string;
+  scope?: string | null;
   owner?: { name: string; avatar?: string } | null;
   channelLabel?: string;
   selected?: boolean;
@@ -36,7 +36,8 @@ export function ChannelThreadItem({
   onMarkRead?: () => void;
 }) {
   // A channel of a server is a slim one-line row, like the channel list of the service itself.
-  if (thread.space)
+  if (thread.space) return renderChannelRow();
+  function renderChannelRow() {
     return (
       <button
         type="button"
@@ -59,16 +60,9 @@ export function ChannelThreadItem({
         {unread && <i className="size-2 flex-none rounded-full bg-[#175cd3]" role="img" aria-label="Chưa đọc" />}
       </button>
     );
-  return (
-    <button
-      type="button"
-      className={`${base} ${selected ? selectedStyle : idleStyle}`}
-      aria-pressed={selected}
-      onClick={() => {
-        if (unread) onMarkRead?.();
-        onClick();
-      }}
-    >
+  }
+  function renderAvatar() {
+    return (
       <span className="relative flex-none">
         {thread.group && !thread.avatar ? (
           <GroupAvatar images={thread.avatars} count={thread.members} />
@@ -84,23 +78,41 @@ export function ChannelThreadItem({
           </span>
         )}
       </span>
-      <span className="grid min-w-0 flex-1 gap-1">
-        <span
-          className={`flex min-w-0 items-center text-base whitespace-nowrap ${unread ? 'font-bold text-(--ink)' : 'font-medium text-[#101828] dark:text-(--ink)'}`}
-        >
-          <span className="min-w-0 truncate">
-            <ChatName name={thread.name} scope={scope} />
-          </span>
-          {thread.group && (
-            <span
-              className="ml-1.5 flex-none rounded-lg bg-[#eaf2ff] px-1.5 text-[11px] leading-4 font-semibold text-[#0b5cd5]"
-              title={thread.members ? `Nhóm · ${thread.members} thành viên` : 'Nhóm'}
-            >
-              {thread.members ? `Nhóm · ${thread.members}` : 'Nhóm'}
-            </span>
-          )}
-          {channelLabel && <span className="flex-none font-normal text-[#667085]">&nbsp;· {channelLabel}</span>}
+    );
+  }
+  function renderThreadName() {
+    return (
+      <span
+        className={`flex min-w-0 items-center text-base whitespace-nowrap ${unread ? 'font-bold text-(--ink)' : 'font-medium text-[#101828] dark:text-(--ink)'}`}
+      >
+        <span className="min-w-0 truncate">
+          <ChatName name={thread.name} scope={scope} />
         </span>
+        {thread.group && (
+          <span
+            className="ml-1.5 flex-none rounded-lg bg-[#eaf2ff] px-1.5 text-[11px] leading-4 font-semibold text-[#0b5cd5]"
+            title={thread.members ? `Nhóm · ${thread.members} thành viên` : 'Nhóm'}
+          >
+            {thread.members ? `Nhóm · ${thread.members}` : 'Nhóm'}
+          </span>
+        )}
+        {channelLabel && <span className="flex-none font-normal text-[#667085]">&nbsp;· {channelLabel}</span>}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={`${base} ${selected ? selectedStyle : idleStyle}`}
+      aria-pressed={selected}
+      onClick={() => {
+        if (unread) onMarkRead?.();
+        onClick();
+      }}
+    >
+      {renderAvatar()}
+      <span className="grid min-w-0 flex-1 gap-1">
+        {renderThreadName()}
         <span
           className={`overflow-hidden text-sm text-ellipsis whitespace-nowrap [&_svg]:inline-block [&_svg]:align-[-2px] ${unread ? 'font-bold text-(--ink)' : 'text-[#667085] dark:text-(--muted)'}`}
         >

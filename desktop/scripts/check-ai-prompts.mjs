@@ -3,8 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
+import { esbuildToml } from './toml.mjs';
 
-const bundle = await build({
+const bundle = await build({ plugins: [esbuildToml],
   entryPoints: ['src/prompts/browser.ts'],
   bundle: true,
   platform: 'node',

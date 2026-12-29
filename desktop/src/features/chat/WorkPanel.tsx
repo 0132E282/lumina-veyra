@@ -53,9 +53,11 @@ function EditRules({
         if (!text || ('when' in job && !time)) return;
         const name = title.trim().slice(0, 200) || text.split('\n')[0]!.slice(0, 200);
         const base = { instruction: text, description: description.trim().slice(0, 300) };
-        if (job.kind === 'reply' || job.kind === 'watch')
-          onSave({ ...job, ...base, keyword: keyword.trim().slice(0, 80) || undefined }, name);
-        else onSave({ ...job, ...base, when: { ...job.when, time } }, name);
+        if (job.kind === 'reply' || job.kind === 'watch') {
+          const { keyword: previousKeyword, ...rest } = job;
+          const nextKeyword = keyword.trim().slice(0, 80);
+          onSave({ ...rest, ...base, ...(nextKeyword && { keyword: nextKeyword }) }, name);
+        } else onSave({ ...job, ...base, when: { ...job.when, time } }, name);
       }}
     >
       <label className={fieldLabel}>
@@ -117,6 +119,18 @@ function EditRules({
   );
 }
 
+function nextRunText(job: AiJob, done: boolean) {
+  return !done && 'when' in job && !missed(job.when, new Date())
+    ? `Lần tới ${firstRun(job.when, new Date())} lúc ${job.when.time}`
+    : '';
+}
+
+function scheduledTasks(tasks: Task[]) {
+  return tasks
+    .filter((task): task is Task & { ai: AiJob } => !!task.ai)
+    .sort((a, b) => Number(a.done) - Number(b.done));
+}
+
 export function WorkPanel({
   work,
   onSave: save,
@@ -136,11 +150,9 @@ export function WorkPanel({
   const results = reports();
   // Dựng danh sách hội thoại một lần cho cả trang.
   const rows = new Map((sourceSnapshot()?.() ?? []).map((row) => [row.id, row]));
-  const tasks = work.tasks
-    .filter((task): task is Task & { ai: AiJob } => !!task.ai)
-    .sort((a, b) => Number(a.done) - Number(b.done));
-  return (
-    <section className="flex min-w-0 flex-1 flex-col">
+  const tasks = scheduledTasks(work.tasks);
+  function renderWorkHeader() {
+    return (
       <header className="flex min-h-[60px] flex-wrap items-center gap-2.5 px-[18px] py-2">
         {onShowHistory && (
           <button className={icon} aria-label="Hiện lịch sử" onClick={onShowHistory}>
@@ -154,18 +166,21 @@ export function WorkPanel({
           </span>
         )}
       </header>
+    );
+  }
+
+  return (
+    <section className="flex min-w-0 flex-1 flex-col">
+      {renderWorkHeader()}
       <div className="min-h-0 w-full flex-1 overflow-auto px-[18px] pb-6">
         {tasks.length ? (
           <ul className="m-0 flex list-none flex-col gap-3 p-0">
             {tasks.map((task) => {
               const kind = info(task.ai);
-              const problem = task.done ? undefined : blocked(task.ai, rows);
-              const next =
-                !task.done && 'when' in task.ai && !missed(task.ai.when, new Date())
-                  ? `Lần tới ${firstRun(task.ai.when, new Date())} lúc ${task.ai.when.time}`
-                  : '';
-              return (
-                <li key={task.id} className="rounded-xl border border-(--line) bg-(--surface) p-4">
+              const problem = task.done ? null : blocked(task.ai, rows);
+              const next = nextRunText(task.ai, task.done);
+              function renderTaskControls() {
+                return (
                   <div className="flex items-start gap-3">
                     <span className="grid size-9 flex-none place-items-center rounded-lg bg-(--blue-soft) text-(--blue)">
                       <Icon name={kind.icon} size={17} />
@@ -196,6 +211,12 @@ export function WorkPanel({
                       }
                     />
                   </div>
+                );
+              }
+
+              return (
+                <li key={task.id} className="rounded-xl border border-(--line) bg-(--surface) p-4">
+                  {renderTaskControls()}
                   <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-(--line) pt-3">
                     <span className="min-w-0 flex-1 text-xs text-(--muted)">{task.done ? 'Đang tắt' : next}</span>
                     <button

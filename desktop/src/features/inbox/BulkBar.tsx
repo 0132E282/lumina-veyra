@@ -98,6 +98,17 @@ export function BulkBar({
   );
 }
 
+function labelTargets(profiles: Props['profiles'], selection: ReadonlySet<string>, query: string) {
+  const term = fold(query.trim());
+  const matches: typeof profiles = [];
+  const ids: string[] = [];
+  for (const profile of profiles) {
+    if (!term || fold(profile.name).includes(term)) matches.push(profile);
+    if (selection.has(profile.id)) ids.push(profile.id);
+  }
+  return { matches, ids };
+}
+
 function LabelDialog({ profiles, checked, onCancel, onDone }: Omit<Props, 'onChange'> & { onCancel: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { labels } = useLabels();
@@ -109,9 +120,7 @@ function LabelDialog({ profiles, checked, onCancel, onDone }: Omit<Props, 'onCha
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
-  const term = fold(query.trim());
-  const matches = term ? profiles.filter((profile) => fold(profile.name).includes(term)) : profiles;
-  const ids = profiles.filter((profile) => selection.has(profile.id)).map((profile) => profile.id);
+  const { matches, ids } = labelTargets(profiles, selection, query);
   function apply(add: boolean) {
     if (!ids.length) return;
     const id = label || (add && createLabel(name, LABEL_COLORS[0]!));
@@ -181,7 +190,7 @@ function LabelDialog({ profiles, checked, onCancel, onDone }: Omit<Props, 'onCha
             key={profile.id}
           >
             <input type="checkbox" checked={selection.has(profile.id)} onChange={() => toggle(profile.id)} />
-            <ConversationAvatar name={profile.name} image={profile.avatar ?? undefined} />
+            <ConversationAvatar name={profile.name} {...(profile.avatar != null && { image: profile.avatar })} />
             <span>{profile.name}</span>
           </label>
         ))}

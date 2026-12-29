@@ -1,0 +1,4 @@
+# Sao chép thành local.toml (không commit). Bản phát hành đọc desktop.toml trong thư mục dữ liệu của app.
+[env]
+# Đăng nhập Google và mail do CLI xử lý: đặt khóa Google trong cli/configs/local.toml.
+# EVERAI_API_KEY = ""

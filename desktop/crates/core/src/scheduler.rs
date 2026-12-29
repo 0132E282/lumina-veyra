@@ -37,11 +37,15 @@ pub fn wall_to_utc(wall: &str, tz: &str, fold: Option<Fold>) -> Result<i64, TzEr
     match zone.from_local_datetime(&naive) {
         LocalResult::Single(t) => Ok(t.timestamp_millis()),
         LocalResult::None => Err(TzError::Nonexistent),
-        LocalResult::Ambiguous(a, b) => match fold {
-            Some(Fold::Earlier) => Ok(a.timestamp_millis()),
-            Some(Fold::Later) => Ok(b.timestamp_millis()),
-            None => Err(TzError::Ambiguous { earlier_utc: a.timestamp_millis(), later_utc: b.timestamp_millis() }),
-        },
+        LocalResult::Ambiguous(a, b) => resolve_fold(a.timestamp_millis(), b.timestamp_millis(), fold),
+    }
+}
+
+fn resolve_fold(earlier_utc: i64, later_utc: i64, fold: Option<Fold>) -> Result<i64, TzError> {
+    match fold {
+        Some(Fold::Earlier) => Ok(earlier_utc),
+        Some(Fold::Later) => Ok(later_utc),
+        None => Err(TzError::Ambiguous { earlier_utc, later_utc }),
     }
 }
 
@@ -73,6 +77,21 @@ pub enum Outcome {
     Rejected(String),
     /// Cancelled or taken by another instance between claim and dispatch.
     Lost(String),
+}
+
+fn retry_state(cancel_pending: bool) -> &'static str {
+    if cancel_pending {
+        "cancelled"
+    } else {
+        "retry_wait"
+    }
+}
+fn retry_error_code(error: &PublishError) -> &'static str {
+    if *error == PublishError::RateLimited {
+        "rate_limited"
+    } else {
+        "offline"
+    }
 }
 
 pub struct Scheduler {
@@ -206,9 +225,9 @@ impl Scheduler {
                 }
                 Err(e @ (PublishError::RateLimited | PublishError::Offline)) => {
                     let backoff = (1000i64 << attempt.clamp(1, 20)).min(MAX_BACKOFF_MS);
-                    let state = if cancel_pending { "cancelled" } else { "retry_wait" };
-                    tx.execute("UPDATE post_targets SET state=?1 WHERE id=?2", params![if cancel_pending { "cancelled" } else { "retry_wait" }, target])?;
-                    end(state, if e == PublishError::RateLimited { "rate_limited" } else { "offline" }, Some(now + backoff))?;
+                    let state = retry_state(cancel_pending);
+                    tx.execute("UPDATE post_targets SET state=?1 WHERE id=?2", params![state, target])?;
+                    end(state, retry_error_code(&e), Some(now + backoff))?;
                     Outcome::Retry { target_id: target.clone(), run_after: now + backoff }
                 }
             })

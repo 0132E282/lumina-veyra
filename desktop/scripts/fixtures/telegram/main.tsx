@@ -3,6 +3,44 @@ import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
 import '../../../src/tailwind.css';
 const kinds = new Map<string, string>();
+async function waitForSend() {
+  if ((window as any).delaySend)
+    await new Promise((resolve) => {
+      (window as any).resolveSend = resolve;
+    });
+}
+const fixtureCommands: Record<string, (args: any) => unknown> = {
+  telegram_accounts: () => {
+    return [];
+  },
+  telegram_open: (args) => {
+    kinds.set(args.slot, args.kind);
+    return;
+  },
+  telegram_auth_input: () => {
+    return;
+  },
+  telegram_request: async (args) => {
+    if (args.op === 'dialogs')
+      return [
+        {
+          id: '42',
+          name: kinds.get(args.slot) === 'bot' ? 'Nhóm bot' : 'Nhóm kiểm thử',
+          group: true,
+          timestamp: 1000,
+        },
+      ];
+    if (args.op === 'updates')
+      return [{ threadId: '42', id: '1', text: 'Tin nhắn bot', timestamp: '1000', sender: 'B', self: false }];
+    if (args.op === 'messages') return [{ id: '1', text: 'Tin nhắn thử', timestamp: '1000', sender: 'A', self: false }];
+    if (args.op === 'send') {
+      await waitForSend();
+      return { id: '2' };
+    }
+    return [];
+  },
+};
+
 Object.assign(window, {
   isTauri: true,
   calls: [],
@@ -11,41 +49,14 @@ Object.assign(window, {
       slot,
       attempt:
         overrideAttempt ||
-        (window as any).calls.filter((x: any) => x.cmd === 'telegram_open' && x.args.slot === slot).at(-1)?.args.attempt,
+        (window as any).calls.filter((x: any) => x.cmd === 'telegram_open' && x.args.slot === slot).at(-1)?.args
+          .attempt,
       data,
     }),
   __TAURI_INTERNALS__: {
     invoke: async (cmd: string, args: any) => {
       (window as any).calls.push({ cmd, args });
-      if (cmd === 'telegram_accounts') return [];
-      if (cmd === 'telegram_open') {
-        kinds.set(args.slot, args.kind);
-        return;
-      }
-      if (cmd === 'telegram_auth_input') return;
-      if (cmd === 'telegram_request') {
-        if (args.op === 'dialogs')
-          return [
-            {
-              id: '42',
-              name: kinds.get(args.slot) === 'bot' ? 'Nhóm bot' : 'Nhóm kiểm thử',
-              group: true,
-              timestamp: 1000,
-            },
-          ];
-        if (args.op === 'updates')
-          return [{ threadId: '42', id: '1', text: 'Tin nhắn bot', timestamp: '1000', sender: 'B', self: false }];
-        if (args.op === 'messages')
-          return [{ id: '1', text: 'Tin nhắn thử', timestamp: '1000', sender: 'A', self: false }];
-        if (args.op === 'send') {
-          if ((window as any).delaySend)
-            await new Promise((resolve) => {
-              (window as any).resolveSend = resolve;
-            });
-          return { id: '2' };
-        }
-        return [];
-      }
+      if (Object.hasOwn(fixtureCommands, cmd)) return fixtureCommands[cmd]!(args);
       return;
     },
   },
@@ -77,7 +88,7 @@ function View() {
       </div>
       <button onClick={() => void c.send(c.accounts[0]!.id, '42', 'Chào')}>Gửi thử</button>
       <button onClick={() => void c.send(c.accounts[1]!.id, '42', 'Chào bot')}>Gửi bot</button>
-      <button onClick={() => void c.send(c.accounts[0]!.id, '42', 'AI', undefined, true)}>AI thử</button>
+      <button onClick={() => void c.send(c.accounts[0]!.id, '42', 'AI', null, true)}>AI thử</button>
     </>
   );
 }

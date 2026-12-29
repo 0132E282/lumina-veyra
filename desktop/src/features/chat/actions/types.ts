@@ -10,12 +10,12 @@ export type IntentOf<K extends Kind, I = Intent> = I extends { kind: infer U } ?
 
 /** Một hành động: cách tạo việc từ lệnh và cách chạy. `create` ném Error kèm lý do nếu không giao được. */
 export type Action<K extends Kind> = {
-  create(context: { intent: IntentOf<K>; source: Source | undefined; instruction: string }): Job<K> | Promise<Job<K>>;
+  create(context: { intent: IntentOf<K>; source: Source | null; instruction: string }): Job<K> | Promise<Job<K>>;
   run(task: Task, job: Job<K>, day: string, rows: Source[]): Promise<unknown>;
 };
 
 /** Người nhận cho việc gửi tin: phải chọn được, có quyền và kênh gửi được. */
-export function recipient(source: Source | undefined) {
+export function recipient(source: Source | null) {
   if (!source) throw new Error('Hãy chọn người bằng @.');
   const blocked = sendBlocked(source);
   if (blocked) throw new Error(blocked);

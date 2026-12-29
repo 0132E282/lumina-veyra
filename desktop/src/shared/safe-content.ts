@@ -103,79 +103,90 @@ function attr(tagSource: string, name: string): string | null {
   return match ? (match[2] ?? match[3] ?? match[4] ?? '') : null;
 }
 
+interface HtmlState extends SanitizeResult {
+  stack: string[];
+}
+
+function closeTags(state: HtmlState, depth: number) {
+  while (state.stack.length > depth) state.html += `</${state.stack.pop()}>`;
+}
+
+function appendAnchor(state: HtmlState, source: string) {
+  const href = attr(source, 'href');
+  const safe = href === null ? null : safeHref(href);
+  if (safe === null) {
+    if (href !== null) state.blockedLinks++;
+    state.html += '<a>';
+  } else {
+    state.html += `<a href="${escapeText(safe).replace(/&amp;/g, '&amp;')}" rel="noopener noreferrer nofollow" target="_blank">`;
+  }
+}
+
+function appendTag(state: HtmlState, name: string, closing: boolean, source: string) {
+  if (name === 'img') {
+    if (!closing) state.blockedImages++;
+    return;
+  }
+  if (!ALLOWED.has(name)) return;
+  if (closing) {
+    const depth = state.stack.lastIndexOf(name);
+    if (depth >= 0) closeTags(state, depth);
+    return;
+  }
+  appendOpenTag(state, name, source);
+}
+
+function appendOpenTag(state: HtmlState, name: string, source: string) {
+  if (name === 'a') appendAnchor(state, source);
+  else state.html += `<${name}>`;
+  if (!VOID.has(name)) state.stack.push(name);
+}
+
+function skipUnknownTag(input: string, lt: number, state: HtmlState) {
+  if (input[lt + 1] === '!' || input[lt + 1] === '?') {
+    const gt = input.indexOf('>', lt);
+    return gt < 0 ? input.length : gt + 1;
+  }
+  state.html += '&lt;';
+  return lt + 1;
+}
+
+function afterDroppedContent(input: string, start: number, name: string) {
+  const closeRe = new RegExp(`</${name}\\s*>`, 'i');
+  const found = closeRe.exec(input.slice(start));
+  return found ? start + found.index + found[0].length : input.length;
+}
+
+function readEmailTag(input: string, lt: number, state: HtmlState): number {
+  if (input.startsWith('<!--', lt)) {
+    const end = input.indexOf('-->', lt + 4);
+    return end < 0 ? input.length : end + 3;
+  }
+  const match = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)/.exec(input.slice(lt, lt + 40));
+  if (!match) return skipUnknownTag(input, lt, state);
+  const closing = match[1] === '/';
+  const name = match[2]!.toLowerCase();
+  const start = lt + match[0].length;
+  const end = readTagEnd(input, start);
+  if (end < 0) return input.length;
+  if (!closing && DROP_CONTENT.has(name)) return afterDroppedContent(input, end + 1, name);
+  appendTag(state, name, closing, input.slice(start, end));
+  return end + 1;
+}
+
 export function sanitizeEmailHtml(input: string): SanitizeResult {
-  let out = '';
-  let blockedImages = 0;
-  let blockedLinks = 0;
-  const stack: string[] = [];
+  const state: HtmlState = { html: '', blockedLinks: 0, blockedImages: 0, stack: [] };
   let index = 0;
   while (index < input.length) {
     const lt = input.indexOf('<', index);
-    if (lt === -1) {
-      out += escapeText(input.slice(index));
+    if (lt < 0) {
+      state.html += escapeText(input.slice(index));
       break;
     }
-    out += escapeText(input.slice(index, lt));
-    if (input.startsWith('<!--', lt)) {
-      const end = input.indexOf('-->', lt + 4);
-      index = end === -1 ? input.length : end + 3;
-      continue;
-    }
-    const match = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)/.exec(input.slice(lt, lt + 40));
-    if (!match) {
-      // "<" not starting a tag (or "<!doctype", "<?xml"): treat as inert text up to next ">" if present.
-      const gt = input.indexOf('>', lt);
-      if (input[lt + 1] === '!' || input[lt + 1] === '?') {
-        index = gt === -1 ? input.length : gt + 1;
-      } else {
-        out += '&lt;';
-        index = lt + 1;
-      }
-      continue;
-    }
-    const closing = match[1] === '/';
-    const name = match[2]!.toLowerCase();
-    const end = readTagEnd(input, lt + match[0].length);
-    if (end === -1) {
-      index = input.length; // unterminated tag: drop the rest instead of guessing
-      break;
-    }
-    const source = input.slice(lt + match[0].length, end);
-    index = end + 1;
-    if (!closing && DROP_CONTENT.has(name)) {
-      const closeRe = new RegExp(`</${name}\\s*>`, 'i');
-      const rest = input.slice(index);
-      const found = closeRe.exec(rest);
-      index = found ? index + found.index + found[0].length : input.length;
-      continue;
-    }
-    if (name === 'img') {
-      if (!closing) blockedImages++;
-      continue;
-    }
-    if (!ALLOWED.has(name)) continue;
-    if (closing) {
-      const idx = stack.lastIndexOf(name);
-      if (idx !== -1) {
-        while (stack.length > idx) out += `</${stack.pop()}>`;
-      }
-      continue;
-    }
-    if (name === 'a') {
-      const href = attr(source, 'href');
-      const safe = href === null ? null : safeHref(href);
-      if (safe === null) {
-        if (href !== null) blockedLinks++;
-        out += '<a>';
-      } else {
-        out += `<a href="${escapeText(safe).replace(/&amp;/g, '&amp;')}" rel="noopener noreferrer nofollow" target="_blank">`;
-      }
-      stack.push('a');
-      continue;
-    }
-    out += `<${name}>`;
-    if (!VOID.has(name)) stack.push(name);
+    state.html += escapeText(input.slice(index, lt));
+    index = readEmailTag(input, lt, state);
   }
-  while (stack.length) out += `</${stack.pop()}>`;
-  return { html: out, blockedImages, blockedLinks };
+  closeTags(state, 0);
+  const { html, blockedImages, blockedLinks } = state;
+  return { html, blockedImages, blockedLinks };
 }

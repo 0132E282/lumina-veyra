@@ -15,18 +15,18 @@ export function replyWindow(
   messages: MessengerMessage[],
   now: number,
 ): { known: boolean; open: boolean; lastCustomerAt: number };
-export function isInvalidTokenError(text: string | null | undefined): boolean;
-export function fileFromText(text: string | undefined): { name: string; size?: string } | null;
+export function isInvalidTokenError(text?: string | null): boolean;
+export function fileFromText(text?: string): { name: string; size?: string } | null;
 export function attachmentLabel(attachment: MessengerAttachment): string;
-export function previewText(snippet: string | null | undefined, unreadCount: number | null): string;
+export function previewText(snippet?: string | null, unreadCount?: number | null): string;
 export function threadKey(accountId: string, conversationId: string): string;
 export function messageBody(message: Pick<MessengerMessage, 'text' | 'attachments'>): string;
-export function messageKind(message: Pick<MessengerMessage, 'text' | 'attachments'>): 'image' | 'file' | undefined;
+export function messageKind(message: Pick<MessengerMessage, 'text' | 'attachments'>): 'image' | 'file' | null;
 export function personalAccountId(key: string): string;
-export function isPersonalAccountId(id: string | null | undefined): boolean;
+export function isPersonalAccountId(id?: string | null): boolean;
 export function personalAccountKey(id: string): string;
-export function personalOwner(facebookId: string | null | undefined): string | undefined;
+export function personalOwner(facebookId?: string | null): string | null;
 export function personalOwnerFor(
-  facebookId: string | null | undefined,
-  slot: string | null | undefined,
-): string | undefined;
+  facebookId?: string | null,
+  slot?: string | null,
+): string | null;

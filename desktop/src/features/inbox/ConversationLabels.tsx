@@ -162,7 +162,7 @@ export function ConversationLabels({
   const [editing, setEditing] = useState('');
   const [draft, setDraft] = useState('');
   const { labels } = useLabels();
-  const [drag, setDrag] = useState<InboxLabel>();
+  const [drag, setDrag] = useState<InboxLabel | null>(null);
   const [over, setOver] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState('');
@@ -195,7 +195,7 @@ export function ConversationLabels({
     if (!drag) return;
     event.preventDefault();
     moveLabel(drag.id, label.id);
-    setDrag(undefined);
+    setDrag(null);
     setOver('');
   }
   function handleDragStart(event: React.DragEvent, label: InboxLabel) {
@@ -297,7 +297,7 @@ export function ConversationLabels({
               title="Kéo để sắp xếp hoặc dùng phím ↑ ↓"
               onDragStart={(event) => handleDragStart(event, label)}
               onDragEnd={() => {
-                setDrag(undefined);
+                setDrag(null);
                 setOver('');
               }}
               onKeyDown={(event) => handleReorderKey(event, label)}

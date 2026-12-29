@@ -55,7 +55,7 @@ function mark(account: string, group: boolean, threadId: string, messageId: stri
   listeners.forEach((fn) => fn());
 }
 
-export const isRecalled = (account: string | undefined, group: boolean, threadId: string, messageId: string) =>
+export const isRecalled = (account: string | null = null, group: boolean, threadId: string, messageId: string) =>
   !!account &&
   !!load()
     .get(account)
@@ -72,12 +72,12 @@ export const useRecalledVersion = () =>
     () => 0,
   );
 
-const resultOf = (code: string | undefined): RecallResult =>
+const resultOf = (code: string | null = null): RecallResult =>
   code === 'too_old' || code === 'unavailable' ? code : 'failed';
 
 /** Handles the worker's `undo` / `undo_error` events (own request, another device, or the other person). */
 export function receiveUndo(selectedAccount: string, event: UndoEvent) {
-  const pending = event.requestId ? waiting.get(event.requestId) : undefined;
+  const pending = event.requestId ? waiting.get(event.requestId) : null;
   if (event.type === 'undo') {
     if (typeof event.threadId === 'string' && typeof event.messageId === 'string')
       mark(selectedAccount, !!event.group, event.threadId, event.messageId);

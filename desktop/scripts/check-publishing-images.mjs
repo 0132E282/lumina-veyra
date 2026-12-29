@@ -141,7 +141,7 @@ try {
   await retry.waitFor();
   reviewPage.once('dialog', dialog => dialog.dismiss());
   await retry.click();
-  assert.equal(await reviewPage.evaluate(() => window.lastPersonalAck), undefined);
+  assert.equal(await reviewPage.evaluate(() => Object.hasOwn(window, 'lastPersonalAck')), false);
   reviewPage.once('dialog', dialog => dialog.accept());
   await retry.click();
   await reviewPage.getByText('Đã cho phép thử lại. Bài chưa được gửi lại.').waitFor();

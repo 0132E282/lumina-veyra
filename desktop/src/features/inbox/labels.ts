@@ -65,8 +65,12 @@ export const isFixedLabel = (label: InboxLabel) => fixedNames.has(nameKey(label.
 // Keep the existing ID for assignments, pins and prompts. A renamed legacy
 // label keeps its own ID even when a default with that ID must be restored.
 function restoreLabels(saved: InboxLabel[]) {
-  const byName = new Map(saved.map((label) => [nameKey(label.name), label]));
-  const ids = new Set(saved.map((label) => label.id));
+  const byName = new Map<string, InboxLabel>();
+  const ids = new Set<string>();
+  for (const label of saved) {
+    byName.set(nameKey(label.name), label);
+    ids.add(label.id);
+  }
   const fixed = fixedLabels.map((label) => {
     const existing = byName.get(nameKey(label.name));
     if (existing) return { ...existing, name: label.name };
@@ -92,34 +96,46 @@ function load(): State {
       const rank = new Map(saved.map((label, index) => [label.id, index]));
       labels.sort((left, right) => (rank.get(left.id) ?? Infinity) - (rank.get(right.id) ?? Infinity));
     }
-    const retired = new Set(
-      labels
-        .filter((label) => retiredFamily.get(label.id.replace(/^(default:)+/, '')) === label.name)
-        .map((label) => label.id),
-    );
-    labels = labels.filter((label) => !retired.has(label.id));
-    const family = labels.find((label) => label.name === 'Gia đình');
-    for (const label of labels) {
-      if (!Array.isArray(label.pinnedIn)) delete label.pinnedIn;
-    }
-    const ids = new Set(labels.map((label: InboxLabel) => label.id));
-    const assigned: Record<string, string[]> = {};
-    if (raw?.assigned && typeof raw.assigned === 'object') {
-      for (const [thread, list] of Object.entries(raw.assigned)) {
-        if (!Array.isArray(list)) continue;
-        const kept = new Set<string>();
-        for (const id of list) {
-          if (ids.has(id)) kept.add(id);
-          else if (family && retired.has(id)) kept.add(family.id);
-        }
-        if (kept.size) assigned[thread] = [...kept];
-      }
-    }
-    return { labels, assigned };
+    return restoreAssignments(labels, raw?.assigned);
   } catch {
     return { labels: restoreLabels([]), assigned: {} };
   }
 }
+function restoreAssignments(labels: InboxLabel[], stored: unknown): State {
+  const current: InboxLabel[] = [];
+  const ids = new Set<string>();
+  const retired = new Set<string>();
+  for (const label of labels) {
+    if (retiredFamily.get(label.id.replace(/^(default:)+/, '')) === label.name) {
+      retired.add(label.id);
+      continue;
+    }
+    if (!Array.isArray(label.pinnedIn)) delete label.pinnedIn;
+    current.push(label);
+    ids.add(label.id);
+  }
+  const family = current.find((label) => label.name === 'Gia đình');
+  const assigned: Record<string, string[]> = {};
+  if (stored && typeof stored === 'object') {
+    for (const [thread, list] of Object.entries(stored)) {
+      const kept = validAssignment(list, ids, retired, family?.id ?? null);
+      if (kept.length) assigned[thread] = kept;
+    }
+  }
+  return { labels: current, assigned };
+}
+
+function validAssignment(list: unknown, current: Set<string>, retired: Set<string>, family: string | null) {
+  const kept = new Set<string>();
+  if (Array.isArray(list)) {
+    for (const id of list) {
+      if (current.has(id)) kept.add(id);
+      else if (family && retired.has(id)) kept.add(family);
+    }
+  }
+  return [...kept];
+}
+
 function saveLabels(value: State) {
   try {
     localStorage.setItem(KEY, JSON.stringify({ ...value, version: 2 }));
@@ -144,9 +160,9 @@ export function createLabel(name: string, color: string): string | null {
   return id;
 }
 export function updateLabel(id: string, patch: Partial<Pick<InboxLabel, 'name' | 'color'>>) {
-  const name = patch.name === undefined ? undefined : clean(patch.name);
+  const name = patch.name == null ? null : clean(patch.name);
   if (
-    name !== undefined &&
+    name != null &&
     (!name ||
       labelStore
         .get()

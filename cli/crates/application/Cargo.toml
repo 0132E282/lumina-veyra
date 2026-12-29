@@ -1,0 +1,33 @@
+[package]
+name = "lumina-application"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+axum.workspace = true
+base64.workspace = true
+dirs.workspace = true
+fs2.workspace = true
+getrandom.workspace = true
+imap.workspace = true
+keyring.workspace = true
+lettre.workspace = true
+lumina-accounts.workspace = true
+lumina-auth.workspace = true
+lumina-common.workspace = true
+lumina-config.workspace = true
+lumina-protocol.workspace = true
+lumina-providers.workspace = true
+lumina-sticker.workspace = true
+lumina-storage.workspace = true
+lumina-tools.workspace = true
+lumina-workspace.workspace = true
+mailparse.workspace = true
+png.workspace = true
+reqwest.workspace = true
+rustls-connector.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true

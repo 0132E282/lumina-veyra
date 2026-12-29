@@ -1,7 +1,14 @@
 import { ui } from '@/components/ui';
 import { connectMessengerPage } from '@/features/messenger/Messenger';
-import { invoke, listen } from '@/features/ai/cliBridge';
+import { invoke, listen } from '@/shared/cliBridge';
 import { useEffect, useState } from 'react';
+
+type PersonalProfile = {
+  slot: string;
+  id?: string | null;
+  connected: boolean;
+  previouslySignedIn?: boolean;
+};
 
 // Connect form for the unified inbox dialog. The token only lives in this component's state until submit.
 /** Ô giới thiệu đăng nhập cá nhân (dùng chung với form Discord). */
@@ -20,6 +27,8 @@ export function MessengerConnectForm({
   onCancel: () => void;
 }) {
   const [showPage, setShowPage] = useState(pageOnly);
+  const [reconnectSlot, setReconnectSlot] = useState<string | null>(null);
+  const [checkingPersonal, setCheckingPersonal] = useState(false);
   const [pageId, setPageId] = useState('');
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,6 +63,50 @@ export function MessengerConnectForm({
       setBusy(false);
     }
   }
+  async function openPersonal(slot?: string) {
+    setError('');
+    setBusy(true);
+    try {
+      await invoke('open_messenger_personal', { slot: slot ?? null });
+      onDone();
+    } catch (failure) {
+      setError(
+        typeof failure === 'string'
+          ? failure
+          : failure instanceof Error
+            ? failure.message
+            : 'Không mở được Trình duyệt Lumina cho Messenger. Hãy chạy ứng dụng desktop.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function selectPersonal() {
+    setError('');
+    setCheckingPersonal(true);
+    try {
+      const accounts = await invoke<PersonalProfile[]>('messenger_personal_accounts');
+      const recoverable = accounts.filter(
+        (account) => !account.connected && (account.previouslySignedIn || (account.id && account.id !== '0')),
+      );
+      const firstRecoverable = recoverable[0];
+      if (firstRecoverable) {
+        setReconnectSlot(firstRecoverable.slot);
+        return;
+      }
+      await openPersonal();
+    } catch (failure) {
+      setError(
+        typeof failure === 'string'
+          ? failure
+          : failure instanceof Error
+            ? failure.message
+            : 'Không tải được danh sách tài khoản Messenger.',
+      );
+    } finally {
+      setCheckingPersonal(false);
+    }
+  }
   const close = () => {
     setToken('');
     onCancel();
@@ -63,93 +116,130 @@ export function MessengerConnectForm({
   if (!showPage) {
     return (
       <div className="grid gap-3">
-        <button
-          type="button"
-          className={ui.btnSecondary + ' min-h-11! w-full justify-start! text-left!'}
-          onClick={() => {
-            setError('');
-            void invoke('open_messenger_personal', { slot: null })
-              .then(onDone)
-              .catch((failure) => setError(typeof failure === 'string' ? failure : 'Không mở được Trình duyệt Lumina cho Messenger. Hãy chạy ứng dụng desktop.'));
-          }}
-        >
-          Facebook cá nhân
-        </button>
-        <button type="button" className={ui.btnSecondary + ' min-h-11! w-full justify-start! text-left!'} onClick={() => { setError(''); setShowPage(true); }}>
-          Facebook Page
-        </button>
-        {error && <p role="alert" className="m-0 text-[13px] text-[#b42318]">{error}</p>}
+        {reconnectSlot ? (
+          <div className="grid gap-2" role="group" aria-label="Tài khoản Facebook cá nhân đã lưu">
+            <button
+              type="button"
+              className={ui.btnPrimary + ' min-h-11! w-full justify-start! text-left!'}
+              disabled={busy}
+              onClick={() => void openPersonal(reconnectSlot)}
+            >
+              Kết nối lại
+            </button>
+            <button
+              type="button"
+              className={ui.btnSecondary + ' min-h-10! justify-self-start! text-sm!'}
+              onClick={() => setReconnectSlot(null)}
+            >
+              Quay lại
+            </button>
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={ui.btnSecondary + ' min-h-11! w-full justify-start! text-left!'}
+              disabled={checkingPersonal || busy}
+              onClick={() => void selectPersonal()}
+            >
+              {checkingPersonal ? 'Đang kiểm tra tài khoản đã lưu…' : 'Facebook cá nhân'}
+            </button>
+            <button
+              type="button"
+              className={ui.btnSecondary + ' min-h-11! w-full justify-start! text-left!'}
+              disabled={busy || checkingPersonal}
+              onClick={() => {
+                setError('');
+                setReconnectSlot(null);
+                setShowPage(true);
+              }}
+            >
+              Facebook Page
+            </button>
+          </>
+        )}
+        {error && (
+          <p role="alert" className="m-0 text-[13px] text-[#b42318]">
+            {error}
+          </p>
+        )}
         <div className={ui.dialogActions + ' justify-end'}>
-          <button type="button" className={ui.btnSecondary + ' ' + action} onClick={onCancel}>Đóng</button>
+          <button type="button" className={ui.btnSecondary + ' ' + action} onClick={onCancel}>
+            Đóng
+          </button>
         </div>
       </div>
     );
   }
-  return (
-    <form
-      className={
-        ui.dialogForm +
-        ' gap-4! [&_input]:h-10! [&_input]:flex-none! [&_input]:rounded-lg! [&_input]:border! [&_input]:border-(--line)! [&_input]:bg-white [&_input]:px-3! [&_input]:text-sm! [&_input]:w-full [&_input]:focus:border-[#2850e0]! [&_input]:focus:shadow-[0_0_0_3px_rgba(40,80,224,.16)] [&_input]:focus:outline-none!'
-      }
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
-      <div className="grid gap-1">
-        <p className={connectHint + ' mb-0!'}>
-          Lấy Page Access Token (quyền <code>pages_messaging</code>) trong Meta for Developers, mục Messenger API
-          settings. Token được lưu trong kho khóa của hệ điều hành và không hiển thị lại.
-        </p>
-      </div>
-      <div className={field}>
-        <label htmlFor="messenger-form-page-id">Page ID</label>
-        <input
-          id="messenger-form-page-id"
-          inputMode="numeric"
-          autoComplete="off"
-          placeholder="Ví dụ 1234567890"
-          value={pageId}
-          disabled={busy}
-          onChange={(event) => {
-            setPageId(event.target.value);
-            setError('');
-          }}
-        />
-      </div>
-      <div className={field}>
-        <label htmlFor="messenger-form-token">Page Access Token</label>
-        <input
-          id="messenger-form-token"
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="Dán token của Page"
-          value={token}
-          disabled={busy}
-          onChange={(event) => {
-            setToken(event.target.value);
-            setError('');
-          }}
-        />
-      </div>
-      {error && (
-        <p role="alert" className="text-[#b42318] m-0 text-[13px] leading-snug">
-          {error}
-        </p>
-      )}
-      <div className={ui.dialogActions + ' mt-1 justify-end gap-2.5'}>
-        <button type="button" className={ui.btnSecondary + ' ' + action} disabled={busy} onClick={close}>
-          Đóng
-        </button>
-        <button
-          type="submit"
-          className={ui.btnPrimary + ' ' + action + ' disabled:cursor-not-allowed disabled:opacity-45'}
-          disabled={busy || !pageId.trim() || !token.trim()}
-        >
-          {busy ? 'Đang kết nối…' : 'Kết nối'}
-        </button>
-      </div>
-    </form>
-  );
+  function renderPageLogin() {
+    return (
+      <form
+        className={
+          ui.dialogForm +
+          ' gap-4! [&_input]:h-10! [&_input]:flex-none! [&_input]:rounded-lg! [&_input]:border! [&_input]:border-(--line)! [&_input]:bg-white [&_input]:px-3! [&_input]:text-sm! [&_input]:w-full [&_input]:focus:border-[#2850e0]! [&_input]:focus:shadow-[0_0_0_3px_rgba(40,80,224,.16)] [&_input]:focus:outline-none!'
+        }
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="grid gap-1">
+          <p className={connectHint + ' mb-0!'}>
+            Lấy Page Access Token (quyền <code>pages_messaging</code>) trong Meta for Developers, mục Messenger API
+            settings. Token được lưu trong kho khóa của hệ điều hành và không hiển thị lại.
+          </p>
+        </div>
+        <div className={field}>
+          <label htmlFor="messenger-form-page-id">Page ID</label>
+          <input
+            id="messenger-form-page-id"
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="Ví dụ 1234567890"
+            value={pageId}
+            disabled={busy}
+            onChange={(event) => {
+              setPageId(event.target.value);
+              setError('');
+            }}
+          />
+        </div>
+        <div className={field}>
+          <label htmlFor="messenger-form-token">Page Access Token</label>
+          <input
+            id="messenger-form-token"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Dán token của Page"
+            value={token}
+            disabled={busy}
+            onChange={(event) => {
+              setToken(event.target.value);
+              setError('');
+            }}
+          />
+        </div>
+        {error && (
+          <p role="alert" className="text-[#b42318] m-0 text-[13px] leading-snug">
+            {error}
+          </p>
+        )}
+        <div className={ui.dialogActions + ' mt-1 justify-end gap-2.5'}>
+          <button type="button" className={ui.btnSecondary + ' ' + action} disabled={busy} onClick={close}>
+            Đóng
+          </button>
+          <button
+            type="submit"
+            className={ui.btnPrimary + ' ' + action + ' disabled:cursor-not-allowed disabled:opacity-45'}
+            disabled={busy || !pageId.trim() || !token.trim()}
+          >
+            {busy ? 'Đang kết nối…' : 'Kết nối'}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  return renderPageLogin();
 }

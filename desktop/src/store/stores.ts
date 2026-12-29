@@ -19,7 +19,7 @@ export function storesReducer(state: Record<string, unknown> = {}, action: { typ
 export const persisters = new Map<string, (value: never) => void>();
 export function* watchStores() {
   yield takeEvery(storeSet.type, function* ({ payload }: ReturnType<typeof storeSet>) {
-    const persist = persisters.get(payload.name) as ((value: unknown) => void) | undefined;
-    if (persist) yield call(persist, payload.value);
+    const persist = persisters.get(payload.name);
+    if (persist) yield call(persist as (value: unknown) => void, payload.value);
   });
 }

@@ -4,8 +4,8 @@ import { countLabels, lastOwn, pinnedFirst } from '../../src/features/inbox/inbo
 
 test('Only the latest outgoing message has a status', () => {
   const a = { self: true }, b = { self: true }, incoming = { self: false };
-  assert.equal(lastOwn([]), undefined);
-  assert.equal(lastOwn([incoming]), undefined);
+  assert.equal(lastOwn([]) == null, true);
+  assert.equal(lastOwn([incoming]) == null, true);
   assert.equal(lastOwn([a, incoming, b, incoming]), b);
 });
 
@@ -25,11 +25,14 @@ import { inspectFile, planFiles } from '../../src/features/inbox/chat-file.ts';
 test('Ranked batches preserve ties and agree with full sort on unordered, ascending and descending feeds', () => {
   const rows = Array.from({ length: 5000 }, (_, id) => ({ id, rank: (id * 79) % 211 }));
   const compare = (a, b) => b.rank - a.rank;
-  for (const input of [rows, rows.toSorted(compare), rows.toSorted(compare).reverse()]) {
+  const sorted = rows.toSorted(compare);
+  const assertRanked = (input) => {
+    const expected = input.toSorted(compare);
     for (const k of [0, 1, 30, 60, rows.length + 1]) {
-      assert.deepEqual(firstRanked(input.values(), k, compare), input.toSorted(compare).slice(0, k));
+      assert.deepEqual(firstRanked(input.values(), k, compare), expected.slice(0, k));
     }
-  }
+  };
+  for (const input of [rows, sorted, [...sorted].reverse()]) assertRanked(input);
 });
 
 test('MP4 has a separate size cap and must have an ftyp marker', async () => {

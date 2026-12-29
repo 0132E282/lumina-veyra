@@ -6,7 +6,7 @@ import { layoutVideoTrack, totalDurationMs } from "../../src/features/editor/com
 import { createEditorState, reducer, findItem, HISTORY_LIMIT } from "../../src/features/editor/timelineState.ts";
 
 const blob = new Blob(["x"]);
-const scene = (id, seconds, video) => ({ id, title: id, durationSeconds: seconds, description: "", video: video ? blob : undefined });
+const scene = (id, seconds, video) => ({ id, title: id, durationSeconds: seconds, description: "", ...(video && { video: blob }) });
 const stateFor = (scenes) => createEditorState(ensureTimeline({ scenes }));
 const ids = (timeline) => videoTrack(timeline).map((item) => item.sceneId);
 
@@ -90,7 +90,7 @@ test("TST-005 trim respects source bounds, 100 ms minimum and speed", () => {
   assert.equal(now.inMs, 2000);
 });
 
-test("TST-008 undo/redo through 5 steps, gesture = 1 step, cap 100, redo cleared by new action", () => {
+test("TST-008 undo/redo through 5 steps and redo cleared by a new action", () => {
   let state = stateFor([scene("a", 8, true), scene("b", 4, true)]);
   const initial = state.timeline;
   const [a, b] = videoTrack(state.timeline);
@@ -122,6 +122,9 @@ test("TST-008 undo/redo through 5 steps, gesture = 1 step, cap 100, redo cleared
   state = reducer(state, { type: "updateItem", id: a.id, patch: { volumePct: 10 } });
   assert.equal(state.future.length, 0);
 
+});
+
+test("TST-008 a gesture occupies one history step", () => {
   let g = stateFor([scene("a", 8, true)]);
   const base = g.timeline;
   const [clip] = videoTrack(g.timeline);
@@ -134,6 +137,9 @@ test("TST-008 undo/redo through 5 steps, gesture = 1 step, cap 100, redo cleared
   const idle = reducer(reducer(stateFor([scene("a", 8, true)]), { type: "beginGesture" }), { type: "endGesture" });
   assert.equal(idle.past.length, 0);
 
+});
+
+test("TST-008 history retains the most recent 100 actions", () => {
   let capped = stateFor([scene("a", 8, true)]);
   const id = videoTrack(capped.timeline)[0].id;
   for (let i = 0; i < HISTORY_LIMIT + 20; i++) capped = reducer(capped, { type: "updateItem", id, patch: { volumePct: i % 2 ? 100 : 90 } });
@@ -163,7 +169,7 @@ test("TST-019a transition shortens total by its duration; > half of shorter clip
   assert.deepEqual(layoutVideoTrack(state.timeline).map((c) => c.startMs), [0, 3000]);
   assert.equal(reducer(state, { type: "trimEnd", id: a.id, deltaMs: -3000 }), state);
   const cleared = reducer(state, { type: "remove", id: a.id });
-  assert.equal(videoTrack(cleared.timeline)[0].transitionIn, undefined);
+  assert.equal(Object.hasOwn(videoTrack(cleared.timeline)[0], "transitionIn"), false);
 });
 
 test("replace does not touch history; addItem validates kind and subtitles", () => {

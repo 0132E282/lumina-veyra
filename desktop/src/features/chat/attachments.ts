@@ -37,7 +37,8 @@ export async function readAttachments(files: File[]) {
   const images = await Promise.all(files.filter(isImage).map(dataUrl));
   let left = MAX_TEXT;
   let text = '';
-  for (const file of files.filter((file) => !isImage(file))) {
+  for (const file of files) {
+    if (isImage(file)) continue;
     const body = await file.text();
     const part = body.slice(0, left);
     left -= part.length;

@@ -10,13 +10,7 @@ export function mergeMessages(previous, incoming) {
   const byId = new Map();
   for (const message of previous) byId.set(message.id, message);
   for (const message of incoming) byId.set(message.id, message);
-  return [...byId.values()]
-    .map((message, index) => ({ message, index }))
-    .sort(
-      (left, right) =>
-        (Number(left.message.createdTime) || 0) - (Number(right.message.createdTime) || 0) || left.index - right.index,
-    )
-    .map((item) => item.message);
+  return [...byId.values()].sort((left, right) => (Number(left.createdTime) || 0) - (Number(right.createdTime) || 0));
 }
 
 // Meta only allows replies within 24h of the customer's last message. Unknown (no customer message loaded) is not "expired": the backend decides.
@@ -53,9 +47,9 @@ export function messageBody(message) {
 }
 
 export function messageKind(message) {
-  if (message.text && message.text.trim()) return undefined;
+  if (message.text && message.text.trim()) return null;
   const first = (message.attachments ?? [])[0];
-  return first ? (first.kind === 'image' ? 'image' : 'file') : undefined;
+  return first ? (first.kind === 'image' ? 'image' : 'file') : null;
 }
 
 export function previewText(snippet, unreadCount) {
@@ -70,7 +64,7 @@ export const isPersonalAccountId = (id) => id === 'personal' || (typeof id === '
 export const personalAccountKey = (id) => (isPersonalAccountId(id) && id.length > 9 ? id.slice(9) : '');
 /** Key of everything Lumina stores for the account itself (labels, pins, notes, wallpaper). */
 export const personalOwner = (facebookId) =>
-  facebookId && facebookId !== '0' ? `messenger:personal:${facebookId}` : undefined;
+  facebookId && facebookId !== '0' ? `messenger:personal:${facebookId}` : null;
 /** Same key, but a signed-in account whose Facebook id is not read yet is keyed by its own slot, so it never shares Lumina choices with another account. */
 export const personalOwnerFor = (facebookId, slot) =>
-  personalOwner(facebookId) ?? (slot ? `messenger:personal:slot-${slot}` : undefined);
+  personalOwner(facebookId) ?? (slot ? `messenger:personal:slot-${slot}` : null);

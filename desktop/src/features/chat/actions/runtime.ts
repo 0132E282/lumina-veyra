@@ -1,5 +1,5 @@
 // Dùng chung cho mọi hành động: trạng thái đã chạy, báo cáo, quyền, gửi tin.
-import { invoke } from '@/features/ai/cliBridge';
+import { invoke } from '@/shared/cliBridge';
 import { askModel } from '@/features/agent/suggestReplies';
 import { canWrite } from '@/features/inbox/AccountChatSettings';
 import { sourceSnapshot, type Source } from '@/features/inbox/ai-sources';
@@ -41,13 +41,13 @@ export function stillOn(id: string) {
 }
 
 /** Tin đã xử lý, hoặc cũ hơn tin đã xử lý (kênh tải lại lịch sử) thì bỏ, để không lặp. */
-export const handled = (mark: string | undefined, last: NonNullable<Source['last']>) =>
+export const handled = (mark = '', last: NonNullable<Source['last']>) =>
   !!mark && (mark === stamp(last) || last.at < Number(mark.split('|')[0]));
 
 export const findSource = (id: string) => sourceSnapshot()?.().find((row) => row.id === id);
 
 /** Lý do AI không được đọc và gửi ở hội thoại này; không có thì được. */
-export function sendBlocked(source: Source): string | undefined {
+export function sendBlocked(source: Source): string | null {
   const scope = JSON.stringify([source.accountKey, source.threadKey]);
   const need = `Tài khoản “${source.owner}” cần bật “Đọc và nhắn tin” (Cài đặt → Kết nối → Cài đặt của tài khoản), hoặc đặt riêng cho hội thoại “${source.name}”.`;
   if (!canRead(localStorage, source)) return `AI chưa được đọc “${source.name}”. ${need}`;
@@ -61,6 +61,7 @@ export function sendBlocked(source: Source): string | undefined {
   if (own && !own.inherited && 'model' in own && (own.paused || !own.auto))
     return `“${source.name}” đang chỉ cho đọc. ${need}`;
   if (!threadGrant(localStorage, scope) && !canWrite(source.accountKey, true)) return `Hiện chỉ được đọc. ${need}`;
+  return null;
 }
 
 export const ask = async (lines: string[]) => (await askModel(lines.join('\n'), new AbortController().signal)).trim();

@@ -295,5 +295,19 @@
       "resources"
     ],
     "path": "docs/plans/messenger-ca-nhan-nhieu-tai-khoan-20261223.json"
+  },
+  {
+    "title": "Tìm và so sánh sản phẩm TikTok/TikTok Shop qua MCP cấp ứng dụng",
+    "description": "Plan app-level MCP cho tìm/so sánh sản phẩm TikTok và TikTok Shop bằng profile riêng theo account đã lưu; có discovery gate cho payload thực tế, không tự thao tác giỏ hàng hay thanh toán; chia 3 nhóm coder với file ownership riêng.",
+    "tags": [
+      "shopping",
+      "tiktok",
+      "tiktokshop",
+      "app-mcp",
+      "playwright",
+      "account-isolation",
+      "chat"
+    ],
+    "path": "docs/plans/tiktok-tiktokshop-app-mcp-shopping-20261229.json"
   }
 ]

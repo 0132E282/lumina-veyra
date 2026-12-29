@@ -1,3 +1,4 @@
+import { appConfig } from '../../shared/config.ts';
 import { Icon } from '@/components/Icon';
 import { ui } from '@/components/ui';
 import { useEffect, useState } from 'react';
@@ -36,7 +37,7 @@ export function VideoPicker({ videos, onChange }: { videos: File[]; onChange: (v
           event.currentTarget.value = '';
         }} />
       </label>
-      <p className={ui.hint}>Kéo video vào ô hoặc chọn tệp. Page: một video dưới 200 MB, không kèm ảnh. Video được lưu cùng bản nháp.</p>
+      <p className={ui.hint}>Kéo video vào ô hoặc chọn tệp. Page: một video dưới {appConfig.publishing.pageVideoMiB} MB, không kèm ảnh. Video được lưu cùng bản nháp.</p>
       {error && <p className="text-sm text-(--danger)" role="alert">{error}</p>}
       {videos.length > 0 && <ul className="m-0 flex list-none flex-wrap gap-3 p-0" aria-label="Video đã chọn">
         {videos.map((file, index) => <VideoPreview key={`${file.name}-${file.lastModified}-${index}`} file={file} onRemove={() => onChange(videos.filter((_, i) => i !== index))} />)}

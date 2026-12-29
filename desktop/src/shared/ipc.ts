@@ -20,7 +20,7 @@ export class IpcError extends Error {
   readonly code: ErrorCode;
   readonly retryable: boolean;
   readonly requestId: string;
-  readonly detailsSafe: Record<string, string> | undefined;
+  readonly detailsSafe?: Record<string, string>;
 
   constructor(body: IpcErrorBody) {
     super(body.message);
@@ -66,22 +66,52 @@ export function validateRequest<Input>(
   if (envelope.schemaVersion !== SCHEMA_VERSION) {
     throw localError('INVALID_INPUT', requestId, 'schemaVersion');
   }
-  if (envelope.idempotencyKey !== undefined && !REQUEST_ID_PATTERN.test(envelope.idempotencyKey)) {
-    throw localError('INVALID_INPUT', requestId, 'idempotencyKey');
-  }
-  const revision = envelope.expectedRevision;
-  if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0 || revision > MAX_SAFE_REVISION)) {
-    throw localError('INVALID_INPUT', requestId, 'expectedRevision');
-  }
+  validateOptions(envelope, requestId);
   if (typeof envelope.input !== 'object' || envelope.input === null || Array.isArray(envelope.input)) {
     throw localError('INVALID_INPUT', requestId, 'input');
   }
 }
 
+function validateOptions(envelope: CallOptions, requestId: string) {
+  if ('idempotencyKey' in envelope && (typeof envelope.idempotencyKey !== 'string' || !REQUEST_ID_PATTERN.test(envelope.idempotencyKey))) {
+    throw localError('INVALID_INPUT', requestId, 'idempotencyKey');
+  }
+  const revision = envelope.expectedRevision;
+  if ('expectedRevision' in envelope && (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 || revision > MAX_SAFE_REVISION)) {
+    throw localError('INVALID_INPUT', requestId, 'expectedRevision');
+  }
+}
+
 type RawResult = ResultEnvelope<JsonValue> | JsonValue;
 
-function isRecord(value: RawResult): value is JsonObject {
+function isRecord(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readIpcError(error: unknown, requestId: string): IpcError {
+  if (
+    !isRecord(error) ||
+    typeof error.code !== 'string' ||
+    !(ERROR_CODES as readonly string[]).includes(error.code) ||
+    typeof error.message !== 'string' ||
+    typeof error.retryable !== 'boolean'
+  ) {
+    throw localError('INTERNAL', requestId);
+  }
+  const details: Record<string, string> = {};
+  if (isRecord(error.detailsSafe)) {
+    for (const key of SAFE_DETAIL_KEYS) {
+      const value = error.detailsSafe[key];
+      if (typeof value === 'string') details[key] = value;
+    }
+  }
+  return new IpcError({
+    code: error.code as ErrorCode,
+    message: error.message,
+    retryable: error.retryable,
+    requestId,
+    ...(Object.keys(details).length ? { detailsSafe: details } : {}),
+  });
 }
 
 /** Maps an untrusted native response to data or a safe IpcError. */
@@ -90,32 +120,10 @@ export function unwrapResult<T>(raw: RawResult, requestId: string): T {
     throw localError('INTERNAL', requestId);
   }
   const error = raw.error;
-  if (error !== undefined) {
-    if (
-      !isRecord(error) ||
-      typeof error.code !== 'string' ||
-      !(ERROR_CODES as readonly string[]).includes(error.code) ||
-      typeof error.message !== 'string' ||
-      typeof error.retryable !== 'boolean'
-    ) {
-      throw localError('INTERNAL', requestId);
-    }
-    const details: Record<string, string> = {};
-    if (isRecord(error.detailsSafe)) {
-      for (const key of SAFE_DETAIL_KEYS) {
-        const value = error.detailsSafe[key];
-        if (typeof value === 'string') details[key] = value;
-      }
-    }
-    throw new IpcError({
-      code: error.code as ErrorCode,
-      message: error.message,
-      retryable: error.retryable,
-      requestId,
-      ...(Object.keys(details).length ? { detailsSafe: details } : {}),
-    });
+  if ('error' in raw) {
+    throw readIpcError(error, requestId);
   }
-  if (!('data' in raw) || raw.data === undefined) {
+  if (!('data' in raw) || !['object', 'boolean', 'string', 'number'].includes(typeof raw.data)) {
     throw localError('INTERNAL', requestId);
   }
   return raw.data as T;
@@ -131,8 +139,8 @@ export async function callCommand<K extends CommandName>(
     requestId,
     schemaVersion: SCHEMA_VERSION,
     input,
-    ...(options.idempotencyKey !== undefined ? { idempotencyKey: options.idempotencyKey } : {}),
-    ...(options.expectedRevision !== undefined ? { expectedRevision: options.expectedRevision } : {}),
+    ...('idempotencyKey' in options ? { idempotencyKey: options.idempotencyKey } : {}),
+    ...('expectedRevision' in options ? { expectedRevision: options.expectedRevision } : {}),
   };
   validateRequest(command, envelope);
   let raw: ResultEnvelope<JsonValue>;
