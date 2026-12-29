@@ -1,0 +1,296 @@
+import { locate, parseCoords, savedPlace, savePlace, type Place } from '@/features/chat/location';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ui } from '@/components/ui';
+import { agentProfile, DEFAULT_AGENT, LANGUAGES, LENGTHS, saveAgent, speech } from '@/features/chat/agent-profile';
+
+const field =
+  'w-full rounded-[10px] border border-(--line) bg-(--surface) px-3 py-2.5 text-sm leading-relaxed font-normal text-(--ink) outline-none focus:border-(--blue)';
+const label = 'flex flex-col gap-1.5 text-[13px] font-semibold text-(--muted)';
+const smallButton = ui.btnSecondary + ' inline-flex cursor-pointer items-center justify-center';
+
+/** Thu ảnh về 160px để lưu gọn trên máy. */
+async function shrink(file: File) {
+  const image = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 160;
+  const side = Math.min(image.width, image.height);
+  canvas
+    .getContext('2d')!
+    .drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 160, 160);
+  return canvas.toDataURL('image/png');
+}
+
+/** Giọng tiếng Việt và tiếng Anh máy đang có; danh sách đến trễ nên nghe sự kiện. */
+function useVoices() {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  useEffect(() => {
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    const load = () => setVoices(synth.getVoices().filter((voice) => /^(vi|en)/i.test(voice.lang)));
+    load();
+    synth.addEventListener('voiceschanged', load);
+    return () => {
+      synth.removeEventListener('voiceschanged', load);
+      synth.cancel();
+    };
+  }, []);
+  return voices;
+}
+
+function Card({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4 rounded-2xl border border-(--line) p-5">
+      <h2 className="m-0 text-[16px] font-semibold text-(--ink)">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** Vị trí lưu ngay khi đổi, không chờ nút Lưu của hồ sơ trợ lý. */
+export function PlaceCard() {
+  const [place, setPlace] = useState(() => savedPlace() ?? { address: '' });
+  const [coords, setCoords] = useState(() => (place.lat === undefined ? '' : `${place.lat}, ${place.lng}`));
+  const [note, setNote] = useState('');
+  const keep = (next: Place) => {
+    setPlace(next);
+    savePlace(next);
+  };
+  return (
+    <Card title="Giao hàng">
+      <label className={label}>
+        Người nhận
+        <input
+          className={field}
+          maxLength={80}
+          value={place.name ?? ''}
+          onChange={(event) => keep({ ...place, name: event.target.value })}
+        />
+      </label>
+      <label className={label}>
+        Số điện thoại
+        <input
+          className={field}
+          type="tel"
+          maxLength={20}
+          value={place.phone ?? ''}
+          onChange={(event) => keep({ ...place, phone: event.target.value })}
+        />
+      </label>
+      <label className={label}>
+        Địa chỉ giao hàng
+        <input
+          className={field}
+          maxLength={200}
+          placeholder="Số nhà, đường, phường, thành phố"
+          value={place.address}
+          onChange={(event) => keep({ ...place, address: event.target.value })}
+        />
+      </label>
+      <label className={label}>
+        Thời điểm giao
+        <input
+          className={field}
+          maxLength={80}
+          placeholder="Ví dụ: 12h trưa mai, sau 18h, cuối tuần"
+          value={place.time ?? ''}
+          onChange={(event) => keep({ ...place, time: event.target.value })}
+        />
+      </label>
+      <label className={label}>
+        Toạ độ hoặc link Google Maps
+        <input
+          className={field}
+          placeholder="10.77653, 106.70098"
+          value={coords}
+          onChange={(event) => {
+            setCoords(event.target.value);
+            keep({ ...place, lat: undefined, lng: undefined, ...parseCoords(event.target.value) });
+          }}
+        />
+      </label>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          className={smallButton}
+          onClick={() => {
+            setNote('Đang định vị…');
+            void locate().then(
+              (found) => {
+                keep({ ...place, ...found });
+                setCoords(`${found.lat}, ${found.lng}`);
+                setNote('Đã lấy vị trí.');
+              },
+              (error) => setNote(error.message),
+            );
+          }}
+        >
+          Lấy vị trí máy
+        </button>
+        <span className="text-[13px] text-(--muted)" role="status">
+          {note}
+        </span>
+      </div>
+      <p className="m-0 text-[13px] text-(--muted)">
+        Lưu trên máy và điền vào form của sàn khi mua. Địa chỉ, vị trí còn được gửi tới mô hình AI.
+      </p>
+    </Card>
+  );
+}
+
+export function AgentProfileSettings() {
+  const [profile, setProfile] = useState(agentProfile);
+  const [note, setNote] = useState('');
+  const voices = useVoices();
+  const change = (patch: Partial<typeof profile>) => {
+    setProfile({ ...profile, ...patch });
+    setNote('');
+  };
+  const text = (key: 'name' | 'greeting' | 'call', title: string, limit: number, placeholder: string) => (
+    <label className={label}>
+      {title}
+      <input
+        className={field}
+        maxLength={limit}
+        placeholder={placeholder}
+        value={profile[key]}
+        onChange={(event) => change({ [key]: event.target.value })}
+      />
+    </label>
+  );
+  const area = (key: 'persona' | 'about', title: string, placeholder: string) => (
+    <label className={label}>
+      {title}
+      <textarea
+        className={field + ' min-h-32 resize-y'}
+        maxLength={1000}
+        placeholder={placeholder}
+        value={profile[key]}
+        onChange={(event) => change({ [key]: event.target.value })}
+      />
+    </label>
+  );
+  const choice = (key: 'length' | 'language', title: string, options: Record<string, string>) => (
+    <label className={label}>
+      {title}
+      <select className={field} value={profile[key]} onChange={(event) => change({ [key]: event.target.value })}>
+        {Object.entries(options).map(([value, name]) => (
+          <option key={value} value={value}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <>
+      <h1 id="account-title">Trợ lý AI</h1>
+      <form
+        className="my-7 flex w-full flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          try {
+            saveAgent(profile);
+            setProfile(agentProfile());
+            setNote('Đã lưu.');
+          } catch {
+            setNote('Không lưu được trên máy.');
+          }
+        }}
+      >
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(340px,1fr))]">
+          <Card title="Nhận diện">
+            <div className="flex flex-wrap items-center gap-3">
+              <img className="size-20 flex-none rounded-2xl bg-(--soft) object-cover" src={profile.avatar} alt="" />
+              <label className={smallButton}>
+                Đổi ảnh
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (file)
+                      void shrink(file)
+                        .then((avatar) => change({ avatar }))
+                        .catch(() => setNote('Không đọc được ảnh này.'));
+                  }}
+                />
+              </label>
+              {profile.avatar !== DEFAULT_AGENT.avatar && (
+                <button type="button" className={smallButton} onClick={() => change({ avatar: DEFAULT_AGENT.avatar })}>
+                  Dùng logo mặc định
+                </button>
+              )}
+            </div>
+            {text('name', 'Tên', 40, DEFAULT_AGENT.name)}
+            {text('greeting', 'Lời chào trên màn hình chat', 80, DEFAULT_AGENT.greeting)}
+          </Card>
+          <Card title="Cách trả lời">
+            {area('persona', 'Tính cách', 'Ví dụ: vui vẻ, thẳng vào việc, không vòng vo.')}
+            {text('call', 'Gọi bạn là', 40, 'Ví dụ: anh Phúc, sếp')}
+            {choice('length', 'Độ dài', LENGTHS)}
+            {choice('language', 'Ngôn ngữ', LANGUAGES)}
+          </Card>
+          <Card title="Giọng nói">
+            <label className={label}>
+              Giọng đọc
+              <select
+                className={field}
+                value={profile.voice}
+                onChange={(event) => change({ voice: event.target.value })}
+              >
+                <option value="">Mặc định của máy</option>
+                {voices.map((voice) => (
+                  <option key={voice.voiceURI} value={voice.voiceURI}>
+                    {voice.name} ({voice.lang})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={label}>
+              Tốc độ: {profile.rate.toFixed(1)}×
+              <input
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.1}
+                value={profile.rate}
+                onChange={(event) => change({ rate: Number(event.target.value) })}
+              />
+            </label>
+            <div>
+              <button
+                type="button"
+                className={smallButton}
+                onClick={() => {
+                  window.speechSynthesis.cancel();
+                  window.speechSynthesis.speak(
+                    speech(`Xin chào, mình là ${profile.name || DEFAULT_AGENT.name}.`, profile),
+                  );
+                }}
+              >
+                Nghe thử
+              </button>
+            </div>
+          </Card>
+          <PlaceCard />
+          <Card title="Về bạn">
+            {area('about', 'Điều trợ lý nên biết', 'Ví dụ: công việc, sản phẩm đang làm, giờ rảnh.')}
+            <p className="m-0 text-[13px] text-(--muted)">
+              Nội dung này được gửi kèm câu hỏi tới mô hình AI bạn chọn. Đừng ghi mật khẩu hay khóa.
+            </p>
+          </Card>
+        </div>
+        <div className="flex items-center gap-3">
+          <button type="submit" className={ui.btnPrimary}>
+            Lưu
+          </button>
+          <span className="text-sm text-(--muted)" role="status">
+            {note}
+          </span>
+        </div>
+      </form>
+    </>
+  );
+}

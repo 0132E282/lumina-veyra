@@ -1,4 +1,5 @@
 // Nói chuyện với Lumina: không có ô chat, chỉ có logo rung theo giọng và nút đính kèm tệp.
+import { speech, useAgentProfile } from '@/features/chat/agent-profile';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { VoiceDots } from '@/features/chat/VoiceDots';
@@ -37,6 +38,7 @@ export function VoiceMode({
   onAttach: () => void;
   onClose: () => void;
 }) {
+  const agent = useAgentProfile();
   const [heard, setHeard] = useState('');
   const [speaking, setSpeaking] = useState(false);
   const [problem, setProblem] = useState('');
@@ -145,14 +147,13 @@ export function VoiceMode({
   useEffect(() => {
     if (!answer || busy || !('speechSynthesis' in window)) return;
     // Đọc chữ, bỏ ký hiệu định dạng và đường link.
-    const speech = new SpeechSynthesisUtterance(answer.replace(/https?:\/\/\S+/g, ' ').replace(/[*#`_>]/g, ''));
-    speech.lang = 'vi-VN';
-    speech.onend = speech.onerror = () => setSpeaking(false);
+    const utterance = speech(answer.replace(/https?:\/\/\S+/g, ' ').replace(/[*#`_>]/g, ''), agent);
+    utterance.onend = utterance.onerror = () => setSpeaking(false);
     setHeard('');
     setSpeaking(true);
-    window.speechSynthesis.speak(speech);
+    window.speechSynthesis.speak(utterance);
     return () => {
-      speech.onend = speech.onerror = null;
+      utterance.onend = utterance.onerror = null;
       window.speechSynthesis.cancel();
       setSpeaking(false);
     };
@@ -182,7 +183,7 @@ export function VoiceMode({
               'relative size-36 scale-[calc(1+var(--level,0)*0.18)] object-contain drop-shadow-[0_8px_24px_#d946ef55] motion-reduce:scale-100 ' +
               (busy || speaking ? 'animate-pulse' : '')
             }
-            src="/logo.svg"
+            src={agent.avatar}
             alt=""
           />
           <VoiceDots level={volume} />

@@ -118,6 +118,26 @@ const ACTIONS = {
         }),
       );
   },
+  sticker_suggest(request) {
+    void bounded(adapter.suggestStickers(request.keyword), 8000)
+      .then((items) => emit({ type: 'sticker_suggestions', keyword: request.keyword, items }))
+      .catch(() => emit({ type: 'sticker_suggestions', keyword: request.keyword, items: [] }));
+  },
+  send_sticker(request) {
+    void adapter
+      .sendSticker(request.threadId, request.group, request.stickerId)
+      .then((messageId) => emit({ type: 'sent', requestId: request.requestId, messageId }))
+      .catch(
+        (error) =>
+          (logSendError(request, error), true) &&
+          emit({
+            type: 'send_error',
+            requestId: request.requestId,
+            code: sendErrorCode(error),
+            message: 'Chưa xác định kết quả gửi. Kiểm tra Zalo trước khi thử lại.',
+          }),
+      );
+  },
   send_file(request) {
     let messageIds;
     void adapter

@@ -173,6 +173,31 @@ export const onlyTime = (text: string) =>
       .replace(/[.!]+$/, ''),
   );
 
+/** Công việc sau khi sửa theo câu nói thêm; `write` viết lại skill, trả undefined nếu bị dừng. */
+export async function editedJob(
+  old: AiJob,
+  title: string,
+  change: string,
+  write: (text: string) => Promise<Skill | undefined>,
+  time?: string,
+) {
+  let next = { ai: old, title };
+  if (!onlyTime(change)) {
+    const skill = await write(`${old.instruction}. ${change}`.slice(0, 2000));
+    if (!skill) return;
+    next = { ai: { ...old, instruction: skill.instruction, description: skill.description }, title: skill.title };
+  }
+  if (time && 'when' in next.ai) next.ai = { ...next.ai, when: { ...next.ai.when, time } };
+  return next;
+}
+
+/** Câu hỏi “sửa việc nào” kèm danh sách đánh số. */
+export const whichJob = (jobs: { label: string; trigger: string; title: string }[]) =>
+  [
+    `${WHICH_JOB} Trả lời bằng số.`,
+    ...jobs.map((job, index) => `${index + 1}. ${job.label}: ${job.trigger} (${job.title.slice(0, 60)})`),
+  ].join('\n');
+
 /** Điều kiện “chứa …” và “từ …” trong câu quy tắc. */
 function conditions(text: string) {
   const clean = (value?: string) => value?.trim().slice(0, 80) || undefined;

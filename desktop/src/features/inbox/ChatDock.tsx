@@ -43,6 +43,7 @@ import {
   loadZaloText,
   loadZaloVideo,
   sendZaloFile,
+  zaloStickers,
   sendZaloText,
   useZaloThread,
   verifyDirect,
@@ -404,6 +405,7 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
           messages,
         })}
         media={() => messages.map((message) => attachmentFor(message.id)?.preview)}
+        stickers={connected ? zaloStickers(chat, ownerId) : undefined}
         accountKey={backgroundId}
         threadKey={(chat.group ? 'group:' : 'user:') + chat.threadId}
         draft={draft}

@@ -22,8 +22,9 @@ const action =
   'flex cursor-pointer items-center gap-1 rounded-lg border border-(--line) bg-transparent px-3 py-1.5 text-xs text-(--ink)';
 const icon = 'cursor-pointer border-0 bg-transparent p-1 text-(--muted)';
 
-const field = 'rounded-lg border border-(--line) bg-(--surface) p-2 text-sm font-normal text-(--ink)';
-const fieldLabel = 'flex flex-col gap-1 text-sm font-semibold text-(--ink)';
+const field =
+  'w-full rounded-[10px] border border-(--line) bg-(--surface) px-3 py-2.5 text-sm leading-relaxed font-normal text-(--ink) outline-none focus:border-(--blue)';
+const fieldLabel = 'flex flex-col gap-1.5 text-[13px] font-semibold text-(--muted)';
 
 /** Sửa tên, mô tả, prompt và giờ chạy của một việc đã giao. */
 function EditRules({
@@ -45,7 +46,7 @@ function EditRules({
   const [keyword, setKeyword] = useState(conditional ? (job.keyword ?? '') : '');
   return (
     <form
-      className="mt-3 flex flex-col gap-2"
+      className="mt-3 flex flex-col gap-4 rounded-xl bg-(--soft) p-4"
       onSubmit={(event) => {
         event.preventDefault();
         const text = instruction.trim().slice(0, 2000);
@@ -63,8 +64,9 @@ function EditRules({
       </label>
       <label className={fieldLabel}>
         Mô tả
-        <input
-          className={field}
+        <textarea
+          className={field + ' resize-y'}
+          rows={2}
           placeholder="Việc này làm gì"
           value={description}
           maxLength={300}
@@ -74,7 +76,7 @@ function EditRules({
       <label className={fieldLabel}>
         Prompt
         <textarea
-          className={field + ' min-h-32'}
+          className={field + ' min-h-44 resize-y'}
           placeholder={'Mục tiêu: …\nCách làm: …\nTránh: …'}
           value={instruction}
           maxLength={2000}
@@ -93,13 +95,15 @@ function EditRules({
           />
         )}
         {'when' in job && (
-          <input
-            type="time"
-            className="rounded-lg border border-(--line) bg-(--surface) px-2 py-1 text-sm text-(--ink)"
-            aria-label="Giờ chạy"
-            value={time}
-            onChange={(event) => setTime(event.target.value)}
-          />
+          <label className="flex items-center gap-2 text-[13px] font-semibold text-(--muted)">
+            Giờ chạy
+            <input
+              type="time"
+              className="rounded-[10px] border border-(--line) bg-(--surface) px-3 py-2 text-sm font-normal text-(--ink)"
+              value={time}
+              onChange={(event) => setTime(event.target.value)}
+            />
+          </label>
         )}
         <span className="flex-1" />
         <button className={ui.btnSecondary} type="button" onClick={onCancel}>

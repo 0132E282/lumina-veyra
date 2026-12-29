@@ -4,6 +4,7 @@ pub(crate) mod links;
 pub(crate) mod profile_images;
 pub(crate) mod quotes;
 pub(crate) mod sticker;
+pub(crate) mod stickers;
 pub(crate) mod vault;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
@@ -1655,6 +1656,16 @@ fn start_worker(
                     value = json!({"type":"direct_verify_error", "threadId":id, "code":code});
                 }
             }
+            if value.get("type").and_then(Value::as_str) == Some("sticker_suggestions") {
+                let suggest_host = host.clone();
+                let suggestions = value.clone();
+                crate::ai::cli::runtime().spawn(async move {
+                    if let Some(event) = stickers::suggestion_event(&suggestions).await {
+                        suggest_host.emit(event);
+                    }
+                });
+                continue;
+            }
             if value.get("type").and_then(Value::as_str) == Some("thread_profiles") {
                 let Some(profiles) = value
                     .get("profiles")
@@ -2861,6 +2872,58 @@ pub fn zalo_send_file(
     )
 }
 
+/// Gửi sticker bằng chính chức năng sticker của Zalo, cùng kiểm tra quyền như gửi chữ.
+fn zalo_send_sticker(
+    state: &ZaloWorker,
+    expected: Option<&str>,
+    thread_id: String,
+    group: bool,
+    sticker_id: u64,
+    request_id: String,
+) -> Result<(), String> {
+    if thread_id.is_empty()
+        || thread_id.len() > 128
+        || !thread_id.bytes().all(|b| b.is_ascii_digit())
+        || sticker_id == 0
+        || request_id.len() > 80
+        || !request_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err("Sticker hoặc hội thoại không hợp lệ.".into());
+    }
+    let generation = *state.2.lock().map_err(|_| "Không thể quản lý phiên.")?;
+    with_verified_send(state, generation, expected, &thread_id, group, false, |worker, _| {
+        let child = worker.as_mut().ok_or("Zalo chưa kết nối.")?;
+        let stdin = child.stdin.as_mut().ok_or("Zalo chưa kết nối.")?;
+        let message = ZaloCachedMessage {
+            thread_id: thread_id.clone(),
+            group,
+            id: request_id.clone(),
+            sender: "Bạn".into(),
+            sender_id: None,
+            unsupported: false,
+            text: "[Nhãn dán]".into(),
+            timestamp: now_ms().to_string(),
+            own: true,
+            kind: None,
+        };
+        {
+            let mut requests = state.6.lock().map_err(|_| "Không thể quản lý yêu cầu gửi.")?;
+            if requests.len() >= 100 || requests.contains_key(&request_id) {
+                return Err("Quá nhiều yêu cầu gửi đang chờ.".into());
+            }
+            requests.insert(request_id.clone(), message);
+        }
+        let line = json!({"action":"send_sticker", "threadId":thread_id, "group":group, "stickerId":sticker_id, "requestId":request_id});
+        if writeln!(stdin, "{line}").is_err() {
+            if let Ok(mut requests) = state.6.lock() {
+                requests.remove(&request_id);
+            }
+            return Err("Không rõ kết quả gửi; kiểm tra Zalo trước khi thử lại.".into());
+        }
+        Ok(())
+    })
+}
+
 /// Ảnh gửi kèm trong cùng một lần để Zalo gộp thành một cụm.
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
 pub struct ExtraImage {
@@ -3390,6 +3453,36 @@ impl LocalZaloService {
                     optional_text("quoteId")?,
                     optional_text("account")?,
                     automated()?,
+                )?;
+                Ok(Value::Null)
+            }
+            "zalo_sticker_pack" => {
+                let task = stickers::zalo_sticker_pack(text("link")?);
+                std::thread::spawn(move || crate::ai::cli::runtime().block_on(task))
+                    .join()
+                    .map_err(|_| invalid())?
+            }
+            "zalo_sticker_store" => std::thread::spawn(|| {
+                crate::ai::cli::runtime().block_on(stickers::zalo_sticker_store())
+            })
+            .join()
+            .map_err(|_| invalid())?,
+            "zalo_sticker_suggest" => {
+                let worker = self.workers.pick_for(optional_text("account")?.as_deref())?;
+                stickers::request_suggestions(&worker, &text("keyword")?)?;
+                Ok(Value::Null)
+            }
+            "zalo_send_sticker" => {
+                let account = optional_text("account")?;
+                let worker = self.workers.pick_for(account.as_deref())?;
+                let expected = account.or_else(|| worker_account(&worker));
+                zalo_send_sticker(
+                    &worker,
+                    expected.as_deref(),
+                    text("threadId")?,
+                    boolean("group")?,
+                    args.get("stickerId").and_then(Value::as_u64).ok_or_else(invalid)?,
+                    text("requestId")?,
                 )?;
                 Ok(Value::Null)
             }

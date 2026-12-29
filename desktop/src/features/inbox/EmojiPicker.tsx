@@ -1,4 +1,5 @@
 import { MediaContext, ReactionPicker, pickerStyle } from '@/features/inbox/ReactionPicker';
+import { StickerStore } from '@/features/inbox/StickerStore';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const CATEGORIES: { id: string; label: string; icon: string; emojis: string[] }[] = [
@@ -421,7 +422,7 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
       return [];
     }
   });
-  const [mode, setMode] = useState(target ? 'Sticker' : 'Emoji');
+  const [mode, setMode] = useState(target?.stickers ? 'Zalo' : target ? 'Sticker' : 'Emoji');
   const [wide, expand] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const [category, setCategory] = useState(recent.length ? 'recent' : 'faces');
@@ -482,7 +483,7 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
       }}
     >
       <div className={pickerStyle.modes}>
-        {(target ? ['Sticker', 'Emoji', 'GIF'] : ['Emoji']).map((name) => (
+        {(target ? [...(target.stickers ? ['Zalo'] : []), 'Sticker', 'Emoji', 'GIF'] : ['Emoji']).map((name) => (
           <button
             type="button"
             key={name}
@@ -502,7 +503,9 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
           {wide ? '↙' : '↗'}
         </button>
       </div>
-      {mode === 'Emoji' || !target ? (
+      {mode === 'Zalo' && target?.stickers ? (
+        <StickerStore api={target.stickers} close={onClose} />
+      ) : mode === 'Emoji' || !target ? (
         <>
           <div
             className={pickerStyle.scroll}

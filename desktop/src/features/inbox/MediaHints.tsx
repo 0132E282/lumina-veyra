@@ -1,7 +1,6 @@
 import { useContext, useState } from 'react';
 import { matchesWords, useLibrary } from '@/features/inbox/media-library';
-import { moods, suggestions } from '@/features/inbox/reaction-art';
-import { MediaContext, pickerStyle, SavedThumb, Tile, useQuickSend } from '@/features/inbox/media-picker-shared';
+import { MediaContext, SavedThumb, useQuickSend } from '@/features/inbox/media-picker-shared';
 
 export function MediaHints() {
   const target = useContext(MediaContext);
@@ -10,8 +9,7 @@ export function MediaHints() {
   const [hidden, hide] = useState('');
   if (!target?.draft || hidden === target.draft) return null;
   const custom = library.filter((item) => matchesWords(item.words, target.draft)).slice(0, 20);
-  const hits = suggestions(target.draft).slice(0, 6);
-  if (!custom.length && !hits.length) return null;
+  if (!custom.length) return null;
   return (
     <div
       data-media-hints=""
@@ -33,17 +31,6 @@ export function MediaHints() {
           <SavedThumb item={saved} />
         </button>
       ))}
-      {hits.flatMap((mood) =>
-        [false, true].map((gif) => (
-          <Tile
-            key={mood + String(gif)}
-            art={{ mood, pack: 0, caption: gif ? moods[mood]![1] : undefined }}
-            button="min-h-[38px]! h-[68px] w-[68px] flex-none cursor-pointer [scroll-snap-align:start] rounded-[10px]! border-0! bg-transparent! p-[3px]! text-[14px]! font-semibold! text-(--muted)! hover:bg-(--blue-soft)! focus-visible:bg-(--blue-soft)! focus-visible:outline-2! focus-visible:outline-offset-[-2px]! focus-visible:outline-(--blue)! disabled:opacity-55"
-            canvas={pickerStyle.thumb}
-            choose={() => send({ pack: 0, mood, caption: gif ? moods[mood]![1] : undefined }, gif)}
-          />
-        )),
-      )}
       <button
         type="button"
         className="sticky right-0 ml-auto size-7 min-h-[38px]! flex-none cursor-pointer rounded-full! border-0! bg-(--surface)! p-0! text-[18px]! font-semibold! text-(--muted)! shadow-[-6px_0_6px_var(--surface)] focus-visible:outline-2! focus-visible:outline-offset-[-2px]! focus-visible:outline-(--blue)! disabled:opacity-55"

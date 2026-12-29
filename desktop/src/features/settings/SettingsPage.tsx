@@ -1,3 +1,4 @@
+import { AgentProfileSettings } from '@/features/settings/AgentProfileSettings';
 import { Icon } from '@/components/Icon';
 import { ui } from '@/components/ui';
 import { useAgentContext } from '@/features/agent/agent-context';
@@ -57,6 +58,12 @@ const services = {
   facebook: { name: 'Facebook', icon: 'facebook.svg' },
   facebook_groups: { name: 'Facebook Nhóm', icon: 'facebook.svg' },
   linkedin: { name: 'LinkedIn', icon: 'linkedin.png' },
+  shopee: { name: 'Shopee', icon: 'shopee.svg' },
+  shopeefood: { name: 'ShopeeFood', icon: 'shopeefood.png' },
+  grab: { name: 'Grab', icon: 'grab.png' },
+  tiktokshop: { name: 'TikTok Shop', icon: 'tiktokshop.png' },
+  lazada: { name: 'Lazada', icon: 'lazada.png' },
+  tiki: { name: 'Tiki', icon: 'tiki.png' },
 };
 type Service = keyof typeof services;
 const descriptions: Record<Service, string> = {
@@ -75,6 +82,12 @@ const descriptions: Record<Service, string> = {
   facebook: 'Đăng bài trên trang cá nhân',
   facebook_groups: 'Mở và quản lý nhóm Facebook',
   linkedin: 'Đăng bài trên LinkedIn',
+  shopee: 'Mua sắm trên Shopee',
+  shopeefood: 'Đặt đồ ăn qua ShopeeFood',
+  grab: 'Đặt đồ ăn qua GrabFood',
+  tiktokshop: 'Mua hàng trên TikTok',
+  lazada: 'Mua sắm trên Lazada',
+  tiki: 'Mua sắm trên Tiki',
 };
 const sites: Partial<Record<Service, string>> = {
   facebook: 'https://www.facebook.com/',
@@ -83,6 +96,12 @@ const sites: Partial<Record<Service, string>> = {
   outlook: 'https://outlook.live.com/mail/',
   instagram: 'https://www.instagram.com/direct/inbox/',
   whatsapp: 'https://web.whatsapp.com/',
+  shopee: 'https://shopee.vn/',
+  shopeefood: 'https://shopeefood.vn/',
+  grab: 'https://food.grab.com/vn/vi/',
+  tiktokshop: 'https://www.tiktok.com/shop',
+  lazada: 'https://www.lazada.vn/',
+  tiki: 'https://tiki.vn/',
 };
 const categories: [string, Service[]][] = [
   ['AI Agents', aiIds],
@@ -90,6 +109,7 @@ const categories: [string, Service[]][] = [
     'Mạng xã hội',
     ['gmail', 'outlook', 'zalo', 'messenger', 'page', 'instagram', 'whatsapp', 'discord', 'telegram', 'linkedin'],
   ],
+  ['Mua sắm', ['shopee', 'shopeefood', 'grab', 'tiktokshop', 'lazada', 'tiki']],
 ];
 
 function LinkedInAccounts() {
@@ -159,6 +179,7 @@ const menu = [
   [null, 'Kết nối'],
   ['notifications', 'Thông báo'],
   ['appearance', 'Giao diện'],
+  ['agent', 'Trợ lý AI'],
   ['resources', 'Tài nguyên'],
   ['files', 'Tệp và thư mục'],
 ] as const;
@@ -221,6 +242,8 @@ export function SettingsPage({
           <NotificationSettings />
         ) : page === 'appearance' ? (
           <Appearance />
+        ) : page === 'agent' ? (
+          <AgentProfileSettings />
         ) : page === 'resources' ? (
           <ResourceMonitor />
         ) : page ? (

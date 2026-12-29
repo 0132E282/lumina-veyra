@@ -44,6 +44,7 @@ mod publishing;
 mod remotion;
 mod resources;
 mod secrets;
+mod shop;
 mod slot_registry;
 mod social;
 mod system;
@@ -150,6 +151,8 @@ fn command_names() -> &'static [&'static str] {
         "messenger_enter_pin",
         "messenger_personal_accounts",
         "messenger_web_profile_open",
+        "shop_browser_open",
+        "shop_browser_step",
         "logout_messenger",
         "messenger_api_start",
         "messenger_api_stop",
@@ -455,6 +458,10 @@ fn allowed_zalo_args(command: &str, args: &Value) -> bool {
             "account",
             "automated",
         ],
+        "zalo_sticker_pack" => &["link"],
+        "zalo_sticker_store" => &[],
+        "zalo_sticker_suggest" => &["account", "keyword"],
+        "zalo_send_sticker" => &["account", "threadId", "group", "stickerId", "requestId"],
         "zalo_send_file" => &[
             "threadId",
             "group",

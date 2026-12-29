@@ -1,3 +1,4 @@
+import type { StickerApi } from '@/features/inbox/stickers';
 import { useFileSendStatus } from '@/features/inbox/FileSendStatus';
 import { ChannelOrderItem, useChannelOrder } from '@/features/inbox/channel-order';
 import { useTelegramController } from '@/features/telegram/useTelegramController';
@@ -197,6 +198,7 @@ type Props = {
     automated?: boolean,
     expectedAccount?: string,
   ) => Promise<boolean>;
+  stickersFor: (thread: { threadId: string; group: boolean }) => StickerApi;
   onSendFile: (
     thread: ThreadRef,
     file: File,
@@ -441,6 +443,7 @@ function InboxContent({
   sending,
   onSend,
   onSendFile,
+  stickersFor,
 }: Props & Controllers) {
   const [selected, setSelected] = useState('');
   const [selecting, setSelecting] = useState(false);
@@ -2135,6 +2138,7 @@ function InboxContent({
                   messages: conversation,
                 })}
                 media={() => conversation.map((chatMessage) => attachmentFor(chatMessage)?.preview)}
+                stickers={current ? stickersFor(current) : undefined}
                 accountKey={backgroundId}
                 threadKey={selected}
                 {...(current

@@ -1,3 +1,4 @@
+import type { Sticker, StickerApi, StickerPack, StickerSection } from '@/features/inbox/stickers';
 import { isZaloPopupAccountActive } from '@/features/inbox/zalo-attachment-scope';
 import { ui } from '@/components/ui';
 import { decodeTextPreview, MAX_TEXT_PREVIEW_BYTES, textPreviewFromBytes } from '@/features/inbox/txt-preview';
@@ -783,7 +784,11 @@ function init() {
       event.threadId
     )
       update({ history: { ...modelStore.get().history, [event.threadId]: 'error' } });
-    else if (event.type === 'sent' && event.requestId) {
+    else if (event.type === 'sticker_suggestions') {
+      const { keyword, items } = event as unknown as { keyword: string; items: Sticker[] };
+      stickerWaits.get(keyword)?.forEach((resolve) => resolve(items));
+      stickerWaits.delete(keyword);
+    } else if (event.type === 'sent' && event.requestId) {
       const message = pending.get(event.requestId);
       pending.delete(event.requestId);
       if (message) {
@@ -1988,6 +1993,56 @@ export async function sendZaloText(
     });
   });
 }
+const stickerWaits = new Map<string, ((items: Sticker[]) => void)[]>();
+
+/** Phần chợ không cần tài khoản hay hội thoại. */
+export const zaloStickerShop: Pick<StickerApi, 'store' | 'pack'> = {
+  store: () => invoke<StickerSection[]>('zalo_sticker_store'),
+  pack: (link) => invoke<StickerPack>('zalo_sticker_pack', { link }),
+};
+
+/** Sticker của Zalo cho một hội thoại: kho theo link, gợi ý theo từ, gửi bằng sticker gốc. */
+export function zaloStickers(
+  thread: Pick<Message, 'threadId' | 'group'>,
+  expectedAccount = modelStore.get().selectedAccount,
+): StickerApi {
+  return {
+    ...zaloStickerShop,
+    suggest: (keyword) =>
+      new Promise<Sticker[]>((resolve, reject) => {
+        stickerWaits.set(keyword, [...(stickerWaits.get(keyword) ?? []), resolve]);
+        void invoke('zalo_sticker_suggest', { account: expectedAccount, keyword }).catch(reject);
+      }),
+    send: (sticker) => sendSticker(thread, sticker, expectedAccount),
+  };
+}
+
+function sendSticker(thread: Pick<Message, 'threadId' | 'group'>, sticker: Sticker, account: string | null) {
+  if (!account || modelStore.get().sending || modelStore.get().status !== 'Đã kết nối · thử nghiệm') return;
+  const requestId = crypto.randomUUID();
+  const message: Message = {
+    threadId: thread.threadId,
+    group: thread.group,
+    id: requestId,
+    sender: 'Bạn',
+    text: '[Nhãn dán]',
+    timestamp: String(Date.now()),
+    self: true,
+    kind: 'image',
+  };
+  update({ sending: true });
+  pending.set(requestId, { message, resolve: () => {}, preview: sticker.preview });
+  void invoke('zalo_send_sticker', {
+    account,
+    threadId: thread.threadId,
+    group: thread.group,
+    stickerId: sticker.id,
+    requestId,
+  }).catch((event: Error | string) => {
+    pending.delete(requestId);
+    update({ error: errorText(event), sending: false });
+  });
+}
 export async function sendZaloFile(
   thread: Pick<Message, 'threadId' | 'group'>,
   file: File,
@@ -2295,6 +2350,7 @@ export function ZaloInbox({ visible = true }: { onOpenSettings: () => void; visi
         sending={state.sending}
         onSend={send}
         onSendFile={sendFile}
+      stickersFor={zaloStickers}
       />
       {visible && syncPromptOpen && (
         <dialog

@@ -1,3 +1,4 @@
+import { useAgentProfile } from '@/features/chat/agent-profile';
 import { Icon, type IconName } from '@/components/Icon';
 import { useAgentContext } from '@/features/agent/agent-context';
 import { ContextAgentPanel } from '@/features/agent/ContextAgentPanel';
@@ -9,29 +10,27 @@ import { useEffect, type ReactNode } from 'react';
 const navItem =
   'flex size-11 cursor-pointer items-center justify-center rounded-[11px] border border-transparent bg-transparent p-0 text-sm font-medium hover:enabled:bg-[#e9ecf2] hover:enabled:text-(--ink) dark:hover:bg-(--raised) dark:hover:text-(--blue)';
 
-type NavSection = 'ai' | 'video' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'contacts' | 'comments';
+type NavSection = 'ai' | 'video' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'stickers' | 'shopping';
 
 /** Hành động điều hướng của sidebar, một cho mỗi mục đang bật. */
 type NavHandlers = Record<NavSection, () => void>;
 
-// 'media' và 'tasks' chưa mở nên không có hành động.
-const navItems: { id: NavSection | 'media' | 'tasks'; label: string; icon: IconName }[] = [
+const navItems: { id: NavSection; label: string; icon: IconName }[] = [
   { id: 'ai', label: 'AI', icon: 'ai' },
   { id: 'inbox', label: 'Hộp thư', icon: 'mail' },
-  { id: 'contacts', label: 'Nhóm Facebook', icon: 'contacts' },
-  { id: 'comments', label: 'Bình luận', icon: 'chat' },
   { id: 'video', label: 'Video', icon: 'video' },
-  { id: 'media', label: 'Media', icon: 'media' },
   { id: 'content', label: 'Nội dung', icon: 'content' },
   { id: 'schedule', label: 'Lịch đăng', icon: 'calendar' },
-  { id: 'tasks', label: 'Tác vụ', icon: 'tasks' },
+  { id: 'shopping', label: 'Mua sắm', icon: 'cart' },
+  { id: 'stickers', label: 'Chợ sticker', icon: 'sticker' },
   { id: 'system', label: 'Máy của tôi', icon: 'monitor' },
   { id: 'settings', label: 'Cài đặt', icon: 'settings' },
 ];
 
 /** Mục AI dùng logo app; các mục khác dùng biểu tượng nét. */
 function NavIcon({ item }: { item: (typeof navItems)[number] }) {
-  if (item.id === 'ai') return <img className="size-6" src="/logo.svg" alt="" />;
+  const agent = useAgentProfile();
+  if (item.id === 'ai') return <img className="size-6 rounded-md object-contain" src={agent.avatar} alt="" />;
   return <Icon name={item.icon} size={24} />;
 }
 
@@ -49,37 +48,24 @@ export function Sidebar({ onNavigate, current }: { onNavigate: NavHandlers; curr
       aria-label="Điều hướng chính"
     >
       <nav className="grid w-full justify-items-center gap-1.5 pt-3">
-        {navItems.map((item) =>
-          item.id !== 'media' && item.id !== 'tasks' ? (
-            <button
-              key={item.id}
-              className={
-                navItem +
-                (current === item.id
-                  ? ' border-(--blue-line) bg-(--blue-soft) text-(--blue) dark:bg-(--blue-soft) dark:text-(--blue)'
-                  : ' text-[#2a3140] dark:text-(--muted)')
-              }
-              type="button"
-              onClick={onNavigate[item.id]}
-              aria-current={current === item.id ? 'page' : undefined}
-              aria-label={item.label}
-              title={item.label}
-            >
-              <NavIcon item={item} />
-            </button>
-          ) : (
-            <button
-              key={item.id}
-              className={navItem + ' text-[#2a3140] opacity-[.72] dark:text-(--muted)'}
-              type="button"
-              disabled
-              aria-label={item.label + ' (sắp có)'}
-              title={item.label + ' · sắp có'}
-            >
-              <NavIcon item={item} />
-            </button>
-          ),
-        )}
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            className={
+              navItem +
+              (current === item.id
+                ? ' border-(--blue-line) bg-(--blue-soft) text-(--blue) dark:bg-(--blue-soft) dark:text-(--blue)'
+                : ' text-[#2a3140] dark:text-(--muted)')
+            }
+            type="button"
+            onClick={onNavigate[item.id]}
+            aria-current={current === item.id ? 'page' : undefined}
+            aria-label={item.label}
+            title={item.label}
+          >
+            <NavIcon item={item} />
+          </button>
+        ))}
       </nav>
       <div className="mt-auto grid w-full justify-items-center gap-2.5 border-t border-(--line) pt-3">
         {user ? (

@@ -1167,6 +1167,27 @@ export class ZaloAdapter {
     return stableId(result.message.msgId);
   }
 
+  async sendSticker(threadId: string, group: boolean, stickerId: number): Promise<string> {
+    if (!this.api) throw new Error('Zalo session unavailable');
+    const [detail] = await this.api.getStickersDetail(stickerId);
+    if (!detail) throw new Error('Sticker unavailable');
+    const result = await this.api.sendSticker(
+      { id: detail.id, cateId: detail.cateId, type: detail.type },
+      threadId,
+      group ? ThreadType.Group : ThreadType.User,
+    );
+    if (!result.msgId) throw new Error('Remote result unknown');
+    return String(result.msgId);
+  }
+
+  async suggestStickers(keyword: string): Promise<{ id: number; url: string }[]> {
+    if (!this.api) throw new Error('Zalo session unavailable');
+    const ids = (await this.api.getStickers(keyword)).slice(0, 12);
+    if (!ids.length) return [];
+    const details = await this.api.getStickersDetail(ids);
+    return details.map((item) => ({ id: item.id, url: item.stickerWebpUrl || item.stickerUrl }));
+  }
+
   async typing(threadId: string, group: boolean) {
     await this.api?.sendTypingEvent(threadId, group ? ThreadType.Group : ThreadType.User);
   }

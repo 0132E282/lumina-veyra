@@ -1,3 +1,8 @@
+import { watchHunts } from '@/features/shopping/runner';
+import { ShoppingPage } from '@/features/shopping/ShoppingPage';
+import { StickerMarket } from '@/features/inbox/StickerMarket';
+import { OPEN_MARKET } from '@/features/inbox/stickers';
+import { zaloStickerShop } from '@/features/zalo/Zalo';
 import { watchSchedules } from '@/features/chat/scheduleRunner';
 import { Icon } from '@/components/Icon';
 import { Select } from '@/components/Select';
@@ -43,8 +48,6 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-const FacebookGroupsPage = lazy(() => import('@/features/groups/FacebookGroupsPage'));
-const CommentsPage = lazy(() => import('@/features/comments/CommentsPage'));
 const AIWorkspace = lazy(() => import('@/features/chat/AIWorkspace'));
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((message) => ({ default: message.SettingsPage })),
@@ -66,7 +69,7 @@ const ExportDialog = lazy(() =>
 );
 
 type Screen =
-  'ai' | 'projects' | 'workspace' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'contacts' | 'comments';
+  'ai' | 'projects' | 'workspace' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'stickers' | 'shopping';
 type SaveState = 'saved' | 'saving' | 'error';
 
 function formatDate(timestamp: number): string {
@@ -157,6 +160,12 @@ function MainApp() {
   }
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => watchSchedules(), []);
+  useEffect(() => watchHunts(), []);
+  useEffect(() => {
+    const open = () => setScreen('stickers');
+    window.addEventListener(OPEN_MARKET, open);
+    return () => window.removeEventListener(OPEN_MARKET, open);
+  }, []);
   const [deletedProject, setDeletedProject] = useState<VideoProject | null>(null);
 
   function selectProject(project: VideoProject | null) {
@@ -367,12 +376,12 @@ function MainApp() {
           content: () => setScreen('content'),
           schedule: () => setScreen('schedule'),
           system: () => setScreen('system'),
-          contacts: () => setScreen('contacts'),
-          comments: () => setScreen('comments'),
+          stickers: () => setScreen('stickers'),
+          shopping: () => setScreen('shopping'),
         }}
         current={screen === 'workspace' || screen === 'projects' ? 'video' : screen}
         agent={
-          screen === 'ai' || screen === 'contacts' || screen === 'comments'
+          screen === 'ai'
             ? null
             : {
                 screen,
@@ -383,6 +392,8 @@ function MainApp() {
                       settings: 'Cài đặt',
                       content: 'Nội dung',
                       system: 'Máy của tôi',
+                      stickers: 'Chợ sticker',
+                      shopping: 'Mua sắm',
                       workspace: 'Video',
                       projects: 'Video · Projects',
                     } as Record<string, string>
@@ -396,8 +407,8 @@ function MainApp() {
         screen === 'content' ||
         screen === 'schedule' ||
         screen === 'system' ||
-        screen === 'contacts' ||
-        screen === 'comments' ? null : screen !== 'workspace' || !activeProject || !storageReady ? (
+        screen === 'stickers' ||
+        screen === 'shopping' ? null : screen !== 'workspace' || !activeProject || !storageReady ? (
           <header
             className={
               topbarBase + ' h-[60px] min-h-[60px] gap-3.5 px-5 max-[900px]:flex-wrap max-[900px]:px-3 max-[900px]:py-2'
@@ -455,10 +466,10 @@ function MainApp() {
           </main>
           {screen === 'inbox' ? null : screen === 'ai' ? (
             <AIWorkspace initial={aiStart} consume={setAIStart} />
-          ) : screen === 'contacts' ? (
-            <FacebookGroupsPage />
-          ) : screen === 'comments' ? (
-            <CommentsPage />
+          ) : screen === 'shopping' ? (
+            <ShoppingPage openSettings={() => setScreen('settings')} />
+          ) : screen === 'stickers' ? (
+            <StickerMarket api={zaloStickerShop} />
           ) : screen === 'system' ? (
             <SystemPage />
           ) : screen === 'schedule' ? (

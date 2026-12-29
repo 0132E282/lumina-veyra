@@ -1,3 +1,4 @@
+import { SHOPS } from '@/features/chat/shopping';
 import { confirmDialog } from '@/shared/confirm';
 import { ui } from '@/components/ui';
 import { LogoutButton } from '@/features/settings/LogoutButton';
@@ -183,6 +184,8 @@ export function AccountManager({
     try {
       // The Lumina browser profile is run by the CLI; web view profiles need the native app.
       if (targetService === 'messenger' && playwright) await cliInvoke('messenger_web_profile_open', { id });
+      // Sàn mua sắm đăng nhập trong Trình duyệt Lumina để trợ lý thao tác được trên đúng tài khoản.
+      else if (targetService in SHOPS) await cliInvoke('shop_browser_open', { shop: targetService, id });
       else await invoke('open_service_profile', { service: targetService, id, playwright });
       if (service !== 'instagram' && profiles.some((row) => row.id === id && row.loggedOut)) {
         store(profiles.map((row) => (row.id === id ? { ...row, loggedOut: false } : row)));

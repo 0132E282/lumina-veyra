@@ -8,5 +8,9 @@
   <string>Lumina Veyra dùng micro khi bạn ghi tin nhắn thoại, gọi thoại hoặc gọi video trong Messenger.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>Lumina Veyra chuyển giọng nói của bạn thành chữ khi bạn bấm nút micro trong ô soạn tin.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Veyra AI lấy vị trí khi bạn bấm định vị, để giao hàng đúng chỗ.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Veyra AI lấy vị trí khi bạn bấm định vị, để giao hàng đúng chỗ.</string>
 </dict>
 </plist>

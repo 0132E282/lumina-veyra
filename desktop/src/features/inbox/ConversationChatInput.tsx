@@ -1,3 +1,5 @@
+import type { StickerApi } from '@/features/inbox/stickers';
+import { StickerSuggestions } from '@/features/inbox/StickerSuggestions';
 import { Icon } from '@/components/Icon';
 import { useDropPaste } from '@/components/useDropPaste';
 import { askAgent } from '@/features/agent/agent-context';
@@ -66,6 +68,8 @@ export const composerStyle = {
 
 type Props = {
   media?: () => (string | undefined)[];
+  /** Có khi kênh gửi được sticker gốc. */
+  stickers?: StickerApi;
   aiContext: VeyraThreadContext | null;
   accountKey?: string;
   threadKey?: string;
@@ -96,6 +100,7 @@ type Props = {
 const SHORTCUT_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 export function ConversationChatInput({
   media,
+  stickers,
   aiContext,
   accountKey,
   threadKey,
@@ -605,6 +610,7 @@ export function ConversationChatInput({
                     ? {
                         account: accountKey,
                         media,
+                        stickers,
                         scope: JSON.stringify([accountKey, threadKey]),
                         draft: reserved || suggest || veyraIntent(draft) ? '' : draft,
                         send: onPasteFiles,
@@ -993,6 +999,9 @@ export function ConversationChatInput({
             }}
             onClose={closeSpellMenu}
           />
+        )}
+        {stickers && !suggestMode && (
+          <StickerSuggestions api={stickers} draft={draft} onSent={() => onDraftChange('')} />
         )}
         <div className={composerStyle.row(!!hint && !suggestMode)}>
           <div className="relative flex min-w-0 flex-1">

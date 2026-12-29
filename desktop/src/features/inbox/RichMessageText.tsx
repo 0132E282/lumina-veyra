@@ -75,6 +75,16 @@ function inline(text: string, mentions: string[], base: string): ReactNode[] {
   });
 }
 
+const TABLE_RULE = /^\s*\|?(\s*:?-{3,}:?\s*\|)+(\s*:?-{3,}:?\s*)?$/;
+const isRow = (line: string) => line.trim().startsWith('|');
+const cells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||\|$/g, '')
+    .split('|')
+    .map((cell) => cell.trim());
+const cellClass = 'border border-[#d0d5dd] px-2 py-1 text-left align-top dark:border-(--line)';
+
 function CodeBlock({ code, language }: { code: string; language: string }) {
   const [copied, setCopied] = useState(false);
   // A long block (a JSON list, a script) starts folded so it does not push the whole conversation out of view.
@@ -138,6 +148,40 @@ export function RichMessageText({ text, mentions = [] }: { text: string; mention
         />,
       );
       index = last + 1;
+      continue;
+    }
+    // Bảng kiểu markdown: hàng tiêu đề, hàng gạch ---, rồi các hàng dữ liệu.
+    if (isRow(line) && TABLE_RULE.test(lines[index + 1] ?? '')) {
+      let end = index + 2;
+      while (end < lines.length && isRow(lines[end]!)) end += 1;
+      const [head, ...rows] = [line, ...lines.slice(index + 2, end)].map(cells);
+      blocks.push(
+        <span key={`t${index}`} className="my-1 block overflow-x-auto whitespace-normal">
+          <table className="border-collapse text-[0.92em]">
+            <thead>
+              <tr>
+                {head!.map((cell, at) => (
+                  <th key={at} className={cellClass + ' font-semibold'}>
+                    {inline(cell, mentions, `t${index}-h${at}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, line) => (
+                <tr key={line}>
+                  {head!.map((_, at) => (
+                    <td key={at} className={cellClass}>
+                      {inline(row[at] ?? '', mentions, `t${index}-${line}-${at}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </span>,
+      );
+      index = end;
       continue;
     }
     const heading = /^#{1,3} (.+)$/.exec(line);

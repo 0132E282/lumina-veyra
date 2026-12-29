@@ -1,3 +1,4 @@
+import { Icon } from '@/components/Icon';
 import { confirmDialog } from '@/shared/confirm';
 import { Select } from '@/components/Select';
 import { buildPrompt } from '@/prompts/build';
@@ -14,11 +15,10 @@ import {
 import { googleChat } from '@/features/chat/googleChat';
 import { sourceSnapshot, subscribeSources } from '@/features/inbox/ai-sources';
 import { importMedia, matchesWords, storeMedia, useLibrary } from '@/features/inbox/media-library';
-import { moods, packs, renderArt, suggestions, type Art } from '@/features/inbox/reaction-art';
+import { moods, packs, renderArt, type Art } from '@/features/inbox/reaction-art';
 import {
   ArtPreview,
   SavedThumb,
-  Tile,
   useQuickSend,
   type MediaTarget,
   pickerStyle,
@@ -287,8 +287,6 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
       setBusy(false);
     }
   }
-  const suggested = suggestions(target.draft);
-  const list = query ? suggestions(query, true) : [...new Set([...suggested, ...moods.keys()])];
   const mine = library.filter((item) => item.gif === gif && (!query || matchesWords(item.words, query, true)));
   const kind = gif ? 'GIF' : 'sticker';
   return (
@@ -353,7 +351,7 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
             />
             <button
               type="button"
-              className={pickerStyle.small}
+              className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-(--blue-soft) text-(--blue) transition-colors hover:bg-(--blue) hover:text-white disabled:opacity-55"
               disabled={busy}
               aria-label={create || copies ? 'Về bộ sưu tập' : 'Thêm mới'}
               onClick={() => {
@@ -364,7 +362,7 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
                 } else menu(!adding);
               }}
             >
-              {create || copies ? '←' : '＋'}
+              {create || copies ? '←' : <Icon name="plus" size={18} />}
             </button>
             <input
               hidden
@@ -782,49 +780,14 @@ export function ReactionPicker({ target, gif, close }: { target: MediaTarget; gi
                     </div>
                   </>
                 )}
-                <h4>
-                  {packs[pack]}
-                  {!query && suggested.length > 0 && <small> · Gợi ý từ tin đang soạn</small>}
-                </h4>
-                <div className={'grid gap-1 ' + (gif ? 'grid-cols-3' : 'grid-cols-4')}>
-                  {list.map((mood) => {
-                    const art = {
-                      pack,
-                      mood,
-                      caption: gif ? moods[mood]![1] : undefined,
-                    };
-                    return (
-                      <Tile
-                        key={mood}
-                        art={art}
-                        button={pickerStyle.tile}
-                        canvas={
-                          'block w-full rounded-[10px]' +
-                          (gif ? ' motion-safe:animate-[gif-sway_1.25s_ease-in-out_infinite]' : '')
-                        }
-                        choose={() => send(art, gif)}
-                      />
-                    );
-                  })}
-                </div>
-                {!mine.length && !list.length && <small>Không tìm thấy {kind} phù hợp.</small>}
+                {!mine.length && (
+                  <small>
+                    {query ? `Không tìm thấy ${kind} phù hợp.` : `Chưa có ${kind} nào. Bấm ＋ để thêm ảnh của bạn.`}
+                  </small>
+                )}
               </>
             )}
             {error && <p role="alert">{error}</p>}
-          </div>
-          <div className={pickerStyle.bar}>
-            {packs.map((name, index) => (
-              <button
-                type="button"
-                key={name}
-                className={pickerStyle.pack}
-                disabled={busy}
-                aria-pressed={pack === index}
-                onClick={() => setPack(index)}
-              >
-                {['🐱', '🐰', '🐻'][index]} {name}
-              </button>
-            ))}
           </div>
         </>
       )}

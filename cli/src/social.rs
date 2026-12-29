@@ -29,6 +29,8 @@ pub const COMMANDS: &[&str] = &[
     "messenger_enter_pin",
     "messenger_personal_accounts",
     "messenger_web_profile_open",
+    "shop_browser_open",
+    "shop_browser_step",
     "logout_messenger",
     "messenger_api_start",
     "messenger_api_stop",
@@ -100,6 +102,16 @@ pub async fn command(name: &str, input: Value) -> Result<Value, String> {
         "messenger_enter_pin" => messenger::messenger_enter_pin(text("slot")?, text("pin")?).map(done),
         "messenger_personal_accounts" => Ok(Value::Array(messenger::messenger_personal_accounts())),
         "messenger_web_profile_open" => messenger::web_accounts::open(&text("id")?).await.map(done),
+        "shop_browser_open" | "shop_browser_step" => {
+            let (shop, id) = (text("shop")?, text("id")?);
+            let action = input["action"].clone();
+            let open = name == "shop_browser_open";
+            tokio::task::spawn_blocking(move || {
+                if open { crate::shop::open(&shop, &id).map(|()| Value::Null) } else { crate::shop::step(&shop, &id, &action) }
+            })
+            .await
+            .map_err(|_| "Không chạy được Trình duyệt Lumina.".to_owned())?
+        }
         "logout_messenger" => messenger::logout_messenger(optional("id")?, optional("slot")?).await,
         "messenger_api_start" => messenger::api::messenger_api_start().await,
         "messenger_api_stop" => messenger::api::messenger_api_stop().map(done),

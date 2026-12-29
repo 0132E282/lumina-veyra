@@ -48,7 +48,8 @@ export type IconName =
   | 'camera'
   | 'mic'
   | 'chat'
-  | 'monitor';
+  | 'monitor'
+  | 'cart';
 
 const PATHS: Record<IconName, string> = {
   pin: 'M8 3h8M9 3v5a4 4 0 0 1-1.6 3.2L6 12.25A2.5 2.5 0 0 0 5 14.25V15h14v-.75a2.5 2.5 0 0 0-1-2L16.6 11.2A4 4 0 0 1 15 8V3M12 15v6',
@@ -104,6 +105,7 @@ const PATHS: Record<IconName, string> = {
   tasks: 'm9 11 3 3 8-8M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h11',
   chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10Z',
   settings: 'M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4',
+  cart: 'M3 4h2l2.4 11h10.2L20 7H6M9 21a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm8 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',
   monitor:
     'M5 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8 20h8M12 16v4M8 12v-2M12 12V8M16 12v-3',
 };

@@ -1,3 +1,9 @@
+import { PickQr } from '@/features/shopping/ShopQr';
+import { shopLink } from '@/features/shopping/qr';
+import { linksIn } from '@/features/shopping/suggest';
+import { asksPlace, locate, parseCoords, placeText, savedPlace, savePlace } from '@/features/chat/location';
+import { SHOPS, asksRide, rideNote, shoppingNote, shoppingRequest } from '@/features/chat/shopping';
+import { personaNote, useAgentProfile } from '@/features/chat/agent-profile';
 import { DeleteChatDialog } from '@/features/chat/DeleteChatDialog';
 import { Icon } from '@/components/Icon';
 import { ProviderKeys } from '@/features/ai/ProviderKeys';
@@ -21,11 +27,12 @@ import { useDropPaste } from '@/components/useDropPaste';
 import { StagedFilesBar, useStagedFiles } from '@/features/inbox/StagedFiles';
 import { VoiceMode } from '@/features/chat/VoiceMode';
 import { ABILITIES, asksForFile, FILE_HINT } from '@/features/chat/answer-files';
+import { QueuedMessages, type Queued } from '@/features/chat/QueuedMessages';
 import { ThinkingDots, TurnSteps } from '@/features/chat/TurnSteps';
 import { TypedAnswer } from '@/features/chat/TypedAnswer';
 import { asksToCompose, asksToSendNow, commands, parseCommand, parseMention } from '@/features/chat/ai-commands';
 import { removeChat, searchChats } from '@/features/chat/ai-history';
-import { clearSubmittedDraft, composerDraft, draftSession, moveComposerDraft } from '@/features/chat/ai-draft';
+import { composerDraft, draftSession, moveComposerDraft } from '@/features/chat/ai-draft';
 import { googleChat } from '@/features/chat/googleChat';
 import { agentReplyText } from '@/features/inbox/RichMessageText';
 import { WorkPanel } from './WorkPanel';
@@ -34,7 +41,6 @@ import { type Task, loadWork, WORK_KEY, type Work } from './work';
 import { looksLikeAutomation, parseJob, planJob } from './planner';
 import {
   pickJob,
-  WHICH_JOB,
   amendment,
   asksToRun,
   followUp,
@@ -44,10 +50,11 @@ import {
   typedTarget,
   type AiJob,
   type Intent,
-  onlyTime,
   parseSkill,
   promptRequest,
   type Skill,
+  editedJob,
+  whichJob,
 } from './jobs';
 import { firstRun, passedToday } from './schedule';
 import { actionFor } from './actions';
@@ -143,6 +150,21 @@ function load(key: string): Chat[] {
 }
 
 type StartProps = { initial?: AIStart; consume: (value: undefined) => void };
+/** Câu mua sắm: bấm một món trong câu trả lời (hoặc trang tìm của sàn) để lấy mã QR. */
+function TurnQr({ question, answer }: { question: string; answer: string }) {
+  const request = shoppingRequest(question);
+  if (!request) return null;
+  const searches = request.shops.map((shop) => ({
+    label: `Tìm “${request.query}” trên ${SHOPS[shop].name}`,
+    link: shopLink(shop, request.query),
+    direct: false,
+    shop,
+    name: request.query,
+  }));
+  const picks = [...linksIn(answer), ...searches];
+  return picks.length ? <PickQr picks={picks} /> : null;
+}
+
 export default function AIWorkspace(props: StartProps) {
   const ai = useAi();
   const option = modelOption(ai.model);
@@ -202,6 +224,13 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   // Thời điểm mở chế độ nói; 0 là đang gõ chữ.
   const [talking, setTalking] = useState(0);
   const [spoken, setSpoken] = useState('');
+  const agent = useAgentProfile();
+  // Tin gửi trong lúc AI đang trả lời: xếp hàng rồi tự gửi lần lượt.
+  const [queue, setQueue] = useState<Queued[]>([]);
+  const [sending, setSending] = useState(false);
+  const processing = useRef(false);
+  /** Câu đang xử lý đã được lấy khỏi ô nhập; `done` khi đã vào lịch sử chat. */
+  const taken = useRef<Omit<Queued, 'key'> & { done?: boolean }>(undefined);
   function takeFiles(files: File[]) {
     const { accepted, refused } = pickFiles(files, staging.staged.filter(isImage).length);
     if (accepted.length) staging.add(accepted);
@@ -367,6 +396,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   }
   function open(id: string) {
     setShowTasks(false);
+    setQueue([]);
     select(id);
     const entry = composerDraft(session, id);
     setSourceIdState(entry.sourceId);
@@ -385,9 +415,9 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     const turns = [...(chat?.turns ?? []), turn];
     if (!chat) moveComposerDraft(session, selectedRef.current, id);
     select(id);
-    replaceDraft('');
-    setSourceId('');
-    setTag('');
+    // Câu đã được lấy khỏi ô nhập thì giữ nguyên những gì đang gõ.
+    if (taken.current) taken.current.done = true;
+    else fillComposer({ text: '', sourceId: '', tag: '' });
     save([{ id, turns, ...(project && { project }) }, ...chats.filter((item) => item.id !== id)]);
     // Viết thêm vào đúng lượt này; đoạn chat đã bị xóa thì bỏ qua.
     return (patch: Partial<Turn>) =>
@@ -414,16 +444,12 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       task.id,
     );
   }
-  function askWhich(said: string, tasks: Task[]) {
-    const list = tasks.map((task, index) => {
-      const { label, trigger } = info(task.ai!);
-      return `${index + 1}. ${label}: ${trigger} (${task.title.slice(0, 60)})`;
-    });
-    answerAsWork(said, undefined, `${WHICH_JOB} Trả lời bằng số.\n${list.join('\n')}`);
-  }
+  const askWhich = (said: string, tasks: Task[]) =>
+    answerAsWork(said, undefined, whichJob(tasks.map((task) => ({ ...info(task.ai!), title: task.title }))));
   /** Câu người dùng gõ → skill (tên, mô tả, prompt). AI không trả lời được thì giữ câu gốc; bấm dừng thì undefined. */
   async function writeSkill(text: string): Promise<Skill | undefined> {
     if (!(ready && option) && !google) return parseSkill('', text);
+    takeComposer();
     const writing = new AbortController();
     job.current = writing;
     setProgress('Đang viết prompt…');
@@ -437,21 +463,6 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       setProgress('');
     }
   }
-  /** Công việc sau khi sửa theo câu nói thêm. */
-  async function edited(task: Task, change: string, time?: string) {
-    const old = task.ai!;
-    let next = { ai: old, title: task.title };
-    if (!onlyTime(change)) {
-      const skill = await writeSkill(`${old.instruction}. ${change}`.slice(0, 2000));
-      if (!skill) return;
-      next = {
-        ai: { ...old, instruction: skill.instruction, description: skill.description },
-        title: skill.title,
-      };
-    }
-    if (time && 'when' in next.ai) next.ai = { ...next.ai, when: { ...next.ai.when, time } };
-    return next;
-  }
   /** Sửa công việc theo câu nói thêm, không tạo việc trùng. Không rõ việc nào thì hỏi. */
   async function amend(change: NonNullable<ReturnType<typeof amendment>>) {
     const tasks = aiTasks();
@@ -460,7 +471,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       (change.asked ? [...tasks].reverse().find((item) => item.title === change.asked.slice(0, 200)) : undefined) ??
       (tasks.length === 1 ? tasks[0] : undefined);
     if (task) {
-      const next = await edited(task, change.change, change.time);
+      const next = await editedJob(task.ai!, task.title, change.change, writeSkill, change.time);
       if (next) applyJob(task, next.ai, change.change, next.title);
     } else if (tasks.length) askWhich(change.change, tasks);
     else return false;
@@ -550,8 +561,41 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     }
   }
 
+  /** Dọn ô nhập ngay khi bắt đầu chờ AI, để gõ tiếp được tin kế tiếp. */
+  function takeComposer() {
+    if (taken.current) return;
+    const entry = composerDraft(session, selectedRef.current);
+    taken.current = { text: entry.text, sourceId: entry.sourceId, tag: entry.tag };
+    fillComposer({ text: '', sourceId: '', tag: '' });
+  }
+  function fillComposer(value: Omit<Queued, 'key'>) {
+    setSourceId(value.sourceId);
+    setTag(value.tag);
+    replaceDraft(value.text);
+  }
+  function enqueue() {
+    if (!plain.trim()) return;
+    if (staging.staged.length) return setWarning('Tệp chưa xếp hàng được. Hãy đợi trả lời xong rồi gửi.');
+    if (queue.length >= 5) return setWarning('Đã có 5 tin chờ.');
+    setQueue([...queue, { key: crypto.randomUUID(), text: draft, sourceId, tag }]);
+    fillComposer({ text: '', sourceId: '', tag: '' });
+  }
   async function send() {
-    if (job.current) return;
+    if (job.current || processing.current) return enqueue();
+    processing.current = true;
+    setSending(true);
+    try {
+      await handle();
+    } finally {
+      const unsent = taken.current;
+      taken.current = undefined;
+      // Chưa gửi được thì trả câu về ô nhập, trừ khi người dùng đang gõ câu khác.
+      if (unsent && !unsent.done && !composerDraft(session, selectedRef.current).text) fillComposer(unsent);
+      processing.current = false;
+      setSending(false);
+    }
+  }
+  async function handle() {
     if (command.name === 'clear') {
       // Đoạn cũ vẫn nằm trong lịch sử; chỉ bắt đầu lại ngữ cảnh.
       replaceDraft('');
@@ -592,7 +636,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       const tasks = aiTasks();
       const task = tasks[picked.index];
       if (!task) return setWarning('Không có số đó trong danh sách.');
-      const next = await edited(task, picked.change);
+      const next = await editedJob(task.ai!, task.title, picked.change, writeSkill);
       if (next) applyJob(task, next.ai, picked.change, next.title);
       return;
     }
@@ -616,6 +660,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     }
     // Câu giao việc viết kiểu khác: cho AI chọn sự kiện và hành động trong danh mục của app.
     if (!command.name && !files.length && looksLikeAutomation(said) && ((ready && option) || google)) {
+      takeComposer();
       const planning = new AbortController();
       job.current = planning;
       setProgress('Đang hiểu yêu cầu…');
@@ -633,6 +678,17 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     }
     if (!command.name && !files.length && isRetry(plain))
       return setWarning('Chưa thấy yêu cầu nào để làm lại. Ví dụ: @người lên lịch 6h sáng hàng ngày chúc…');
+    if (!command.name && !files.length && !source && asksPlace(plain)) {
+      takeComposer();
+      try {
+        const coords = parseCoords(plain) ?? (await locate());
+        const place = { ...savedPlace(), address: savedPlace()?.address ?? '', ...coords };
+        savePlace(place);
+        return answerAsWork(plain, undefined, `Đã lưu vị trí ${placeText(place)}. Mình dùng nó khi mua sắm.`);
+      } catch (error) {
+        return answerAsWork(plain, undefined, error instanceof Error ? error.message : 'Không lấy được vị trí.');
+      }
+    }
     const compose = !!source?.send && !command.name && asksToCompose(plain);
     const instruction = compose ? 'write' : command.instruction;
     if (!command.task && !files.length && !(source && instruction)) {
@@ -646,6 +702,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     let reference = source && '@' + source.name + ' · ' + source.owner;
     let question: string;
     let images: string[] = [];
+    let shopping = false;
     try {
       // Quyền đọc theo tài khoản rồi tới hội thoại. @ đọc một hội thoại, không @ thì AI chọn hàm truy vấn.
       if (source && !canRead(localStorage, source)) {
@@ -666,9 +723,21 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
           `\n\nĐang làm việc trong project “${project}”.` +
           (todo.length ? `\nViệc chưa xong: ${todo.slice(0, 30).join('; ')}` : '');
       }
+      const shop = !command.name && !source && !files.length ? shoppingRequest(plain) : undefined;
+      if (shop) {
+        shopping = true;
+        task += shoppingNote(shop.shops, shop.compare);
+        const place = savedPlace();
+        if (place) task += `\n(Vị trí giao hàng: ${placeText(place)}.)`;
+      }
+      if (!shop && !command.name && !source && !files.length && asksRide(plain)) {
+        shopping = true;
+        const place = savedPlace();
+        task += rideNote(place ? placeText(place) : '');
+      }
       const last = chat?.turns.at(-1);
       const followUp = !!last?.reference && /^(Đọc|Xem danh sách) /.test(last.reference);
-      if (!source && ((ready && option) || google) && (followUp || needsData(plain))) {
+      if (!source && !shopping && ((ready && option) || google) && (followUp || needsData(plain))) {
         setProgress('Đang tìm dữ liệu…');
         const previous = followUp ? `${last.question}\n${last.answer}` : '';
         const call = parseCall(await askModel(planPrompt(plain, previous), controller.signal));
@@ -681,7 +750,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       // Lịch và việc gửi tin do app làm; AI trong chat không được nhận là đã làm.
       if (!command.name) task += '\n\n(Câu này chưa tạo lịch và chưa gửi gì: đừng nói là đã làm.)';
       task += attached.text;
-      if (!command.name) task += ABILITIES;
+      if (!command.name) task += ABILITIES + personaNote(agent);
       if (asksForFile(plain)) task += FILE_HINT;
       question = [reference, plain.trim(), ...files.map((file) => `📎 ${file.name || 'ảnh'}`)]
         .filter(Boolean)
@@ -708,7 +777,6 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       return;
     }
     const id = chat?.id ?? crypto.randomUUID();
-    const submittedRevision = composerDraft(session, selectedRef.current).revision;
     const request = crypto.randomUUID();
     job.current = controller;
     const turn: Turn = {
@@ -726,6 +794,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     ];
     if (!chat) moveComposerDraft(session, selectedRef.current, id);
     select(id);
+    takeComposer();
     setWarning('');
     setProgress('Đang gửi…');
     files.forEach(() => staging.remove(0));
@@ -740,7 +809,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     };
     // Chỉ mở web khi câu cần, và đoạn chat chưa chứa tin nhắn hay dữ liệu riêng nào.
     const clean = !reference && !(chat?.turns ?? []).some((old) => old.reference || old.model === 'Công việc');
-    const web = clean && [plain, ...(chat?.turns ?? []).map((old) => old.question)].some(wantsWeb);
+    const web = clean && (shopping || [plain, ...(chat?.turns ?? []).map((old) => old.question)].some(wantsWeb));
     try {
       if (google) {
         setProgress('Đang suy nghĩ…');
@@ -774,12 +843,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
         // Người dùng đã ra lệnh gửi: mở sẵn hộp xác nhận, không đợi họ bấm hay nhắn “làm đi”.
         if (compose && source && asksToSendNow(plain) && selectedRef.current === id)
           setReview({ turn: done[0]!.turns.at(-1)!, target: source });
-        if (clearSubmittedDraft(session, id, submittedRevision) && selectedRef.current === id) {
-          setDraftState('');
-          setSourceIdState('');
-          setTagState('');
-          setCursorState(0);
-        }
+        if (taken.current) taken.current.done = true;
       }
     } catch (error) {
       if (!controller.signal.aborted) save(next(answer, error instanceof Error ? error.message : String(error)));
@@ -795,6 +859,15 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     setSpoken('');
     void send();
   }, [spoken, draft]);
+
+  useEffect(() => {
+    const next = queue[0];
+    // Chỉ gửi khi đã rảnh và ô nhập trống, để không đè lên câu đang gõ.
+    if (!next || sending || busy || job.current || spoken || draft || review || staging.staged.length) return;
+    setQueue(queue.slice(1));
+    fillComposer(next);
+    setSpoken(next.text);
+  }, [queue, sending, busy, spoken, draft, review, staging.staged.length]);
 
   function continueWriting(turn: Turn) {
     const row = turn.targetId ? byId.get(turn.targetId) : undefined;
@@ -878,7 +951,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       {history && (
         <aside className="flex w-[clamp(236px,20vw,272px)] flex-none flex-col border-r border-(--line) bg-[color-mix(in_srgb,var(--soft)_68%,var(--surface))] px-3.5 pb-3.5 max-[800px]:absolute max-[800px]:inset-y-0 max-[800px]:left-0 max-[800px]:z-[36] max-[800px]:shadow-[5px_0_22px_#0001]">
           <header className={panelHeader}>
-            <strong>Lumina AI</strong>
+            <strong>{agent.name}</strong>
             <button className={headerBtn} aria-label="Ẩn lịch sử" onClick={() => setHistory(false)}>
               <Icon name="panel" />
             </button>
@@ -1046,9 +1119,9 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
         >
           {!chat ? (
             <div className="mx-auto mt-auto mb-[30px] px-4 text-center">
-              <img className="mx-auto block size-[88px] @max-[720px]:size-[68px]" src="/logo.svg" alt="" />
+              <img className="mx-auto block size-[88px] @max-[720px]:size-[68px]" src={agent.avatar} alt="" />
               <h1 className="m-0 mt-[15px] text-[clamp(25px,4.4cqi,38px)] leading-[1.25] font-semibold tracking-[-.035em] text-balance text-(--ink)">
-                Bạn muốn làm gì hôm nay?
+                {agent.greeting}
               </h1>
             </div>
           ) : (
@@ -1076,13 +1149,16 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
                       {question.slice(cmd.length)}
                     </div>
                     <div className="flex max-w-[95%] items-start gap-2.5 self-start">
-                      <img className="mt-2 size-6 flex-none object-contain" src="/logo.svg" alt="" />
+                      <img className="mt-2 size-6 flex-none object-contain" src={agent.avatar} alt="" />
                       <div className="min-w-0 py-2 text-[15px] leading-[1.6] wrap-anywhere whitespace-pre-wrap empty:hidden">
                         {turn.steps && turn.steps.length > 0 && (
                           <TurnSteps steps={turn.steps} running={busy && turn === last} />
                         )}
                         {turn.answer ? (
-                          <TypedAnswer id={turn.time} text={agentReplyText(turn.answer)} />
+                          <>
+                            <TypedAnswer id={turn.time} text={agentReplyText(turn.answer)} />
+                            <TurnQr question={turn.question} answer={turn.answer} />
+                          </>
                         ) : (
                           turn === last && progress && <ThinkingDots label={progress} />
                         )}
@@ -1138,6 +1214,16 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
               {warning}
             </p>
           )}
+          <QueuedMessages
+            queue={queue}
+            onRemove={(key) => setQueue(queue.filter((item) => item.key !== key))}
+            onEdit={(item) => {
+              if (draft) return setWarning('Ô nhập đang có chữ, gửi hoặc xóa trước khi sửa tin chờ.');
+              setQueue(queue.filter((other) => other.key !== item.key));
+              fillComposer(item);
+              input.current?.focus();
+            }}
+          />
           <form
             className={
               'relative mx-auto mb-0 flex flex-wrap items-center gap-x-2.5 w-(--composer) flex-none cursor-text rounded-[23px] border border-[color-mix(in_srgb,var(--ink)_8%,var(--line))] bg-(--surface) p-2.5 shadow-[0_8px_30px_#1939670a,0_2px_6px_#19396709] dark:bg-(--raised) ' +
@@ -1326,7 +1412,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
                 rows={1}
                 maxLength={20000}
                 aria-label="Tin nhắn"
-                placeholder="Hỏi Lumina…"
+                placeholder={busy ? 'Gõ tin tiếp theo, Enter để xếp hàng…' : `Hỏi ${agent.name}…`}
                 value={draft}
                 onChange={(event) => {
                   const text = event.target.value;

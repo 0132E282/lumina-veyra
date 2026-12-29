@@ -1,0 +1,115 @@
+//! Mua sắm bằng Trình duyệt Lumina: mỗi tài khoản một hồ sơ riêng, cửa sổ hiện để người dùng nhìn thấy.
+//! App chỉ đọc chữ và nút trên trang, bấm và gõ theo lệnh; nút chốt đơn bị chặn trong `shop_page.js`.
+use crate::web_profile::{self, Event, Launch, Mode};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+const SCRIPT: &str = include_str!("shop_page.js");
+/// Chờ sau một thao tác: mở trang mới lâu hơn bấm hay gõ tại chỗ.
+const LOAD: Duration = Duration::from_millis(2000);
+const SETTLE: Duration = Duration::from_millis(700);
+const POLL: Duration = Duration::from_millis(150);
+const WAIT: Duration = Duration::from_secs(8);
+
+struct Shop { id: &'static str, channel: &'static str, home: &'static str, search: (&'static str, &'static str), hosts: &'static [&'static str] }
+
+const SHOPS: [Shop; 6] = [
+    Shop { id: "shopee", channel: "shop-shopee", home: "https://shopee.vn/", search: ("https://shopee.vn/search", "keyword"), hosts: &["shopee.vn"] },
+    Shop { id: "shopeefood", channel: "shop-shopeefood", home: "https://shopeefood.vn/", search: ("https://shopeefood.vn/ho-chi-minh/danh-sach-dia-diem-giao-tan-noi", "q"), hosts: &["shopeefood.vn", "shopee.vn"] },
+    Shop { id: "grab", channel: "shop-grab", home: "https://food.grab.com/vn/vi/", search: ("https://food.grab.com/vn/vi/restaurants", "search"), hosts: &["grab.com"] },
+    Shop { id: "tiktokshop", channel: "shop-tiktokshop", home: "https://www.tiktok.com/shop", search: ("https://www.tiktok.com/search", "q"), hosts: &["tiktok.com"] },
+    Shop { id: "lazada", channel: "shop-lazada", home: "https://www.lazada.vn/", search: ("https://www.lazada.vn/catalog/", "q"), hosts: &["lazada.vn"] },
+    Shop { id: "tiki", channel: "shop-tiki", home: "https://tiki.vn/", search: ("https://tiki.vn/search", "q"), hosts: &["tiki.vn"] },
+];
+
+static REPORTS: Mutex<Option<HashMap<(&'static str, String), Value>>> = Mutex::new(None);
+static REQUEST: AtomicU64 = AtomicU64::new(1);
+
+fn find(shop: &str, id: &str) -> Result<&'static Shop, String> {
+    if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Mã hồ sơ không hợp lệ.".into());
+    }
+    SHOPS.iter().find(|item| item.id == shop).ok_or_else(|| "Sàn này chưa được hỗ trợ.".to_owned())
+}
+
+fn start(shop: &'static Shop, id: &str) -> Result<(), String> {
+    let slot = id.to_owned();
+    let launch = Launch { channel: shop.channel, slot: id, url: shop.home, hosts: shop.hosts, script: SCRIPT, mode: Mode::Headed };
+    web_profile::ensure(&launch, Arc::new(move |event| {
+        let Event::Data { kind, data } = event else { return };
+        if kind != "shop" { return; }
+        let Ok(report) = serde_json::from_str::<Value>(&data) else { return };
+        if let Ok(mut reports) = REPORTS.lock() { reports.get_or_insert_with(HashMap::new).insert((shop.channel, slot.clone()), report); }
+    }))
+}
+
+fn search_url(shop: &Shop, query: &str) -> Result<String, String> {
+    let query: String = query.chars().take(100).collect();
+    reqwest::Url::parse_with_params(shop.search.0, [(shop.search.1, query)])
+        .map(String::from)
+        .map_err(|_| "Từ khóa không hợp lệ.".to_owned())
+}
+
+/// Hỏi trang đang mở cho tới khi nhận đúng báo cáo của lần hỏi này (trang vừa chuyển thì hỏi lại).
+fn look(shop: &'static Shop, id: &str) -> Result<Value, String> {
+    let request = REQUEST.fetch_add(1, Ordering::SeqCst);
+    let deadline = Instant::now() + WAIT;
+    while Instant::now() < deadline {
+        web_profile::eval(shop.channel, id, &format!("window.__veyraShop&&window.__veyraShop.report({request})"))?;
+        // Có báo cáo là đi tiếp ngay; trang đang tải thì hỏi lại sau vài nhịp.
+        for _ in 0..6 {
+            std::thread::sleep(POLL);
+            let found = REPORTS.lock().ok().and_then(|reports| reports.as_ref()?.get(&(shop.channel, id.to_owned())).cloned());
+            if let Some(report) = found.filter(|report| report["id"].as_u64() == Some(request)) { return Ok(report); }
+        }
+    }
+    Err("Trang chưa đọc được. Kiểm tra cửa sổ Trình duyệt Lumina.".into())
+}
+
+/// Mở cửa sổ để người dùng đăng nhập (hoặc đưa nó ra trước).
+pub fn open(shop: &str, id: &str) -> Result<(), String> {
+    let shop = find(shop, id)?;
+    start(shop, id)?;
+    web_profile::focus(shop.channel, id)
+}
+
+/// Làm một thao tác rồi trả về những gì trang đang hiện.
+pub fn step(shop: &str, id: &str, action: &Value) -> Result<Value, String> {
+    let shop = find(shop, id)?;
+    start(shop, id)?;
+    let name = action["action"].as_str().unwrap_or("look");
+    // Đặt lại mỗi lượt vì trang mới tải lại là mất.
+    if let (Some(lat), Some(lng)) = (action["geo"]["lat"].as_f64(), action["geo"]["lng"].as_f64()) {
+        web_profile::eval(shop.channel, id, &format!("window.__veyraShop&&window.__veyraShop.locate({lat},{lng})"))?;
+    }
+    let script = match name {
+        "look" => None,
+        // Trang mã giảm giá; sàn chưa biết địa chỉ thì về trang chủ để trợ lý tự tìm.
+        "vouchers" => Some(format!("location.assign({})", json!(if shop.id == "shopee" { "https://shopee.vn/m/ma-giam-gia" } else { shop.home }))),
+        "search" => Some(format!("location.assign({})", json!(search_url(shop, action["query"].as_str().unwrap_or_default())?))),
+        "click" | "type" | "scroll" | "back" => Some(format!("window.__veyraShop&&window.__veyraShop.act({})", json!({ "action": name, "ref": action["ref"].as_u64(), "text": action["text"].as_str().map(|text| text.chars().take(200).collect::<String>()) }))),
+        _ => return Err("Thao tác không được hỗ trợ.".into()),
+    };
+    if let Some(script) = script {
+        web_profile::eval(shop.channel, id, &script)?;
+        std::thread::sleep(if matches!(name, "search" | "back" | "click" | "vouchers") { LOAD } else { SETTLE });
+    }
+    look(shop, id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_known_shops_and_ids_and_encodes_the_query() {
+        assert!(find("shopee", &"a".repeat(32)).is_ok());
+        assert!(find("shopee", "../x").is_err());
+        assert!(find("evil", &"a".repeat(32)).is_err());
+        assert_eq!(search_url(&SHOPS[0], "a&b=1").unwrap(), "https://shopee.vn/search?keyword=a%26b%3D1");
+    }
+}

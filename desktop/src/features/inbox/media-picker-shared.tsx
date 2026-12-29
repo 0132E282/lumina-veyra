@@ -1,3 +1,4 @@
+import type { StickerApi } from '@/features/inbox/stickers';
 import { useEffect, useLayoutEffect, useRef, useState, createContext } from 'react';
 import { moods, paint, renderArt, type Art } from '@/features/inbox/reaction-art';
 import type { SavedMedia } from '@/features/inbox/media-library';
@@ -8,6 +9,7 @@ export type MediaTarget = {
   scope: string;
   draft: string;
   send: (files: File[]) => void;
+  stickers?: StickerApi;
 };
 export const MediaContext = createContext<MediaTarget | null>(null);
 

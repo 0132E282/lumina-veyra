@@ -26,7 +26,7 @@ use wry::{
     NewWindowResponse, PermissionResponse, Rect, WebView, WebViewBuilder,
 };
 
-const KINDS: [&str; 5] = ["threads", "snapshot", "reaction", "empty", "file"];
+const KINDS: [&str; 6] = ["threads", "snapshot", "reaction", "empty", "file", "shop"];
 const MAX_DATA_CHARS: usize = 3_000_000;
 const MAX_MESSAGE_BYTES: usize = 12_000_000;
 const TOOLBAR_HEIGHT: f64 = 40.0;
