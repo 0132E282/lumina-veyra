@@ -10,6 +10,8 @@ import { loadWork, WORK_KEY, type Task } from '../work';
 
 /** Chưa chạy được vì thiếu kết nối hoặc quyền: chưa gọi AI nên cứ thử lại. */
 export class Waiting extends Error {}
+/** Đã soạn xong nhưng tin chưa đi: thử lại, tính vào số lần tối đa. */
+export class NotSent extends Waiting {}
 
 export const SENT_KEY = 'lumina.work.sent';
 export const REPORT_KEY = 'lumina.work.report';
@@ -23,9 +25,10 @@ export const remember = (id: string, value: string) => write('lumina.work.histor
 export const reports = () => read(REPORT_KEY);
 export function report(id: string, text: string) {
   // Thử lại mỗi 30 giây mà lý do không đổi thì không ghi và vẽ lại.
-  if (read(REPORT_KEY)[id]?.endsWith('\n' + text.slice(0, 4000))) return;
+  if (read(REPORT_KEY)[id]?.endsWith('\n' + text.slice(0, 4000))) return false;
   write(REPORT_KEY, id, `${new Date().toLocaleString('vi-VN')}\n${text.slice(0, 4000)}`);
   window.dispatchEvent(new Event(REPORT_EVENT));
+  return true;
 }
 
 export const notify = (eventId: string, text: string) =>
@@ -80,7 +83,10 @@ export async function deliver(to: string, task: Task, name: string, text: string
   stillOn(task.id);
   // Kiểm tra lại quyền sau khi AI soạn xong.
   const source = target(to, name);
-  if (!(await source.sendAuto(text))) throw new Error('Kênh không xác nhận đã gửi. App không tự gửi lại.');
+  const sent = await source.sendAuto(text).catch((error: Error) => {
+    throw error.name === 'NotSent' ? new NotSent(error.message) : error;
+  });
+  if (!sent) throw new Error('Kênh không xác nhận đã gửi. App không tự gửi lại.');
   report(task.id, `Đã gửi cho ${source.name}: ${text}`);
   await notify(`${task.id}:${Date.now()}`, `Đã gửi cho ${source.name}: ${text.slice(0, 300)}`);
 }

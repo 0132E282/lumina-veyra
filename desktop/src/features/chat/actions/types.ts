@@ -1,7 +1,6 @@
 import type { Source } from '@/features/inbox/ai-sources';
 import type { AiJob, Intent } from '../jobs';
 import type { Task } from '../work';
-import { sendBlocked } from './runtime';
 
 export type Kind = AiJob['kind'];
 export type Job<K extends Kind> = Extract<AiJob, { kind: K }>;
@@ -14,11 +13,9 @@ export type Action<K extends Kind> = {
   run(task: Task, job: Job<K>, day: string, rows: Source[]): Promise<unknown>;
 };
 
-/** Người nhận cho việc gửi tin: phải chọn được, có quyền và kênh gửi được. */
+/** Người nhận cho việc gửi tin: phải chọn được và kênh gửi được. Chưa có quyền thì việc chờ trong hàng đợi. */
 export function recipient(source: Source | null) {
   if (!source) throw new Error('Hãy chọn người bằng @.');
-  const blocked = sendBlocked(source);
-  if (blocked) throw new Error(blocked);
   if (!source.send) throw new Error(`Chỉ tự gửi qua Zalo và Messenger đang kết nối, không phải “${source.owner}”.`);
   return { to: source.id, toName: source.name };
 }

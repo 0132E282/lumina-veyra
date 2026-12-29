@@ -36,7 +36,7 @@ import {
 import { isZaloSystemPlaceholder } from '@/features/zalo/system-placeholder.mjs';
 import { deletePreviews, loadPreviews, savePreview } from '@/features/zalo/preview-store';
 import { createSessionQueue } from '@/features/zalo/session-queue.mjs';
-import { startZaloReadOnlySync } from '@/features/inbox/read-only-sync';
+import { startZaloReadOnlySync, syncZaloReadOnly } from '@/features/inbox/read-only-sync';
 import { hasNativeBridge, invoke, listenToZalo, listenToZaloBackground } from '@/features/zalo/transport';
 import type { JsonValue } from '@/shared/json';
 import { createStore } from '@/store/createStore';
@@ -2143,7 +2143,35 @@ export async function loadZaloVideo(
 }
 
 // Module-level so mini chat windows can send without the inbox being mounted.
+/** Lý do việc tự động chưa gửi được; không có thì gửi. */
+function sendRefusal(expectedAccount?: string): string | null {
+  const { selectedAccount, status, sending } = modelStore.get();
+  if (!expectedAccount || selectedAccount !== expectedAccount)
+    return 'Tài khoản Zalo của việc này không phải tài khoản đang chọn.';
+  if (status !== 'Đã kết nối · thử nghiệm') return 'Zalo chưa kết nối.';
+  return sending ? 'Zalo đang gửi tin khác.' : null;
+}
+
+/** Tin do việc tự động gửi thì báo rõ lý do khi không được, để xem ở mục Công việc. */
 export async function sendZaloText(
+  thread: Pick<Message, 'threadId' | 'group'>,
+  text: string,
+  quoteId?: string | null,
+  replyTo?: { sender: string; text: string } | null,
+  automated = false,
+  expectedAccount?: string,
+): Promise<boolean> {
+  if (!automated) return deliverZaloText(thread, text, quoteId, replyTo, false, expectedAccount);
+  // Mở lại app thì quyền phía gửi có thể chưa được nạp: nạp lại ngay trước khi gửi.
+  await syncZaloReadOnly(true).catch(() => {});
+  const refusal = sendRefusal(expectedAccount);
+  // “NotSent”: chắc chắn tin chưa đi, nên việc hẹn giờ được tự thử lại.
+  if (refusal) throw Object.assign(new Error(refusal), { name: 'NotSent' });
+  if (await deliverZaloText(thread, text, quoteId, replyTo, true, expectedAccount)) return true;
+  throw new Error(modelStore.get().error ?? 'Kênh không xác nhận đã gửi. App không tự gửi lại.');
+}
+
+async function deliverZaloText(
   thread: Pick<Message, 'threadId' | 'group'>,
   text: string,
   quoteId?: string | null,

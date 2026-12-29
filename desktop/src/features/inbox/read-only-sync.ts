@@ -24,7 +24,7 @@ function publish(status: typeof syncState) {
 export const AI_THREAD_PERMISSION_EVENT = 'lumina-ai-thread-permission';
 
 /** Serialize updates and read storage inside the queue, so stale snapshots cannot restore permission. */
-export function syncZaloReadOnly(): Promise<void> {
+export function syncZaloReadOnly(force = false): Promise<void> {
   if (!hasNativeBridge()) {
     publish('error');
     return Promise.reject(new Error('Chưa kết nối dịch vụ Zalo.'));
@@ -46,7 +46,7 @@ export function syncZaloReadOnly(): Promise<void> {
         const deniedThreads = zaloThreadDenials(keys, localStorage, availableModel);
         if (deniedThreads.length > 10000) throw new Error('Quá nhiều quyền hội thoại để đồng bộ an toàn.');
         const body = JSON.stringify({ accounts, threads, deniedThreads });
-        if (body === last) return;
+        if (body === last && !force) return;
         await invoke('zalo_read_only_configure', { accounts, threads, deniedThreads });
         last = body;
       } catch (error) {

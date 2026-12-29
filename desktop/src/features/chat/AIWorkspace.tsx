@@ -714,6 +714,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       if (!written) return null;
       skill = written;
       job = { ...job, instruction: skill.instruction, description: skill.description };
+      if (job.kind === 'message' && skill.text) job.text = skill.text;
     }
     return { skill, job };
   }
@@ -735,7 +736,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     const { skill } = prepared;
     job = prepared.job;
     const { label, trigger, risky } = info(job);
-    const summary = `${skill.title}\n${label}: ${trigger}\nPrompt:\n${skill.instruction}`;
+    const summary = `${skill.title}\n${label}: ${trigger}\n${skill.text ? `Gửi nguyên văn:\n${skill.text}` : `Prompt:\n${skill.instruction}`}`;
     if (handleExistingJob(job, instruction, skill.title, source, answerWith)) return;
     if (risky && !(await confirmDialog(`Giao AI làm, không hỏi lại trước mỗi lần gửi?\n\n${summary}`))) return;
     const task = {

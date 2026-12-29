@@ -4,7 +4,8 @@ import { parseSchedule, type When } from './schedule.ts';
 
 /** `instruction` là prompt cho AI; `description` là mô tả ngắn cho người đọc. */
 export type AiJob = { instruction: string; description?: string } & (
-  | { kind: 'message'; when: When; to: string; toName: string }
+  /** `text`: câu người dùng ghi sẵn, gửi nguyên văn; không có thì mỗi lần chạy AI soạn. */
+  | { kind: 'message'; when: When; to: string; toName: string; text?: string }
   | { kind: 'reply'; to: string; toName: string; keyword?: string }
   /** Có mail hoặc tin nhắn đến khớp điều kiện thì báo. `since`: chỉ tính tin từ lúc giao việc. */
   | {
@@ -158,12 +159,13 @@ export function pickJob(said: string, turns: AskedTurn[]) {
 export const promptRequest = (text: string) =>
   [
     'Viết yêu cầu dưới đây thành một skill để AI làm theo mỗi lần chạy. Chỉ trả về JSON:',
-    '{"title":"tên việc, tối đa 8 chữ","description":"một câu cho biết việc này làm gì","prompt":"chỉ dẫn cho AI: mục tiêu, cách làm, điều cần tránh; mỗi ý một dòng"}',
+    '{"title":"tên việc, tối đa 8 chữ","description":"một câu cho biết việc này làm gì","prompt":"chỉ dẫn cho AI: mục tiêu, cách làm, điều cần tránh; mỗi ý một dòng","text":""}',
+    '“text”: chỉ khi người dùng đã ghi sẵn nguyên văn câu cần gửi và không cần viết lại thì chép đúng từng chữ câu đó; còn cần AI soạn thì để trống.',
     'Bỏ giờ, lịch lặp, người nhận, tài khoản và các chữ kiểu “lên lịch cho tôi”. Sửa lỗi chính tả. Không thêm việc người dùng không yêu cầu. Yêu cầu sau thay cho yêu cầu trước nếu trái nhau.',
     `Yêu cầu: ${text}`,
   ].join('\n');
 
-export type Skill = { title: string; description: string; instruction: string };
+export type Skill = { title: string; description: string; instruction: string; text?: string };
 
 /** AI trả sai dạng thì giữ nguyên câu người dùng gõ. */
 export function parseSkill(answer: string, fallback: string): Skill {
@@ -175,7 +177,10 @@ export function parseSkill(answer: string, fallback: string): Skill {
   }
   const read = (field: unknown, limit: number) => (typeof field === 'string' ? field.trim().slice(0, limit) : '');
   const instruction = read(value.prompt, 2000) || fallback;
+  // Chỉ nhận câu cứng có thật trong yêu cầu, để AI không tự bịa nội dung gửi.
+  const text = read(value.text, 2000);
   return {
+    ...(text && fallback.includes(text) && { text }),
     title: read(value.title, 200) || instruction.split('\n')[0]!.slice(0, 200),
     description: read(value.description, 300),
     instruction,
@@ -200,9 +205,15 @@ export async function editedJob(
 ) {
   let next = { ai: old, title };
   if (!onlyTime(change)) {
-    const skill = await write(`${old.instruction}. ${change}`.slice(0, 2000));
+    const fixed = old.kind === 'message' && old.text ? `Câu cần gửi: “${old.text}”. ` : '';
+    const skill = await write(`${old.instruction}. ${fixed}${change}`.slice(0, 2000));
     if (!skill) return;
-    next = { ai: { ...old, instruction: skill.instruction, description: skill.description }, title: skill.title };
+    const ai = { ...old, instruction: skill.instruction, description: skill.description };
+    if (ai.kind === 'message') {
+      delete ai.text;
+      if (skill.text) ai.text = skill.text;
+    }
+    next = { ai, title: skill.title };
   }
   if (time && 'when' in next.ai) next.ai = { ...next.ai, when: { ...next.ai.when, time } };
   return next;

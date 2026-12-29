@@ -260,7 +260,7 @@ export function ConversationSettings({
   const previous = useRef(last);
   const job = useRef<string | null>(null);
   const lastSent = useRef(0);
-  const pending = useRef<{ id: string; due: number; options: Options; customer: boolean } | null>(null);
+  const pending = useRef<{ id: string; text: string; due: number; options: Options; customer: boolean } | null>(null);
   const [waiting, setWaiting] = useState(false);
   // In a group only a message that tags the account or answers one of its messages gets an AI reply.
   const addressed = !profile?.group || addressesAccount(incoming, reply.messages, accountName);
@@ -316,7 +316,7 @@ export function ConversationSettings({
     save({ ...options, inherited: false, auto: false, paused: true });
   }
 
-  async function generate(auto: boolean) {
+  async function generate(auto: boolean, queued = '') {
     if (!mayWrite() || !allowed || !model || !incoming || job.current || document.hidden) return;
     if (!navigator.onLine) {
       setError('Mất kết nối mạng. Vui lòng thử lại.');
@@ -439,7 +439,7 @@ export function ConversationSettings({
       await deliverCustomer(incoming.text);
       return;
     }
-    await generateReply(incoming.text, model);
+    await generateReply(queued || incoming.text, model);
     async function generateReply(incomingText: string, model: Parameters<typeof startChat>[1]) {
       setBusy(true);
       setError('');
@@ -479,7 +479,7 @@ export function ConversationSettings({
     const prior = previous.current;
     previous.current = last;
     const now = Date.now();
-    if (!replying || reply.blocked || !incoming) {
+    if (!replying || !incoming) {
       pending.current = null;
     } else if (hasNewIncoming(prior, reply.messages, now)) {
       // Two different messages may form one question. Never answer just the tail.
@@ -492,7 +492,9 @@ export function ConversationSettings({
         pause();
         return stop;
       }
-      pending.current = { id: incoming.id, due: now + replyDelaySeconds * 1000, options, customer };
+      // Messages still waiting are answered together with the new one.
+      const text = [pending.current?.text, incoming.text].filter(Boolean).join('\n');
+      pending.current = { id: incoming.id, text, due: now + replyDelaySeconds * 1000, options, customer };
       setError('');
     } else if (pending.current?.id !== incoming.id || pending.current.options !== options) {
       pending.current = null;
@@ -500,6 +502,12 @@ export function ConversationSettings({
     const scheduled = pending.current;
     setWaiting(!!scheduled);
     if (!scheduled) return stop;
+    // While paused the message stays queued; a zero due time restarts the delay afterwards.
+    if (reply.blocked) {
+      scheduled.due = 0;
+      return stop;
+    }
+    scheduled.due ||= now + replyDelaySeconds * 1000;
 
     // Provider discovery and window visibility may change during the quiet period.
     function attempt() {
@@ -516,7 +524,7 @@ export function ConversationSettings({
       if (document.hidden || !ready) return;
       pending.current = null;
       setWaiting(false);
-      void generate(Date.now() - lastSent.current > 30000);
+      void generate(Date.now() - lastSent.current > 30000, scheduled.text);
     }
     const timer = window.setTimeout(attempt, Math.max(0, scheduled.due - now));
     document.addEventListener('visibilitychange', attempt);
@@ -547,7 +555,7 @@ export function ConversationSettings({
   function replyStatus() {
     if (wantsReply && requiresNativePermission && (nativePermission !== 'ready' || globalPermissionSync === 'pending'))
       return nativePermission === 'error' ? 'Chưa đồng bộ quyền' : 'Đang đồng bộ quyền…';
-    if (replying && reply.blocked) return 'Tạm dừng';
+    if (replying && reply.blocked) return waiting ? 'Đang chờ…' : 'Tạm dừng';
     if (replying && customer && !address) return waiting ? 'Đang kiểm tra hồ sơ…' : 'Chưa rõ cách gọi';
     return activityStatus();
   }
