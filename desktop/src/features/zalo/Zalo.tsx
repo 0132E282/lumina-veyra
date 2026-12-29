@@ -1607,15 +1607,15 @@ export function ZaloConnect({
           {state.error}
         </p>
       )}
-      {!loading && !state.qr && !active && (
-        <button type="button" className={`${qrButton}`} onClick={connect}>
-          Thử lại
-        </button>
-      )}
-      <div className={ui.dialogActions + (inline ? ' mt-5 justify-center!' : ' mt-5')}>
-        <button type="button" className={`${qrButton}`} onClick={closeDialog}>
+      <div className={ui.dialogActions + ' mt-5 justify-center!'}>
+        <button type="button" className={`${ui.btnSecondary} ${qrButton} min-w-32`} onClick={closeDialog}>
           {inline ? 'Hủy' : 'Đóng'}
         </button>
+        {!loading && !state.qr && !active && (
+          <button type="button" className={`${ui.btnPrimary} ${qrButton} min-w-32`} onClick={connect}>
+            Thử lại
+          </button>
+        )}
       </div>
     </>
   );
