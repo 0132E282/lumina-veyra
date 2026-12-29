@@ -153,6 +153,70 @@ fn take_if_current(key: &Key, generation: u64) -> Option<Running> {
     if running.get(key).is_some_and(|entry| entry.generation == generation) { running.remove(key) } else { None }
 }
 
+fn shop_navigation_entry(
+    channel: &str,
+    slot: &str,
+    url: &str,
+    title: &str,
+    seconds: u64,
+) -> Option<String> {
+    if !channel.starts_with("shop-") || !(url.starts_with("https://") || url.starts_with("http://"))
+    {
+        return None;
+    }
+    let profile = if slot == "default" {
+        "default".to_owned()
+    } else {
+        slot.chars()
+            .rev()
+            .take(6)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect()
+    };
+    let title: String = title
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(120)
+        .collect();
+    let title = serde_json::to_string(&title).unwrap_or_else(|_| "\"\"".to_owned());
+    Some(
+        format!("{seconds} channel={channel} profile={profile} url={url} title={title}")
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(500)
+            .collect(),
+    )
+}
+
+fn log_shop_navigation(channel: &str, slot: &str, url: &str, title: &str) {
+    let seconds = std::time::UNIX_EPOCH
+        .elapsed()
+        .map_or(0, |time| time.as_secs());
+    let Some(entry) = shop_navigation_entry(channel, slot, url, title, seconds) else {
+        return;
+    };
+    static LOCK: Mutex<()> = Mutex::new(());
+    let Ok(_guard) = LOCK.lock() else { return };
+    let Ok(dir) = crate::host::app_data_dir() else {
+        return;
+    };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let path = dir.join("shop-browser-diagnostics.log");
+    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .lines()
+        .rev()
+        .take(199)
+        .map(str::to_owned)
+        .collect();
+    lines.reverse();
+    lines.push(entry);
+    let _ = std::fs::write(path, lines.join("\n") + "\n");
+}
 fn read_output(key: Key, generation: u64, output: std::process::ChildStdout, ready: mpsc::Sender<String>, handler: Handler) {
     let mut lines = BufReader::new(output).lines();
     let mut announced = false;
@@ -165,6 +229,12 @@ fn read_output(key: Key, generation: u64, output: std::process::ChildStdout, rea
             continue;
         }
         let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+        if message["type"] == "navigation" {
+            if let (Some(url), Some(title)) = (message["url"].as_str(), message["title"].as_str()) {
+                log_shop_navigation(&key.0, &key.1, url, title);
+            }
+            continue;
+        }
         if message["type"] != "data" { continue; }
         if let (Some(kind), Some(data)) = (message["kind"].as_str(), message["data"].as_str()) {
             handler(Event::Data { kind: kind.to_owned(), data: data.to_owned() });
@@ -174,6 +244,40 @@ fn read_output(key: Key, generation: u64, output: std::process::ChildStdout, rea
     if let Some(mut ended) = take_if_current(&key, generation) {
         let _ = ended.child.wait();
         if live { handler(Event::Closed { lived: ended.started.elapsed() }); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shop_navigation_log_filters_non_shop_and_bounds_fields() {
+        assert!(shop_navigation_entry(
+            "messenger",
+            "personal-id",
+            "https://example.com/",
+            "Title",
+            1
+        )
+        .is_none());
+        let title: String = (0..200).map(|_| 'x').collect();
+        let entry = shop_navigation_entry(
+            "shop-shopee",
+            "0123456789abcdef0123456789abcdea",
+            "https://shopee.vn/verify/traffic/error?tracking_id=abc",
+            &title,
+            123,
+        )
+        .unwrap();
+        assert!(entry.starts_with(
+            "123 channel=shop-shopee profile=abcdea url=https://shopee.vn/verify/traffic/error?tracking_id=abc title="
+        ));
+        assert!(!entry.contains("0123456789abcdef"));
+        assert_eq!(
+            entry.chars().filter(|character| *character == 'x').count(),
+            120
+        );
     }
 }
 

@@ -10,6 +10,8 @@
     "core:event:allow-unlisten",
     "notification:allow-is-permission-granted",
     "allow-linkedin-connect-browser",
+    "allow-shop-link-start",
+    "allow-shop-link-wait",
     "allow-app-ping",
     "allow-telegram-fetch-api",
     "shell:allow-kill",

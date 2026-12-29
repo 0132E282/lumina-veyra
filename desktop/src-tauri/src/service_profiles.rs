@@ -8,6 +8,8 @@ fn target(service: &str, id: &str) -> Result<(&'static str, [u8; 16]), String> {
         "outlook" => "https://outlook.live.com/mail/",
         "instagram" => "https://www.instagram.com/direct/inbox/",
         "whatsapp" => "https://web.whatsapp.com/",
+        "tiktok" => "https://www.tiktok.com/",
+        "x" => "https://x.com/",
         "facebook" => "https://www.facebook.com/",
         "facebook_groups" | "facebook_groups_shared" => "https://www.facebook.com/groups/",
         "messenger" => "https://www.facebook.com/messages/",
@@ -134,6 +136,9 @@ fn accounts_are_isolated_and_urls_fixed() {
     assert_eq!(profile, target("facebook_groups_shared", &id).unwrap().1);
     assert_ne!(profile, target("facebook_groups", &id).unwrap().1);
     assert_eq!(target("facebook_groups_shared", &id).unwrap().0, "https://www.facebook.com/groups/");
+    assert_eq!(target("tiktok", &id).unwrap().0, "https://www.tiktok.com/");
+    assert_eq!(target("x", &id).unwrap().0, "https://x.com/");
+    assert_ne!(target("tiktok", &id).unwrap().1, target("x", &id).unwrap().1);
     assert!(target("https://example.com", &id).is_err());
     assert!(target("facebook", "../").is_err());
 }

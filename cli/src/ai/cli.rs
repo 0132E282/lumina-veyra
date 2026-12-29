@@ -156,17 +156,6 @@ pub(crate) fn is_executable(path: &Path) -> bool {
     }
 }
 
-/// Lệnh (tên hoặc đường dẫn tuyệt đối) có tồn tại và chạy được không; dùng để kiểm tra MCP stdio mà không chạy thử.
-pub fn command_exists(command: &str) -> bool {
-    if command.contains('/') || command.contains('\\') {
-        return is_executable(Path::new(command));
-    }
-    search_dirs().iter().any(|dir| {
-        is_executable(&dir.join(command))
-            || (cfg!(windows) && is_executable(&dir.join(format!("{command}.exe"))))
-    })
-}
-
 fn find_binary(provider: Provider) -> Option<PathBuf> {
     let name = provider.binary();
     let candidates: Vec<String> = if cfg!(windows) {
@@ -441,10 +430,8 @@ fn run_job(
     prompt: String,
     sandbox: PathBuf,
     answer_file: Option<PathBuf>,
-    env: Vec<(String, String)>,
 ) {
     let mut command = Command::new(&binary);
-    command.envs(env);
     command
         .args(&args)
         .current_dir(&sandbox)
@@ -1112,12 +1099,11 @@ pub fn ai_cli_start_backend(
     model: String,
     effort: Option<String>,
     prompt: String,
-    use_apps: Option<bool>,
     images: Option<Vec<String>>,
     web_search: Option<bool>,
 ) -> Result<(), String> {
     ai_cli_start_inner(
-        request_id, provider, model, effort, prompt, use_apps, images, web_search,
+        request_id, provider, model, effort, prompt, images, web_search,
     )
 }
 
@@ -1127,7 +1113,6 @@ fn ai_cli_start_inner(
     model: String,
     effort: Option<String>,
     prompt: String,
-    use_apps: Option<bool>,
     images: Option<Vec<String>>,
     web_search: Option<bool>,
 ) -> Result<(), String> {
@@ -1248,32 +1233,6 @@ fn ai_cli_start_inner(
             args.insert(at + offset, format!("--image={}", path.display()));
         }
     }
-    // Ứng dụng cho Agent (MCP): chỉ khi giao diện yêu cầu (khung Agent) và CLI có cờ truyền cấu hình đã kiểm chứng.
-    // Hiện chỉ Claude Code (`--mcp-config`); Codex/Gemini chưa hỗ trợ nên không nhận ứng dụng nào.
-    let mut temp_config: Option<PathBuf> = None;
-    let mut env: Vec<(String, String)> = Vec::new();
-    if use_apps == Some(true) {
-        if provider == Provider::Codex {
-            if let Some(apps) = crate::ai::mcp::prepare_codex()? {
-                let at = args.len().saturating_sub(1);
-                args.splice(at..at, apps.args);
-                // Chỉ nạp ứng dụng đã bật trong app, không kèm máy chủ MCP cấu hình riêng trên máy.
-                if let Some(exec) = args.iter().position(|arg| arg == "exec") {
-                    args.insert(exec + 1, "--ignore-user-config".to_owned());
-                }
-                env = apps.env;
-            }
-        } else if provider == Provider::Claude {
-            if !valid_request_id(&request_id) {
-                return Err("Mã yêu cầu AI không hợp lệ.".to_owned());
-            }
-            if let Some(prepared) = crate::ai::mcp::prepare_claude(&request_id)? {
-                args.extend(prepared.args);
-                temp_config = Some(prepared.file);
-            }
-        }
-    }
-
     let job = Arc::new(Job {
         state: Mutex::new(JobState {
             status: "running",
@@ -1289,9 +1248,6 @@ fn ai_cli_start_inner(
         let mut map = jobs().lock().unwrap();
         prune_finished(&mut map);
         if map.contains_key(&request_id) {
-            if let Some(file) = &temp_config {
-                let _ = std::fs::remove_file(file);
-            }
             for file in &image_files {
                 let _ = std::fs::remove_file(file);
             }
@@ -1300,20 +1256,7 @@ fn ai_cli_start_inner(
         map.insert(request_id, Arc::clone(&job));
     }
     thread::spawn(move || {
-        run_job(
-            job,
-            provider,
-            binary,
-            args,
-            prompt,
-            sandbox,
-            answer_file,
-            env,
-        );
-        // Cấu hình tạm có thể chứa token: xóa ngay khi phiên kết thúc.
-        if let Some(file) = temp_config {
-            let _ = std::fs::remove_file(file);
-        }
+        run_job(job, provider, binary, args, prompt, sandbox, answer_file);
         for file in image_files {
             let _ = std::fs::remove_file(file);
         }

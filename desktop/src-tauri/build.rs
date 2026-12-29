@@ -18,6 +18,8 @@ fn main() {
         "zalo_cleanup_sessions",
         "zalo_stop",
         "linkedin_connect_browser",
+        "shop_link_start",
+        "shop_link_wait",
         "app_ping",
         "telegram_fetch_api",
 "open_service_profile", "instagram_profile_status",

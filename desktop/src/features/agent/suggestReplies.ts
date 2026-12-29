@@ -64,7 +64,7 @@ export async function askModel(prompt: string, signal: AbortSignal, web = false)
   if (!ready && browserKey && !web) return googleChat(browserKey, prompt, signal);
   if (!option || !ready) throw new Error('Chưa kết nối AI. Kết nối ở Cài đặt.');
   const requestId = crypto.randomUUID();
-  await startChat(requestId, option, ai.effort, prompt, false, [], web);
+  await startChat(requestId, option, ai.effort, prompt, [], web);
   const started = Date.now();
   for (;;) {
     if (signal.aborted) {

@@ -8,7 +8,7 @@ Trạng thái ngày **2026-12-12**: đã có UI desktop AI Video chạy bằng T
 
 `desktop/` chứa React/Vite, Tauri host, workers, và domain crates tại
 `desktop/crates/`. `cli/` là package Rust độc lập cho terminal REPL và local
-service, tự sở hữu backend AI/provider/keyring/MCP. Hai package nằm trong cùng
+service, tự sở hữu backend AI/provider/keyring. Hai package nằm trong cùng
 Git repository cha nhưng không dùng Cargo source của nhau. Các lệnh pnpm ở
 repository root chỉ điều phối build/package.
 

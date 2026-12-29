@@ -1,3 +1,4 @@
+import { useAppsOff } from '@/features/settings/app-switch';
 import type { StickerApi } from '@/features/inbox/stickers';
 import { useFileSendStatus } from '@/features/inbox/FileSendStatus';
 import { ChannelOrderItem, useChannelOrder } from '@/features/inbox/channel-order';
@@ -276,11 +277,12 @@ let rememberedViewAll: boolean | null = null;
 
 export function ConversationZaloPersonalView({ visible = true, ...props }: Props & { visible?: boolean }) {
   const { messages, selectedAccount } = props;
-  const messenger = useMessengerController();
-  const mail = useMailController();
-  const linkedin = useLinkedInController();
-  const discord = useDiscordController();
-  const telegram = useTelegramController();
+  const off = useAppsOff();
+  const messenger = muted(off, 'messenger', useMessengerController());
+  const mail = muted(off, 'gmail', useMailController());
+  const linkedin = muted(off, 'linkedin', useLinkedInController());
+  const discord = muted(off, 'discord', useDiscordController());
+  const telegram = muted(off, 'telegram', useTelegramController());
   // This view stays mounted, so API channels with an account keep refreshing off screen and new messages still notify.
   const pageCount = messenger.accounts.filter((account) => !isPersonalAccountId(account.id)).length;
   const setMessengerBackground = messenger.setBackground;
@@ -400,6 +402,15 @@ function ExternalPanelHost({
 
 const EXTERNAL_CHANNELS = ['messenger', 'mail', 'linkedin', 'discord', 'telegram'] as const;
 type ExternalChannel = (typeof EXTERNAL_CHANNELS)[number];
+const NO_THREADS: never[] = [];
+/** App đang tắt trong Cài đặt: không liệt kê hội thoại của nó; tài khoản và dữ liệu giữ nguyên. */
+function muted<Controller extends { threads: unknown[] }>(
+  off: string[],
+  app: string,
+  controller: Controller,
+): Controller {
+  return off.includes(app) ? { ...controller, threads: NO_THREADS } : controller;
+}
 type Controllers = Record<ExternalChannel, ChannelController>;
 function InboxContent({
   friendNames,
@@ -445,6 +456,7 @@ function InboxContent({
   onSendFile,
   stickersFor,
 }: Props & Controllers) {
+  const off = useAppsOff();
   const [selected, setSelected] = useState('');
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
@@ -498,9 +510,11 @@ function InboxContent({
     return counts;
   }, [messenger.threads, linkedin.threads, discord.threads, telegram.threads, prefs]);
   const externalUnread = (id: ExternalChannel) =>
-    id === 'mail'
-      ? mail.accounts.reduce((count, account) => count + (account.unread ?? 0), 0)
-      : (chatUnread.get(id) ?? 0);
+    off.includes(id === 'mail' ? 'gmail' : id)
+      ? 0
+      : id === 'mail'
+        ? mail.accounts.reduce((count, account) => count + (account.unread ?? 0), 0)
+        : (chatUnread.get(id) ?? 0);
   const controllers: Controllers = { messenger, mail, linkedin, discord, telegram };
   const external = channel === 'all' || channel === 'zalo' ? null : controllers[channel];
   const [focus, setFocus] = useState<{
@@ -1017,7 +1031,10 @@ function InboxContent({
     }
     return { counts: countZaloUnread(prefs, listed, mentioned), mentioned };
   }, [prefs, threads, selectedAccount, accountNames, otherAccounts]);
-  const zaloTotal = accounts.reduce((count, item) => count + (zaloUnread.counts.get(item.id) ?? 0), 0);
+  const zaloTotal = (off.includes('zalo') ? [] : accounts).reduce(
+    (count, item) => count + (zaloUnread.counts.get(item.id) ?? 0),
+    0,
+  );
   const totalUnread =
     zaloTotal +
     externalUnread('messenger') +
@@ -1037,7 +1054,7 @@ function InboxContent({
       .setBadgeLabel(label)
       .catch(() => undefined);
   }, [mentionTotal, totalUnread]);
-  const listedThreads = threads.filter(
+  const listedThreads = (off.includes('zalo') ? [] : threads).filter(
     ([key, thread]) =>
       (!unread || prefs[prefKey(key, thread)]?.unread) &&
       (!groupOnly || thread.group) &&
@@ -1444,7 +1461,7 @@ function InboxContent({
   const allChannels = ['discord', 'messenger', 'zalo', 'mail', 'linkedin', 'telegram'] as const;
   const channelOrder = useChannelOrder(allChannels);
   const channelsWithAccounts = channelOrder.order.filter((id): id is (typeof allChannels)[number] => {
-    if (!allChannels.some((known) => known === id)) return false;
+    if (!allChannels.some((known) => known === id) || off.includes(id === 'mail' ? 'gmail' : id)) return false;
     return (
       id === 'zalo' ||
       id === 'messenger' ||

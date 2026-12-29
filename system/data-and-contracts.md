@@ -131,6 +131,8 @@ Envelope request: `requestId`, `schemaVersion`, `input`. Result: `data` hoặc `
 | `ai_cli_start` | `jobId`, provider, model, effort, prompt, images | `{}` sau khi job được nhận; lỗi provider trả trong `error` |
 | `ai_cli_poll` | `jobId` | `ChatPoll` với `status`, `phase`, `text`, lỗi an toàn và thời gian chạy |
 | `ai_cli_cancel` | `jobId` | `{}` sau khi yêu cầu hủy được xử lý |
+| `shop_mcp_open` | `shop` | Mở Playwright MCP với profile riêng để người dùng đăng nhập; profile lưu bền ở dữ liệu app |
+| `shop_products_search` | `shop`, `query` | Sản phẩm chuẩn hóa từ response body API của sàn; chỉ link HTTPS cùng miền sàn; nếu không chuẩn hóa được trả link tìm kiếm có nguồn rõ ràng |
 | `resources_snapshot` | `{}` | CPU/RAM của CLI và tiến trình con do CLI chạy; không trả command/args/env |
 | `resources_stop` | `pid` | `{}`; CLI chỉ dừng PID con nằm trong allowlist đã lấy từ snapshot |
 | `system_overview` | `sort`, `query` | CPU/RAM/ổ đĩa/process từ CLI local; query giới hạn độ dài, không lấy process args/env |
@@ -153,11 +155,6 @@ Envelope request: `requestId`, `schemaVersion`, `input`. Result: `data` hoặc `
 | `secret_set` | `name`, `value` | `{}`; chỉ CLI ghi keyring |
 | `secret_manage` | `name`, `id`, `remove` | `{}`; chỉ CLI cập nhật keyring |
 | `secret_clear` | `name` | `{}`; chỉ CLI xóa keyring |
-| `mcp_list` | `{}` | Cấu hình Agent đã lọc, không trả secret |
-| `mcp_save` | `input` | DTO cấu hình đã validate và lưu |
-| `mcp_delete` | `id` | `{}` sau khi xóa cấu hình |
-| `mcp_set_enabled` | `id`, `enabled` | `{}` sau khi cập nhật |
-| `mcp_test` | `id` | Trạng thái kiểm tra an toàn |
 
 `jobId` được kiểm tra ở CLI trước khi chạy. Capability cho phép spawn đúng `binaries/lumina` với `serve-http` (và `serve` trong thời gian giữ tương thích JSONL); không cho phép command hay argv tùy ý. `serve-http` lấy port động trên loopback, token mới mỗi process, và chỉ gửi token một lần qua pipe cha-con. Các command family ngoài AI vẫn còn Tauri handlers và chưa được migrate. Source package `cli/` có Cargo manifest/lock độc lập, không phụ thuộc crate hoặc source trong `desktop/`; desktop crates nằm dưới `desktop/crates/`. Cả hai thư mục vẫn thuộc cùng một Git repository cha.
 

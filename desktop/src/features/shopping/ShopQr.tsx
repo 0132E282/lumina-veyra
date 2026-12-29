@@ -90,3 +90,7 @@ export function PickQr({ picks }: { picks: Pick[] }) {
     </div>
   );
 }
+
+export function ProductQr({ pick }: { pick: Pick }) {
+  return <Qr link={pick.link} label={pick.name} note="Quét để mở sản phẩm đã chọn." />;
+}

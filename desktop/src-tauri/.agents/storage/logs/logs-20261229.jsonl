@@ -1,0 +1,1 @@
+{"ts":"2026-12-29T07:07:12Z","session_id":"01a2c097-96be-7fd0-9441-3a8e6c8999d0","tool":"Bash","cwd":"/Users/hoangphuc01975/Documents/developers/lumina-veyra/desktop/src-tauri","input":{"command":"cargo test --bin lumina-browser navigation_tests"}}

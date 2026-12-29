@@ -22,6 +22,7 @@ use std::time::Duration;
 
 mod ai;
 mod app_icons;
+mod app_mcp;
 mod boundaries;
 mod cleanup;
 mod comments;
@@ -36,7 +37,6 @@ mod linkedin;
 mod local;
 mod media;
 mod messenger;
-mod net;
 mod notices;
 mod project;
 mod prompts;
@@ -153,6 +153,8 @@ fn command_names() -> &'static [&'static str] {
         "messenger_web_profile_open",
         "shop_browser_open",
         "shop_browser_step",
+        "shop_mcp_open",
+        "shop_products_search",
         "logout_messenger",
         "messenger_api_start",
         "messenger_api_stop",
@@ -224,11 +226,6 @@ fn command_names() -> &'static [&'static str] {
         "secret_set",
         "secret_manage",
         "secret_clear",
-        "mcp_list",
-        "mcp_save",
-        "mcp_delete",
-        "mcp_set_enabled",
-        "mcp_test",
     ]
 }
 
@@ -277,8 +274,6 @@ struct ChatStartInput {
     model: String,
     #[serde(default)]
     effort: Option<String>,
-    #[serde(default)]
-    use_apps: Option<bool>,
     prompt: String,
     #[serde(default)]
     images: Option<Vec<String>>,
@@ -412,12 +407,6 @@ struct RemotionPollInput {
 struct ZaloCallInput {
     command: String,
     args: Value,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct McpSaveInput {
-    input: ai::mcp::AppInput,
 }
 
 static ZALO_SERVICE: OnceLock<Mutex<Option<zalo::LocalZaloService>>> = OnceLock::new();
@@ -847,6 +836,31 @@ async fn dispatch_async(request: Request) -> Response {
                 Err(message) => response_error(request_id, "INVALID_INPUT", message),
             }
         }
+        "shop_mcp_open" => {
+            let Some(shop) = request.input.get("shop").and_then(Value::as_str) else {
+                return response_error(request_id, "INVALID_INPUT", "Sàn mua sắm không hợp lệ.");
+            };
+            match app_mcp::open(shop).await {
+                Ok(data) => response_ok(request_id, data),
+                Err(message) => response_error(request_id, "CAPABILITY_UNAVAILABLE", message),
+            }
+        }
+        "shop_products_search" => {
+            let (Some(shop), Some(query)) = (
+                request.input.get("shop").and_then(Value::as_str),
+                request.input.get("query").and_then(Value::as_str),
+            ) else {
+                return response_error(
+                    request_id,
+                    "INVALID_INPUT",
+                    "Yêu cầu tìm sản phẩm không hợp lệ.",
+                );
+            };
+            match app_mcp::search(shop, query).await {
+                Ok(data) => response_serialized(request_id, data),
+                Err(message) => response_error(request_id, "CAPABILITY_UNAVAILABLE", message),
+            }
+        }
         command if comments::COMMANDS.contains(&command) => {
             match comments::command(command, request.input).await {
                 Ok(data) => response_ok(request_id, data),
@@ -940,7 +954,6 @@ async fn dispatch_async(request: Request) -> Response {
                 input.model,
                 input.effort,
                 input.prompt,
-                input.use_apps,
                 input.images,
                 input.web_search,
             ) {
@@ -1055,80 +1068,6 @@ async fn dispatch_async(request: Request) -> Response {
             match secrets::secret_clear(input.name) {
                 Ok(()) => response_ok(request_id, json!({})),
                 Err(message) => response_error(request_id, "INVALID_INPUT", message),
-            }
-        }
-        "mcp_list" if serde_json::from_value::<EmptyInput>(request.input.clone()).is_ok() => {
-            response_serialized(request_id, ai::mcp::mcp_list())
-        }
-        "mcp_list" => response_error(request_id, "INVALID_INPUT", "Input mcp_list không hợp lệ."),
-        "mcp_save" => {
-            let input = match serde_json::from_value::<McpSaveInput>(request.input) {
-                Ok(input) => input,
-                Err(_) => {
-                    return response_error(
-                        request_id,
-                        "INVALID_INPUT",
-                        "Yêu cầu lưu MCP không hợp lệ.",
-                    )
-                }
-            };
-            match ai::mcp::mcp_save(input.input) {
-                Ok(result) => response_serialized(request_id, result),
-                Err(message) => response_error(request_id, "INVALID_INPUT", message),
-            }
-        }
-        "mcp_delete" => {
-            let input = match serde_json::from_value::<IdInput>(request.input) {
-                Ok(input) => input,
-                Err(_) => {
-                    return response_error(
-                        request_id,
-                        "INVALID_INPUT",
-                        "Yêu cầu xóa MCP không hợp lệ.",
-                    )
-                }
-            };
-            match ai::mcp::mcp_delete(input.id) {
-                Ok(()) => response_ok(request_id, json!({})),
-                Err(message) => response_error(request_id, "INVALID_INPUT", message),
-            }
-        }
-        "mcp_set_enabled" => {
-            #[derive(Deserialize)]
-            #[serde(rename_all = "camelCase", deny_unknown_fields)]
-            struct SetEnabledInput {
-                id: String,
-                enabled: bool,
-            }
-            let input = match serde_json::from_value::<SetEnabledInput>(request.input) {
-                Ok(input) => input,
-                Err(_) => {
-                    return response_error(
-                        request_id,
-                        "INVALID_INPUT",
-                        "Yêu cầu cập nhật MCP không hợp lệ.",
-                    )
-                }
-            };
-            match ai::mcp::mcp_set_enabled(input.id, input.enabled) {
-                Ok(result) => response_serialized(request_id, result),
-                Err(message) => response_error(request_id, "INVALID_INPUT", message),
-            }
-        }
-        "mcp_test" => {
-            let input = match serde_json::from_value::<IdInput>(request.input) {
-                Ok(input) => input,
-                Err(_) => {
-                    return response_error(
-                        request_id,
-                        "INVALID_INPUT",
-                        "Yêu cầu kiểm tra MCP không hợp lệ.",
-                    )
-                }
-            };
-            match ai::mcp::mcp_test(input.id).await {
-                Ok(result) => response_serialized(request_id, result),
-                Err(message) => response_error(request_id, "INTERNAL", message),
             }
         }
         command if command.starts_with("identity_") => {
@@ -1484,7 +1423,6 @@ fn chat_turn(prompt: &str) -> Result<String, String> {
         "default".to_owned(),
         None,
         prompt.to_owned(),
-        None,
         None,
         None,
     )

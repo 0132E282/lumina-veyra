@@ -12,7 +12,7 @@ scoped shell capability, then uses versioned JSON over HTTP bound only to
 `127.0.0.1`. The CLI selects an ephemeral port and random per-process bearer
 token and returns them only through the private child stdout bootstrap. Every
 API request requires that token and an allowlisted webview Origin. The CLI owns
-provider/model/chat/login/key/MCP, system/resource monitoring, project/state
+provider/model/chat/login/key, system/resource monitoring, project/state
 storage, Google/OpenAI image and video generation, and Remotion rendering. Mail, Telegram,
 Messenger, Discord and cleanup also run in the CLI (see below). Other connector,
 publishing command families are
@@ -21,6 +21,13 @@ still being migrated from Tauri and are not yet on this API.
 The AI navigation item shows `AIWorkspace` inside the main window, in the Tauri
 app and in browser mode alike. It connects to the bundled CLI's authenticated
 loopback HTTP API.
+
+Shopping discovery is app-managed through the CLI, independent of the selected
+model. The Playwright MCP client uses a separate persistent browser profile for
+each supported shop; sign-in stays in that profile. Network response bodies are
+normalized in the CLI and only product name, observed price and same-shop HTTPS
+links reach the chat UI. Raw headers, cookies and response bodies are not sent
+to the model or returned to the webview.
 
 `lumina chat` is Lumina Veyra's branded terminal REPL. `lumina serve-http` is
 the authenticated loopback service used by the migrated desktop command families.
@@ -66,7 +73,7 @@ Chat search only reads `veyra.db`; `cli/src/messenger/chat.rs` writes the Messen
 
 `desktop/` contains the UI, Tauri host, workers, and its domain crates under
 `desktop/crates/`. `cli/` contains the standalone Lumina executable and its
-independent AI/provider/keyring/MCP, system/project and media-generation backend. The two packages share this parent
+independent AI/provider/keyring, system/project and media-generation backend. The two packages share this parent
 Git repository but have no Cargo source dependency on each other. Root
 `package.json` provides one-command pnpm entrypoints.
 

@@ -1,4 +1,6 @@
+import { appsOff } from '@/features/settings/app-switch';
 import { PickQr } from '@/features/shopping/ShopQr';
+import { ProductPicker } from '@/features/shopping/ProductPicker';
 import { shopLink } from '@/features/shopping/qr';
 import { linksIn } from '@/features/shopping/suggest';
 import { asksPlace, locate, parseCoords, placeText, savedPlace, savePlace } from '@/features/chat/location';
@@ -154,15 +156,23 @@ type StartProps = { initial?: AIStart; consume: (value: undefined) => void };
 function TurnQr({ question, answer }: { question: string; answer: string }) {
   const request = shoppingRequest(question);
   if (!request) return null;
-  const searches = request.shops.map((shop) => ({
-    label: `Tìm “${request.query}” trên ${SHOPS[shop].name}`,
-    link: shopLink(shop, request.query),
-    direct: false,
-    shop,
-    name: request.query,
-  }));
-  const picks = [...linksIn(answer), ...searches];
-  return picks.length ? <PickQr picks={picks} /> : null;
+  const searches = request.shops
+    .filter((shop) => !appsOff().includes(shop))
+    .map((shop) => ({
+      label: `Tìm “${request.query}” trên ${SHOPS[shop].name}`,
+      link: shopLink(shop, request.query),
+      direct: false,
+      shop,
+      name: request.query,
+    }));
+  const suggested = linksIn(answer).map((pick) => ({ ...pick, label: `AI gợi ý · ${pick.label}` }));
+  const picks = [...suggested, ...searches];
+  return (
+    <div className="flex flex-col gap-2">
+      <ProductPicker shops={request.shops.filter((shop) => !appsOff().includes(shop))} query={request.query} />
+      {picks.length > 0 && <PickQr picks={picks} />}
+    </div>
+  );
 }
 
 export default function AIWorkspace(props: StartProps) {
@@ -726,7 +736,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       const shop = !command.name && !source && !files.length ? shoppingRequest(plain) : undefined;
       if (shop) {
         shopping = true;
-        task += shoppingNote(shop.shops, shop.compare);
+        task += shoppingNote(shop.shops, shop.compare, appsOff());
         const place = savedPlace();
         if (place) task += `\n(Vị trí giao hàng: ${placeText(place)}.)`;
       }
@@ -815,7 +825,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
         setProgress('Đang suy nghĩ…');
         answer = await googleChat(google, prompt, controller.signal);
       } else if (option) {
-        await startChat(request, option, ai.effort, prompt, clean && !files.length, images, web);
+        await startChat(request, option, ai.effort, prompt, images, web);
         const stop = () => {
           void cancelChat(request).catch(() => undefined);
         };

@@ -10,7 +10,7 @@ import { useEffect, type ReactNode } from 'react';
 const navItem =
   'flex size-11 cursor-pointer items-center justify-center rounded-[11px] border border-transparent bg-transparent p-0 text-sm font-medium hover:enabled:bg-[#e9ecf2] hover:enabled:text-(--ink) dark:hover:bg-(--raised) dark:hover:text-(--blue)';
 
-type NavSection = 'ai' | 'video' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'stickers' | 'shopping';
+type NavSection = 'ai' | 'video' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'shopping';
 
 /** Hành động điều hướng của sidebar, một cho mỗi mục đang bật. */
 type NavHandlers = Record<NavSection, () => void>;
@@ -21,8 +21,7 @@ const navItems: { id: NavSection; label: string; icon: IconName }[] = [
   { id: 'video', label: 'Video', icon: 'video' },
   { id: 'content', label: 'Nội dung', icon: 'content' },
   { id: 'schedule', label: 'Lịch đăng', icon: 'calendar' },
-  { id: 'shopping', label: 'Mua sắm', icon: 'cart' },
-  { id: 'stickers', label: 'Chợ sticker', icon: 'sticker' },
+  { id: 'shopping', label: 'Marketplace', icon: 'cart' },
   { id: 'system', label: 'Máy của tôi', icon: 'monitor' },
   { id: 'settings', label: 'Cài đặt', icon: 'settings' },
 ];

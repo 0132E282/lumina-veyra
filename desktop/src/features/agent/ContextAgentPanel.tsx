@@ -11,7 +11,6 @@ import {
   type AgentAction,
   type AgentStep,
 } from '@/features/agent/agent-context';
-import { useAgentApps } from '@/features/ai/agentApps';
 import { requestLuminaCli } from '@/features/ai/luminaCli';
 import {
   cancelChat,
@@ -21,7 +20,6 @@ import {
   pollChat,
   refreshProviders,
   startChat,
-  supportsAgentApps,
   supportsImages,
   useAi,
   type ChatPoll,
@@ -112,9 +110,7 @@ interface SavedFlow {
 }
 async function readState<T>(file: string, legacyKey: string, fallback: T): Promise<T> {
   try {
-    const text = isTauri()
-      ? ((await requestLuminaCli('app_state_get', { name: file })) as string | null)
-      : null;
+    const text = isTauri() ? ((await requestLuminaCli('app_state_get', { name: file })) as string | null) : null;
     return JSON.parse(text ?? localStorage.getItem(legacyKey) ?? 'null') ?? fallback;
   } catch {
     return fallback;
@@ -238,10 +234,6 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
   const option = modelOption(ai.model);
   const ready = isModelReady(ai.providers, option);
   const browserKey = getBrowserGoogleKey();
-  const enabledApps = useAgentApps().apps.filter((app) => app.enabled && app.confirmed);
-  const appsSupported = !!option && ready && supportsAgentApps(option.provider);
-  const attachedApps = appsSupported ? enabledApps : [];
-  const unsupportedApps = !!option && ready && !appsSupported && enabledApps.length > 0;
   const connected = ready || !!browserKey;
   const key = ctx?.id ?? 'none';
   const messages = threads[key] ?? [];
@@ -335,7 +327,9 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
   };
   useEffect(() => onAskAgent((request) => asked.current(request)), []);
   const openRequested = useRef<(contextId: string) => void>(() => {});
-  openRequested.current = (contextId) => { if (ctx?.id === contextId) changeOpen(true); };
+  openRequested.current = (contextId) => {
+    if (ctx?.id === contextId) changeOpen(true);
+  };
   useEffect(() => onOpenAgent((contextId) => openRequested.current(contextId)), []);
   function changeOpen(next: boolean) {
     if (narrow) {
@@ -415,7 +409,8 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     if (!ctx) return;
     const owner = ctx.id;
     const summary = sanitizeContext(ctx.summary());
-    const writingPost = owner.startsWith('content:draft:') &&
+    const writingPost =
+      owner.startsWith('content:draft:') &&
       (request.startsWith(FINAL_POST_REQUEST) || /^viết bài(?:\s|[,:.!?]|$)/iu.test(request));
     const applyWrittenReply = writingPost ? ctx.prepareWrittenReply() : undefined;
     // Tệp văn bản đính kèm: đọc nội dung (cắt bớt) và chèn vào câu hỏi gửi cho AI; tin hiển thị chỉ ghi tên tệp.
@@ -510,7 +505,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     if (applyWrittenReply) pendingWrittenReplies.current.set(bubble.id, { owner, apply: applyWrittenReply });
     setThreads((current) => ({ ...current, [owner]: [...(current[owner] ?? []), userMsg, bubble] }));
     try {
-      await startChat(requestId, option, ai.effort, full, true, images);
+      await startChat(requestId, option, ai.effort, full, images);
     } catch (error) {
       patch(owner, bubble.id, (message) => ({
         ...message,
@@ -556,8 +551,13 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
   function optionsAt(list: Msg[], index: number): string[] {
     const message = list[index];
     const request = list[index - 1]?.role === 'user' ? list[index - 1]!.text : '';
-    if (!message || message.role !== 'assistant' || message.status !== 'done' ||
-      (!wantsOptions(request) && !(ctx?.id.startsWith('content:draft:') && request.startsWith(SEO_IDEAS_REQUEST)))) return [];
+    if (
+      !message ||
+      message.role !== 'assistant' ||
+      message.status !== 'done' ||
+      (!wantsOptions(request) && !(ctx?.id.startsWith('content:draft:') && request.startsWith(SEO_IDEAS_REQUEST)))
+    )
+      return [];
     const found = message.text
       .split('\n')
       .map(
@@ -998,7 +998,8 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
           const options = optionsAt(messages, messageIndex);
           const previousRequest = messages[messageIndex - 1]?.text ?? '';
           const ideasRequest = previousRequest.startsWith(SEO_IDEAS_REQUEST);
-          const outlineRequest = ctx?.id.startsWith('content:draft:') && previousRequest.startsWith(SEO_OUTLINE_REQUEST);
+          const outlineRequest =
+            ctx?.id.startsWith('content:draft:') && previousRequest.startsWith(SEO_OUTLINE_REQUEST);
           return (
             <div key={message.id} className={'flex items-start' + (message.role === 'user' ? ' justify-end' : '')}>
               <div
@@ -1131,7 +1132,8 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
                     Duyệt dàn ý và viết bài
                   </button>
                 ) : null}
-                {!ideasRequest && message.role === 'assistant' &&
+                {!ideasRequest &&
+                message.role === 'assistant' &&
                 message.status === 'done' &&
                 message.text.trim() &&
                 actions.some((action) => !action.optionsFor) ? (
@@ -1177,20 +1179,6 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
             <button type="button" className={bubbleAction} onClick={onOpenConnect}>
               Kết nối AI
             </button>
-          </div>
-        ) : null}
-        {attachedApps.length > 0 ? (
-          <div className={alertBox + ' leading-[1.45]'} role="note">
-            <strong>Agent đang dùng: {attachedApps.map((app) => app.name).join(', ')}</strong>
-            <span>
-              Agent có thể đọc và ghi dữ liệu trong các ứng dụng này theo quyền của máy chủ MCP. Tắt trong Cài đặt → Kết
-              nối nếu không muốn.
-            </span>
-          </div>
-        ) : null}
-        {unsupportedApps ? (
-          <div className={alertBox + ' leading-[1.45]'} role="note">
-            <span>Có ứng dụng đang bật nhưng model này chưa hỗ trợ agent này; chọn Claude Code để dùng chúng.</span>
           </div>
         ) : null}
         {flow?.ask ? (
@@ -1280,7 +1268,10 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
             <span className="flex-1" />
             {active ? (
               <button
-                className={sendBtn + ' bg-[#4a5160] text-xs dark:bg-[#3a3a3a] dark:text-white dark:focus-visible:outline-2 dark:focus-visible:outline-white'}
+                className={
+                  sendBtn +
+                  ' bg-[#4a5160] text-xs dark:bg-[#3a3a3a] dark:text-white dark:focus-visible:outline-2 dark:focus-visible:outline-white'
+                }
                 type="button"
                 onClick={() => {
                   void stop();
@@ -1292,7 +1283,10 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
               </button>
             ) : (
               <button
-                className={sendBtn + ' bg-(--blue) text-[17px] disabled:bg-[#dfe3ec] dark:bg-[#f2f2f2] dark:text-[#171717] dark:disabled:bg-[#363636] dark:disabled:text-[#aaa] dark:focus-visible:outline-2 dark:focus-visible:outline-white'}
+                className={
+                  sendBtn +
+                  ' bg-(--blue) text-[17px] disabled:bg-[#dfe3ec] dark:bg-[#f2f2f2] dark:text-[#171717] dark:disabled:bg-[#363636] dark:disabled:text-[#aaa] dark:focus-visible:outline-2 dark:focus-visible:outline-white'
+                }
                 type="submit"
                 disabled={!prompt.trim() || !connected}
                 aria-label="Gửi"

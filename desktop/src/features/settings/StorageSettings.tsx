@@ -24,7 +24,10 @@ export function StorageSettings() {
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     if (!isTauri()) return;
-    void requestLuminaCli('storage_location_get', {}).then((value) => setLocation(value as Location), () => undefined);
+    void requestLuminaCli('storage_location_get', {}).then(
+      (value) => setLocation(value as Location),
+      () => undefined,
+    );
     void requestLuminaCli('storage_location_suggestions', {}).then(
       (value) => setSuggestions(value as Suggestion[]),
       () => undefined,
@@ -56,79 +59,59 @@ export function StorageSettings() {
   }
 
   return (
-    <section className="mt-7" aria-label="Nơi lưu dữ liệu video">
-      <h2 className="m-0 mb-1 text-[18px] text-[#35455e] dark:text-(--ink)">Nơi lưu dữ liệu video</h2>
-      <p className="m-0 mb-3 text-[13px] text-[#4a5160] dark:text-(--muted)">
-        Project video, ảnh, video đã tạo và cuộc trò chuyện Agent được lưu thành tệp. Chọn Desktop hoặc thư mục Google
-        Drive đã đồng bộ để sao lưu tự động.
-      </p>
-      <p className="m-0 mb-3 break-all text-[13px] text-(--ink)" role="status">
-        Đang lưu ở: <strong>{location?.path ?? '…'}</strong>
-        {location?.isDefault ? ' (mặc định của app)' : ''}
-      </p>
-      {suggestions.length ? (
-        <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Gợi ý nơi lưu">
-          {suggestions.map((item) => (
-            <button
-              key={item.path}
-              type="button"
-              className={ui.btnSecondary}
-              disabled={busy}
-              onClick={() => {
-                void apply(item.path);
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          className="h-9 min-w-[220px] flex-1 rounded-lg border border-[#d0d5dd] bg-white px-3 text-[13px] text-(--ink) dark:bg-(--surface)"
-          aria-label="Đường dẫn thư mục"
-          placeholder="/Users/…/thư-mục"
-          value={path}
-          onChange={(event) => setPath(event.target.value)}
-        />
-        <button
-          type="button"
-          className={ui.btnSecondary}
-          disabled={busy}
-          onClick={() => {
-            void browse();
-          }}
-        >
-          Chọn thư mục…
+    <section
+      className="mt-6 flex w-full flex-col gap-4 rounded-2xl border border-(--line) p-5"
+      aria-label="Nơi lưu dữ liệu video"
+    >
+      <div>
+        <h2 className="m-0 text-[16px] font-semibold text-(--ink)">Nơi lưu dữ liệu video</h2>
+        <p className="m-0 mt-1 text-[13px] text-(--muted)">
+          Project, ảnh, video và trò chuyện Agent. Chọn thư mục Google Drive đã đồng bộ để tự sao lưu.
+        </p>
+      </div>
+      <div className="rounded-xl bg-(--soft) px-4 py-3" role="status">
+        <small className="block text-(--muted)">Đang lưu ở{location?.isDefault ? ' (mặc định của app)' : ''}</small>
+        <span className="text-sm font-medium break-all text-(--ink)">{location?.path ?? '…'}</span>
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Đổi nơi lưu">
+        <button type="button" className={ui.btnPrimary} disabled={busy} onClick={() => void browse()}>
+          Đổi thư mục…
         </button>
-        <button
-          type="button"
-          className={ui.btnPrimary}
-          disabled={busy || !path.trim()}
-          onClick={() => {
-            void apply(path.trim());
-          }}
-        >
-          Lưu ở đây
-        </button>
-        {location && !location.isDefault ? (
+        {suggestions.map((item) => (
           <button
+            key={item.path}
             type="button"
             className={ui.btnSecondary}
             disabled={busy}
-            onClick={() => {
-              void apply(null);
-            }}
+            onClick={() => setPath(item.path)}
           >
+            {item.label}
+          </button>
+        ))}
+        {location && !location.isDefault && (
+          <button type="button" className={ui.btnSecondary} disabled={busy} onClick={() => void apply(null)}>
             Về mặc định
           </button>
-        ) : null}
+        )}
       </div>
-      {note ? (
-        <p className="mx-0 mt-2 mb-0 text-[12.5px] text-(--muted)" role="status">
+      {path && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-(--line) pt-4">
+          <span className="min-w-0 flex-1 text-sm break-all text-(--ink)">
+            Chuyển sang <strong>{path}</strong>? Dữ liệu hiện có được chép theo.
+          </span>
+          <button type="button" className={ui.btnSecondary} disabled={busy} onClick={() => setPath('')}>
+            Hủy
+          </button>
+          <button type="button" className={ui.btnPrimary} disabled={busy} onClick={() => void apply(path)}>
+            {busy ? 'Đang chuyển…' : 'Chuyển dữ liệu'}
+          </button>
+        </div>
+      )}
+      {note && (
+        <p className="m-0 text-[13px] text-(--muted)" role="status">
           {note}
         </p>
-      ) : null}
+      )}
     </section>
   );
 }

@@ -19,7 +19,7 @@ flowchart TB
 UI --> AIWINDOW[Dedicated ai-chat Tauri webview<br/>existing AIWorkspace]
     AIWINDOW --> SHELL[Scoped Tauri shell capability<br/>start service + private bootstrap]
     SHELL --> CLI[Lumina CLI service<br/>authenticated loopback HTTP]
-    CLI --> AICORE[CLI-owned AI, provider, keyring and MCP backend]
+    CLI --> AICORE[CLI-owned AI, provider and keyring backend]
     CORE --> REG[Connector registry]
     CORE --> STORE[(SQLite local)]
     CORE --> VAULT[OS secret vault]
@@ -82,9 +82,11 @@ Driver đề xuất `rusqlite` vì gần source tham chiếu; worker DB chuyên 
 
 Mục AI mở hoặc focus cửa sổ Tauri `ai-chat`, chỉ render AIWorkspace, không render navigation chính. Browser vẫn dùng route AI inline. Cửa sổ desktop tự khởi chạy `lumina serve-http` qua Tauri sidecar, nhận port/token một lần qua stdout của process cha-con, rồi gọi `/v1/dispatch` trên HTTP loopback. CLI sở hữu backend provider/keyring/MCP của lát cắt này; secret được lưu trong OS keyring, không ghi vào log. CLI chỉ bind `127.0.0.1` trên cổng động. Mọi request API kiểm bearer token và Origin chính xác; không ghi token vào đĩa hoặc log.
 
-Phạm vi bridge hiện chuyển provider detection, model lookup, chat jobs, provider login, secret management, MCP, process/resource monitor, system overview, project/store/blob/state và storage location sang CLI HTTP API. Native folder picker vẫn ở Tauri. Inbox, mail, publishing, media, cleanup và các Tauri command khác vẫn còn đường cũ và phải chuyển theo từng vertical slice; chưa được coi là đã migrate. Tauri bundle `binaries/lumina-<target-triple>`; capability chỉ cho phép spawn đúng sidecar với subcommand `serve` (JSONL compatibility) hoặc `serve-http`. HTTP envelope có schema version, command allowlist và DTO từ chối field không xác định.
+Phạm vi bridge hiện chuyển provider detection, model lookup, chat jobs, provider login, secret management, process/resource monitor, system overview, project/store/blob/state và storage location sang CLI HTTP API. Native folder picker vẫn ở Tauri. Inbox, mail, publishing, media, cleanup và các Tauri command khác vẫn còn đường cũ và phải chuyển theo từng vertical slice; chưa được coi là đã migrate. Tauri bundle `binaries/lumina-<target-triple>`; capability chỉ cho phép spawn đúng sidecar với subcommand `serve` (JSONL compatibility) hoặc `serve-http`. HTTP envelope có schema version, command allowlist và DTO từ chối field không xác định.
 
-`desktop/` và `cli/` là hai package source độc lập trong cùng parent Git repository. Domain crates của desktop nằm dưới `desktop/crates/`; CLI tự sở hữu backend AI/provider/keyring/MCP và không có Cargo path dependency tới desktop. Root pnpm scripts chỉ điều phối build/package. Lệnh terminal `lumina chat` là entrypoint tương tác riêng. `lumina serve` là backend JSONL được desktop dùng; giao thức `app_ping` được giữ để tương thích.
+MCP tìm sản phẩm là dịch vụ do CLI của app quản lý, không cấu hình theo provider/model. Dịch vụ chạy Playwright MCP với một hồ sơ bền riêng cho mỗi sàn. Người dùng đăng nhập trong cửa sổ hồ sơ đó; CLI chỉ đọc response body của request thuộc miền sàn đã cho phép và trả về các trường sản phẩm đã chuẩn hóa. Không trả header, cookie hoặc response body thô.
+
+`desktop/` và `cli/` là hai package source độc lập trong cùng parent Git repository. Domain crates của desktop nằm dưới `desktop/crates/`; CLI tự sở hữu backend AI/provider/keyring và không có Cargo path dependency tới desktop. Root pnpm scripts chỉ điều phối build/package. Lệnh terminal `lumina chat` là entrypoint tương tác riêng. `lumina serve` là backend JSONL được desktop dùng; giao thức `app_ping` được giữ để tương thích.
 
 ## 4. Luồng chính
 

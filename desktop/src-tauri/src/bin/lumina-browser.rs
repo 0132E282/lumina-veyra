@@ -3,7 +3,7 @@
 //! argv: `<profile dir>` runs the browser, `--erase <profile dir>` deletes the account's web data store (macOS) and exits.
 //! A profile dir is `<...>/personal-browser/<channel>/<slot>` with slot "default" or 32 lowercase hex digits; every slot has its own cookies and storage.
 //! stdin: first line is the JSON config { url, hosts, script, mode }; later lines are JSON commands { command: "focus" | "close" | "eval", script }.
-//! stdout, one JSON line each: "ready", { type: "error", reason } or { type: "data", kind, data } (page reports, already checked and size-limited).
+//! stdout, one JSON line each: "ready", { type: "error", reason }, { type: "data", ... } or sanitized shop navigation metadata.
 //! No cookie, token or network request is read: the page script only reports what the page shows on screen, through `window.__luminaBridge`.
 //! The process ends when the window is closed, on a `close` command or when stdin ends.
 use serde_json::{json, Value};
@@ -78,6 +78,8 @@ enum UserEvent {
     Forward,
     Reload,
     ToolbarReady,
+    PageLoaded,
+    NavigationDetails { url: String, title: String },
     Load(String),
     Report { kind: String, data: String },
     Focus,
@@ -247,9 +249,9 @@ fn read_commands(proxy: EventLoopProxy<UserEvent>) {
 fn forward_report(body: &str, source: &str, nonce: &str, hosts: &[String], proxy: &EventLoopProxy<UserEvent>) {
     if body.len() > MAX_MESSAGE_BYTES || !host_allowed(source, hosts) { return; }
     let Ok(Value::Array(parts)) = serde_json::from_str::<Value>(body) else { return };
-    let [Value::String(kind), Value::String(given), Value::String(data)] = parts.as_slice() else { return };
-    if given != nonce || !KINDS.contains(&kind.as_str()) || data.chars().count() > MAX_DATA_CHARS { return; }
-    let _ = proxy.send_event(UserEvent::Report { kind: kind.clone(), data: data.clone() });
+    let Ok([Value::String(kind), Value::String(given), Value::String(data)]) = <[Value; 3]>::try_from(parts) else { return };
+    if given != nonce || !KINDS.contains(&kind.as_str()) || (data.len() > MAX_DATA_CHARS && data.chars().count() > MAX_DATA_CHARS) { return; }
+    let _ = proxy.send_event(UserEvent::Report { kind, data });
 }
 
 fn forward_group_report(body: &str, source: &str, nonce: &str, proxy: &EventLoopProxy<UserEvent>) {
@@ -333,6 +335,37 @@ fn show_state(toolbar: &WebView, url: &str, label: &str) {
     }
 }
 
+fn diagnostic_url(value: &str) -> String {
+    let Ok(mut url) = Url::parse(value) else { return String::new() };
+    if !matches!(url.scheme(), "http" | "https") { return String::new() }
+    let tracking_id = url.query_pairs().find(|(key, _)| key == "tracking_id").map(|(_, value)| value.into_owned())
+        .filter(|value| value.len() <= 128 && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')));
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
+    if let Some(tracking_id) = tracking_id { url.query_pairs_mut().append_pair("tracking_id", &tracking_id); }
+    url.to_string()
+}
+
+fn emit_navigation(url: &str, title: &str) {
+    let url = diagnostic_url(url);
+    if url.is_empty() { return; }
+    let title: String = title.chars().filter(|character| !character.is_control()).take(120).collect();
+    emit(&json!({ "type": "navigation", "url": url, "title": title }).to_string());
+}
+
+fn request_navigation_details(content: &WebView) {
+    let _ = content.evaluate_script("window.ipc.postMessage(JSON.stringify(['lumina-navigation-title', location.href, document.title]))");
+}
+
+/// Tin hỏi tiêu đề trang (chỉ cho nhật ký sàn). Nhìn đầu chuỗi trước để báo cáo lớn không bị đọc JSON hai lần.
+fn parse_navigation_title(body: &str) -> Option<(String, String)> {
+    if body.len() > 16_000 || !body.starts_with(r#"["lumina-navigation-title","#) { return None; }
+    let (_, url, title) = serde_json::from_str::<(String, String, String)>(body).ok()?;
+    Some((url, title))
+}
+
 fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
     let nonce = nonce().ok_or("system")?;
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
@@ -375,6 +408,9 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
 
     let (navigation_hosts, window_hosts, report_hosts) = (config.hosts.clone(), config.hosts.clone(), config.hosts.clone());
     let (window_proxy, report_proxy, report_nonce) = (proxy.clone(), proxy.clone(), nonce.clone());
+    let navigation_proxy = proxy.clone();
+    let title_hosts = config.hosts.clone();
+    let page_proxy = proxy.clone();
     let script = format!("{BRIDGE_SHIM}\n{}", config.script.replace("__NONCE__", &nonce));
     // Cửa sổ chạy nền không hiện trên màn hình: không cho WebKit tạm dừng trang, nếu không Facebook ngừng nhận tin mới theo thời gian thực.
     let builder = builder.with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled);
@@ -382,19 +418,29 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
         .with_initialization_script_for_main_only(script, true)
         // Only the allowed sites may be shown; anything else (links, redirects, pop-ups) is blocked.
         .with_navigation_handler(move |url| url == "about:blank" || host_allowed(&url, &navigation_hosts))
+        .with_on_page_load_handler(move |event, _| { if matches!(event, wry::PageLoadEvent::Finished) { let _ = page_proxy.send_event(UserEvent::PageLoaded); } })
         .with_new_window_req_handler(move |url, _| {
             if host_allowed(&url, &window_hosts) { let _ = window_proxy.send_event(UserEvent::Load(url)); }
             NewWindowResponse::Deny
         })
         .with_permission_handler(|_| PermissionResponse::Deny)
-        .with_ipc_handler(move |request| forward_report(request.body(), &request.uri().to_string(), &report_nonce, &report_hosts, &report_proxy));
+        .with_ipc_handler(move |request| {
+            if let Some((url, title)) = parse_navigation_title(request.body()) {
+                if host_allowed(&url, &title_hosts) { let _ = navigation_proxy.send_event(UserEvent::NavigationDetails { url, title }); }
+                return;
+            }
+            forward_report(request.body(), &request.uri().to_string(), &report_nonce, &report_hosts, &report_proxy)
+        });
     let content = attach(content_builder, &window, &surface).map_err(|_| "browser")?;
     layout(&window, &toolbar, &content);
 
     read_commands(proxy.clone());
     emit("ready");
     let mut shown = String::new();
+    let mut diagnostic_url_seen = String::new();
     let mut last_load = Instant::now();
+    // Chỉ CLI ghi nhật ký điều hướng của các sàn, nên kênh khác khỏi phải hỏi trang.
+    let logs_navigation = profile.label.starts_with("shop-");
     let mut browser = Some((toolbar, content));
     let mut facebook_window: Option<(Window, Surface, WebView)> = None;
     let mut group_reader: Option<(Window, Surface, WebView, Instant, String)> = None;
@@ -417,7 +463,11 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
                 }
                 if matches!(cause, StartCause::ResumeTimeReached { .. }) {
                     let current = content.url().unwrap_or_default();
-                    if current != shown { show_state(toolbar, &current, &profile.label); shown = current; }
+                    if current != shown { show_state(toolbar, &current, &profile.label); shown = current.clone(); }
+                    if logs_navigation && current != diagnostic_url_seen {
+                        request_navigation_details(content);
+                        diagnostic_url_seen = current;
+                    }
                     // No network at start-up: keep the browser and try again until the real site loads.
                     if !host_allowed(&shown, &config.hosts) && last_load.elapsed() >= RETRY {
                         last_load = Instant::now();
@@ -451,6 +501,10 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
                 }
             }
             Event::UserEvent(command) => match command {
+                UserEvent::PageLoaded => if logs_navigation { request_navigation_details(content) },
+                UserEvent::NavigationDetails { url, title } => {
+                    emit_navigation(&url, &title);
+                }
                 UserEvent::DiagnosticReport { nonce, data } => {
                     if diagnostic_window.as_ref().is_some_and(|(_, _, _, current, _)| current == &nonce) {
                         drop(diagnostic_window.take());
@@ -633,6 +687,33 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
             _ => {}
         }
     })
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::{diagnostic_url, parse_navigation_title};
+
+    #[test]
+    fn navigation_title_is_read_only_from_its_own_message() {
+        let body = r#"["lumina-navigation-title","https://shopee.vn/","Shopee"]"#;
+        assert_eq!(parse_navigation_title(body), Some(("https://shopee.vn/".into(), "Shopee".into())));
+        assert!(parse_navigation_title(r#"["shop","nonce","{}"]"#).is_none());
+        assert!(parse_navigation_title(r#"["lumina-navigation-title","only-url"]"#).is_none());
+    }
+
+    #[test]
+    fn diagnostics_keep_only_tracking_id_from_query() {
+        assert_eq!(
+            diagnostic_url("https://shopee.vn/verify/traffic/error?home_url=https%3A%2F%2Fshopee.vn&tracking_id=957d8396750-0de4#ignored"),
+            "https://shopee.vn/verify/traffic/error?tracking_id=957d8396750-0de4"
+        );
+    }
+
+    #[test]
+    fn diagnostics_reject_non_web_urls_and_remove_user_info() {
+        assert!(diagnostic_url("file:///tmp/private").is_empty());
+        assert_eq!(diagnostic_url("https://user:secret@shopee.vn/cart?x=private"), "https://shopee.vn/cart");
+    }
 }
 
 /// Deletes the account's web data store: the system keeps it outside the profile folder on macOS 14+. Elsewhere the data is inside the profile folder, which the app deletes.

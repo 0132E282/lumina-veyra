@@ -1,3 +1,5 @@
+import { setAppOn, useAppsOff } from '@/features/settings/app-switch';
+import { SHOPS } from '@/features/chat/shopping';
 import { AgentProfileSettings } from '@/features/settings/AgentProfileSettings';
 import { Icon } from '@/components/Icon';
 import { ui } from '@/components/ui';
@@ -13,7 +15,6 @@ import { useLinkedInController } from '@/features/linkedin/useLinkedInController
 import { MailConnect } from '@/features/mail/MailConnect';
 import { MessengerConnect } from '@/features/messenger/MessengerConnect';
 import { AccountManager, AccountRow, toolbar } from '@/features/settings/AccountManager';
-import { AgentAppsSettings } from '@/features/settings/AgentAppsSettings';
 import { Appearance } from '@/features/settings/Appearance';
 import { ResourceMonitor } from '@/features/settings/ResourceMonitor';
 import { StorageSettings } from '@/features/settings/StorageSettings';
@@ -58,6 +59,8 @@ const services = {
   facebook: { name: 'Facebook', icon: 'facebook.svg' },
   facebook_groups: { name: 'Facebook Nhóm', icon: 'facebook.svg' },
   linkedin: { name: 'LinkedIn', icon: 'linkedin.png' },
+  tiktok: { name: 'TikTok', icon: 'tiktokshop.png' },
+  x: { name: 'X', icon: 'x.svg' },
   shopee: { name: 'Shopee', icon: 'shopee.svg' },
   shopeefood: { name: 'ShopeeFood', icon: 'shopeefood.png' },
   grab: { name: 'Grab', icon: 'grab.png' },
@@ -82,6 +85,8 @@ const descriptions: Record<Service, string> = {
   facebook: 'Đăng bài trên trang cá nhân',
   facebook_groups: 'Mở và quản lý nhóm Facebook',
   linkedin: 'Đăng bài trên LinkedIn',
+  tiktok: 'Mở TikTok và đăng video thủ công',
+  x: 'Soạn bài và đăng thủ công trên X',
   shopee: 'Mua sắm trên Shopee',
   shopeefood: 'Đặt đồ ăn qua ShopeeFood',
   grab: 'Đặt đồ ăn qua GrabFood',
@@ -100,15 +105,28 @@ const sites: Partial<Record<Service, string>> = {
   shopeefood: 'https://shopeefood.vn/',
   grab: 'https://food.grab.com/vn/vi/',
   tiktokshop: 'https://www.tiktok.com/shop',
+  tiktok: 'https://www.tiktok.com/',
+  x: 'https://x.com/',
   lazada: 'https://www.lazada.vn/',
   tiki: 'https://tiki.vn/',
 };
+const social: Service[] = [
+  'gmail',
+  'outlook',
+  'zalo',
+  'messenger',
+  'page',
+  'instagram',
+  'whatsapp',
+  'discord',
+  'telegram',
+  'linkedin',
+  'tiktok',
+  'x',
+];
 const categories: [string, Service[]][] = [
   ['AI Agents', aiIds],
-  [
-    'Mạng xã hội',
-    ['gmail', 'outlook', 'zalo', 'messenger', 'page', 'instagram', 'whatsapp', 'discord', 'telegram', 'linkedin'],
-  ],
+  ['Mạng xã hội', social],
   ['Mua sắm', ['shopee', 'shopeefood', 'grab', 'tiktokshop', 'lazada', 'tiki']],
 ];
 
@@ -183,8 +201,7 @@ const menu = [
   ['resources', 'Tài nguyên'],
   ['files', 'Tệp và thư mục'],
 ] as const;
-/** Mục trên thanh bên mở được ('files' đang tắt). */
-type Section = Exclude<(typeof menu)[number][0], 'files'>;
+type Section = (typeof menu)[number][0];
 
 export function SettingsPage({
   initialZalo = false,
@@ -195,6 +212,7 @@ export function SettingsPage({
 }) {
   const [page, setPage] = useState<Service | Section>(initialZalo ? 'zalo' : null);
   const notifications = page === 'notifications';
+  const off = useAppsOff();
   // Không có trong thanh bên nghĩa là đang mở một dịch vụ, thuộc mục Kết nối (id null).
   const entry = menu.find(([id]) => id === page);
   const active = entry ? entry[0] : null;
@@ -223,11 +241,8 @@ export function SettingsPage({
             key={name}
             type="button"
             className={menuItem + (id === active ? menuItemActive : menuItemIdle)}
-            disabled={id === 'files'}
             aria-current={id === active ? 'page' : undefined}
-            onClick={() => {
-              if (id !== 'files') setPage(id);
-            }}
+            onClick={() => setPage(id)}
           >
             {name}
           </button>
@@ -244,6 +259,11 @@ export function SettingsPage({
           <Appearance />
         ) : page === 'agent' ? (
           <AgentProfileSettings />
+        ) : page === 'files' ? (
+          <>
+            <h1 id="account-title">Tệp và thư mục</h1>
+            <StorageSettings />
+          </>
         ) : page === 'resources' ? (
           <ResourceMonitor />
         ) : page ? (
@@ -253,14 +273,38 @@ export function SettingsPage({
             </button>
             <div className="mt-5.5 mb-7.5 flex items-center gap-3.5">
               <span className="inline-flex size-13 flex-none items-center justify-center rounded-[10px] border border-[#e2e6ec] bg-white text-[20px] font-extrabold text-[#1765dc]">
-                <img className="size-7 object-contain" src={'/brand-icons/' + services[page].icon} alt="" />
+                <img className="size-7 rounded-md object-contain" src={'/brand-icons/' + services[page].icon} alt="" />
               </span>
               <h1 className="m-0! leading-tight" id="account-title">
                 {services[page].name}
               </h1>
+              {(social.includes(page) || page in SHOPS) && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={!off.includes(page)}
+                  aria-label={'Bật ' + services[page].name}
+                  className="ml-auto flex cursor-pointer items-center gap-2 border-0 bg-transparent text-sm font-semibold text-(--ink)"
+                  onClick={() => setAppOn(page, off.includes(page))}
+                >
+                  {off.includes(page) ? 'Đang tắt' : 'Đang bật'}
+                  <span
+                    className={
+                      'relative h-6 w-11 rounded-full ' + (off.includes(page) ? 'bg-[#cbd5e1]' : 'bg-(--blue)')
+                    }
+                  >
+                    <span
+                      className={
+                        'absolute top-0.5 size-5 rounded-full bg-white transition-all ' +
+                        (off.includes(page) ? 'left-0.5' : 'left-[22px]')
+                      }
+                    />
+                  </span>
+                </button>
+              )}
             </div>
             <Manage id={page} />
-            {sites[page] && (
+            {sites[page] && !(page in SHOPS) && (
               <a
                 className="mt-3.5 inline-block text-[14px] text-[#175cd3] no-underline"
                 href={sites[page]}
@@ -288,10 +332,10 @@ export function SettingsPage({
                 <div className={tileGrid}>
                   {ids.map((id) => (
                     <button key={id} type="button" className={tile} onClick={() => setPage(id)}>
-                      <img src={'/brand-icons/' + services[id].icon} alt="" />
+                      <img className="rounded-md" src={'/brand-icons/' + services[id].icon} alt="" />
                       <span>
                         <strong>{services[id].name}</strong>
-                        <small>{descriptions[id]}</small>
+                        <small>{off.includes(id) ? 'Đang tắt' : descriptions[id]}</small>
                       </span>
                       <b aria-hidden="true">›</b>
                     </button>
@@ -299,8 +343,6 @@ export function SettingsPage({
                 </div>
               </section>
             ))}
-            <AgentAppsSettings />
-            <StorageSettings />
           </>
         )}
       </section>

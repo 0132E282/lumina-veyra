@@ -555,6 +555,18 @@
           "markdownDescription": "Enables the reveal_export command without any pre-configured scope."
         },
         {
+          "description": "Enables the shop_link_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shop-link-start",
+          "markdownDescription": "Enables the shop_link_start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shop_link_wait command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shop-link-wait",
+          "markdownDescription": "Enables the shop_link_wait command without any pre-configured scope."
+        },
+        {
           "description": "Enables the sticker_png command without any pre-configured scope.",
           "type": "string",
           "const": "allow-sticker-png",
@@ -877,6 +889,18 @@
           "type": "string",
           "const": "deny-reveal-export",
           "markdownDescription": "Denies the reveal_export command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shop_link_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shop-link-start",
+          "markdownDescription": "Denies the shop_link_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shop_link_wait command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shop-link-wait",
+          "markdownDescription": "Denies the shop_link_wait command without any pre-configured scope."
         },
         {
           "description": "Denies the sticker_png command without any pre-configured scope.",

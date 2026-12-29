@@ -54,6 +54,32 @@ fn search_url(shop: &Shop, query: &str) -> Result<String, String> {
         .map_err(|_| "Từ khóa không hợp lệ.".to_owned())
 }
 
+fn traffic_error(report: &Value) -> Option<String> {
+    let url = report["url"].as_str().unwrap_or_default();
+    let text = report["text"].as_str().unwrap_or_default();
+    if !url.contains("/verify/traffic/error")
+        && !text.to_ascii_lowercase().contains("page unavailable")
+    {
+        return None;
+    }
+    let id = text
+        .split_once("ID:")
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .filter(|id| {
+            !id.is_empty()
+                && id.len() <= 64
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        });
+    Some(match id {
+        Some(id) => {
+            format!("Shopee đang chặn trang này. Lumina đã dừng thao tác. Mã lỗi Shopee: {id}.")
+        }
+        None => "Shopee đang chặn trang này. Lumina đã dừng thao tác; hãy thử lại sau.".to_owned(),
+    })
+}
+
 /// Hỏi trang đang mở cho tới khi nhận đúng báo cáo của lần hỏi này (trang vừa chuyển thì hỏi lại).
 fn look(shop: &'static Shop, id: &str) -> Result<Value, String> {
     let request = REQUEST.fetch_add(1, Ordering::SeqCst);
@@ -64,7 +90,14 @@ fn look(shop: &'static Shop, id: &str) -> Result<Value, String> {
         for _ in 0..6 {
             std::thread::sleep(POLL);
             let found = REPORTS.lock().ok().and_then(|reports| reports.as_ref()?.get(&(shop.channel, id.to_owned())).cloned());
-            if let Some(report) = found.filter(|report| report["id"].as_u64() == Some(request)) { return Ok(report); }
+            if let Some(report) = found.filter(|report| report["id"].as_u64() == Some(request)) {
+                if shop.id == "shopee" {
+                    if let Some(message) = traffic_error(&report) {
+                        return Err(message);
+                    }
+                }
+                return Ok(report);
+            }
         }
     }
     Err("Trang chưa đọc được. Kiểm tra cửa sổ Trình duyệt Lumina.".into())
@@ -88,15 +121,13 @@ pub fn step(shop: &str, id: &str, action: &Value) -> Result<Value, String> {
     }
     let script = match name {
         "look" => None,
-        // Trang mã giảm giá; sàn chưa biết địa chỉ thì về trang chủ để trợ lý tự tìm.
-        "vouchers" => Some(format!("location.assign({})", json!(if shop.id == "shopee" { "https://shopee.vn/m/ma-giam-gia" } else { shop.home }))),
         "search" => Some(format!("location.assign({})", json!(search_url(shop, action["query"].as_str().unwrap_or_default())?))),
         "click" | "type" | "scroll" | "back" => Some(format!("window.__veyraShop&&window.__veyraShop.act({})", json!({ "action": name, "ref": action["ref"].as_u64(), "text": action["text"].as_str().map(|text| text.chars().take(200).collect::<String>()) }))),
         _ => return Err("Thao tác không được hỗ trợ.".into()),
     };
     if let Some(script) = script {
         web_profile::eval(shop.channel, id, &script)?;
-        std::thread::sleep(if matches!(name, "search" | "back" | "click" | "vouchers") { LOAD } else { SETTLE });
+        std::thread::sleep(if matches!(name, "search" | "back" | "click") { LOAD } else { SETTLE });
     }
     look(shop, id)
 }
@@ -111,5 +142,21 @@ mod tests {
         assert!(find("shopee", "../x").is_err());
         assert!(find("evil", &"a".repeat(32)).is_err());
         assert_eq!(search_url(&SHOPS[0], "a&b=1").unwrap(), "https://shopee.vn/search?keyword=a%26b%3D1");
+    }
+    #[test]
+    fn traffic_block_stops_shopee_and_includes_its_error_id() {
+        let report = json!({
+            "url": "https://shopee.vn/verify/traffic/error",
+            "text": "Page Unavailable Sorry something went wrong. ID: 343db1a3d3-b57c-48df-9221-8d1528272299 Back to Home Page"
+        });
+        let message = traffic_error(&report).unwrap();
+        assert!(message.contains("đã dừng thao tác"));
+        assert!(message.contains("343db1a3d3-b57c-48df-9221-8d1528272299"));
+    }
+
+    #[test]
+    fn normal_shop_page_is_not_a_traffic_block() {
+        let report = json!({ "url": "https://shopee.vn/", "text": "Trang chủ Shopee" });
+        assert!(traffic_error(&report).is_none());
     }
 }

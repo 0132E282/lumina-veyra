@@ -19,7 +19,7 @@ function blocked(job: AiJob, rows: Map<string, Source>) {
 
 const chip = 'rounded-full border border-(--line) px-2.5 py-0.5 text-(--muted)';
 const action =
-  'flex cursor-pointer items-center gap-1 rounded-lg border border-(--line) bg-transparent px-3 py-1.5 text-xs text-(--ink)';
+  'flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-(--line) bg-transparent px-5 py-2 text-sm font-medium text-(--ink) hover:bg-(--soft)';
 const icon = 'cursor-pointer border-0 bg-transparent p-1 text-(--muted)';
 
 const field =
@@ -213,7 +213,7 @@ export function WorkPanel({
                       aria-label={'Xóa: ' + task.title}
                       onClick={() => save({ ...work, tasks: work.tasks.filter((item) => item.id !== task.id) })}
                     >
-                      <Icon name="trash" size={14} />
+                      <Icon name="trash" size={16} />
                       Xóa
                     </button>
                   </div>

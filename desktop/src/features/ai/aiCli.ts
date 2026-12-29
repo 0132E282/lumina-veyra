@@ -463,13 +463,6 @@ export function sessionKey(id: ProviderId) {
   return id + ':' + (aiStore.get().providers.find((item) => item.id === id)?.account?.email ?? '');
 }
 
-/** CLI nhận được ứng dụng cho Agent (MCP). Claude Code dùng `--mcp-config`, Codex dùng `-c mcp_servers`; Gemini chưa hỗ trợ. */
-export const MCP_PROVIDERS: ProviderId[] = ['claude', 'codex'];
-export function supportsAgentApps(provider: ProviderId): boolean {
-  return MCP_PROVIDERS.includes(provider);
-}
-
-/** `useApps`: chỉ khung Agent bật; các lời gọi AI nền (gợi ý trả lời, tóm tắt...) không bao giờ gắn ứng dụng ngoài. */
 /** Chỉ ChatGPT (Codex) nhận ảnh đính kèm; các model khác chỉ đọc chữ. */
 export const supportsImages = (provider: ProviderId) => provider === 'codex';
 export async function startChat(
@@ -477,19 +470,16 @@ export async function startChat(
   option: ModelOption,
   effort: Effort,
   prompt: string,
-  useApps = false,
   images: string[] = [],
   webSearch = false,
 ): Promise<void> {
   const key = sessionKey(option.provider);
-  const needsTauriAgentApps = useApps && supportsAgentApps(option.provider);
   if (!isTauri()) throw new Error('Chat AI chỉ chạy trong ứng dụng desktop Lumina Veyra.');
   await requestLuminaCli('ai_cli_start', {
     jobId: requestId,
     provider: option.provider,
     model: option.model,
     effort,
-    useApps: needsTauriAgentApps,
     prompt,
     images: images.length ? images : null,
     ...(webSearch && { webSearch }),

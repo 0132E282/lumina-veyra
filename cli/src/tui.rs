@@ -158,7 +158,7 @@ impl Screen {
     }
 }
 
-/// Trạng thái của Veyra AI (chạy qua Claude Code CLI), tài khoản Veyra và ứng dụng MCP.
+/// Trạng thái của Veyra AI (chạy qua Claude Code CLI), tài khoản Veyra.
 pub fn connection_status(screen: &Screen) {
     let providers = serde_json::to_value(crate::ai::cli::ai_cli_detect()).unwrap_or_default();
     let claude = providers
@@ -171,16 +171,6 @@ pub fn connection_status(screen: &Screen) {
             "Veyra AI chưa sẵn sàng. Chạy `claude` để đăng nhập.",
         ),
         _ => screen.status(false, "Veyra AI chưa sẵn sàng: cần cài Claude Code CLI."),
-    }
-
-    let apps = serde_json::to_value(crate::ai::mcp::mcp_list()).unwrap_or_default();
-    let enabled = apps.as_array().map_or(0, |list| {
-        list.iter()
-            .filter(|app| app["enabled"] != Value::Bool(false))
-            .count()
-    });
-    if enabled > 0 {
-        screen.status(true, &format!("{enabled} ứng dụng MCP đang bật"));
     }
 }
 

@@ -7,6 +7,7 @@ pub mod lifecycle;
 pub mod notifications;
 mod linkedin;
 mod service_profiles;
+mod shop_link;
 mod notify;
 mod telegram_api;
 
@@ -122,6 +123,8 @@ async fn open_personal_service(service: String, profile: Option<String>, calenda
         "gmail" => "https://mail.google.com/",
         "instagram" => "https://www.instagram.com/direct/inbox/",
         "whatsapp" => "https://web.whatsapp.com/",
+        "tiktok" => "https://www.tiktok.com/",
+        "x" => "https://x.com/",
         "outlook" => "https://outlook.live.com/mail/",
         "zalo" => "https://chat.zalo.me/",
         "messenger" => "https://www.messenger.com/",
@@ -312,6 +315,7 @@ pub fn run() {
 open_personal_service, open_zalo_app, open_external_link, open_ai_chat_window, close_ai_chat_window, 
             notify::notifications_configure, notify::notifications_message, notify::notifications_test,
             linkedin::linkedin_connect_browser,
+            shop_link::shop_link_start, shop_link::shop_link_wait,
             commands::app_ping,
             telegram_api::telegram_fetch_api,
             service_profiles::open_service_profile, service_profiles::instagram_profile_status, service_profiles::logout_messenger,

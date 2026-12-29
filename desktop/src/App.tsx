@@ -1,8 +1,6 @@
-import { watchHunts } from '@/features/shopping/runner';
-import { ShoppingPage } from '@/features/shopping/ShoppingPage';
 import { StickerMarket } from '@/features/inbox/StickerMarket';
-import { OPEN_MARKET } from '@/features/inbox/stickers';
 import { zaloStickerShop } from '@/features/zalo/Zalo';
+import { OPEN_MARKET } from '@/features/inbox/stickers';
 import { watchSchedules } from '@/features/chat/scheduleRunner';
 import { Icon } from '@/components/Icon';
 import { Select } from '@/components/Select';
@@ -68,8 +66,7 @@ const ExportDialog = lazy(() =>
   import('@/features/media/ExportDialog').then((message) => ({ default: message.ExportDialog })),
 );
 
-type Screen =
-  'ai' | 'projects' | 'workspace' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'stickers' | 'shopping';
+type Screen = 'ai' | 'projects' | 'workspace' | 'settings' | 'inbox' | 'content' | 'schedule' | 'system' | 'shopping';
 type SaveState = 'saved' | 'saving' | 'error';
 
 function formatDate(timestamp: number): string {
@@ -160,9 +157,8 @@ function MainApp() {
   }
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => watchSchedules(), []);
-  useEffect(() => watchHunts(), []);
   useEffect(() => {
-    const open = () => setScreen('stickers');
+    const open = () => setScreen('shopping');
     window.addEventListener(OPEN_MARKET, open);
     return () => window.removeEventListener(OPEN_MARKET, open);
   }, []);
@@ -376,7 +372,6 @@ function MainApp() {
           content: () => setScreen('content'),
           schedule: () => setScreen('schedule'),
           system: () => setScreen('system'),
-          stickers: () => setScreen('stickers'),
           shopping: () => setScreen('shopping'),
         }}
         current={screen === 'workspace' || screen === 'projects' ? 'video' : screen}
@@ -392,8 +387,7 @@ function MainApp() {
                       settings: 'Cài đặt',
                       content: 'Nội dung',
                       system: 'Máy của tôi',
-                      stickers: 'Chợ sticker',
-                      shopping: 'Mua sắm',
+                      shopping: 'Marketplace',
                       workspace: 'Video',
                       projects: 'Video · Projects',
                     } as Record<string, string>
@@ -407,7 +401,6 @@ function MainApp() {
         screen === 'content' ||
         screen === 'schedule' ||
         screen === 'system' ||
-        screen === 'stickers' ||
         screen === 'shopping' ? null : screen !== 'workspace' || !activeProject || !storageReady ? (
           <header
             className={
@@ -467,8 +460,6 @@ function MainApp() {
           {screen === 'inbox' ? null : screen === 'ai' ? (
             <AIWorkspace initial={aiStart} consume={setAIStart} />
           ) : screen === 'shopping' ? (
-            <ShoppingPage openSettings={() => setScreen('settings')} />
-          ) : screen === 'stickers' ? (
             <StickerMarket api={zaloStickerShop} />
           ) : screen === 'system' ? (
             <SystemPage />

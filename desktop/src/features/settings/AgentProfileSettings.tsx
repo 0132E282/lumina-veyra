@@ -1,11 +1,28 @@
+import { Icon } from '@/components/Icon';
 import { locate, parseCoords, savedPlace, savePlace, type Place } from '@/features/chat/location';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { ui } from '@/components/ui';
 import { agentProfile, DEFAULT_AGENT, LANGUAGES, LENGTHS, saveAgent, speech } from '@/features/chat/agent-profile';
 
 const field =
   'w-full rounded-[10px] border border-(--line) bg-(--surface) px-3 py-2.5 text-sm leading-relaxed font-normal text-(--ink) outline-none focus:border-(--blue)';
 const label = 'flex flex-col gap-1.5 text-[13px] font-semibold text-(--muted)';
+/** Ô chọn kiểu mặc định của macOS thấp hơn ô nhập: bỏ kiểu đó và tự vẽ mũi tên. */
+function Select({ children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <span className="relative block">
+      <select {...props} className={field + ' h-[46px] cursor-pointer appearance-none pr-9'}>
+        {children}
+      </select>
+      <Icon
+        name="chevron"
+        size={16}
+        className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-(--muted)"
+      />
+    </span>
+  );
+}
+
 const smallButton = ui.btnSecondary + ' inline-flex cursor-pointer items-center justify-center';
 
 /** Thu ảnh về 160px để lưu gọn trên máy. */
@@ -47,7 +64,8 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Vị trí lưu ngay khi đổi, không chờ nút Lưu của hồ sơ trợ lý. */
-export function PlaceCard() {
+/** `bare`: chỉ các ô, không khung và tiêu đề (trang Mua sắm tự bọc). */
+export function PlaceCard({ bare }: { bare?: boolean }) {
   const [place, setPlace] = useState(() => savedPlace() ?? { address: '' });
   const [coords, setCoords] = useState(() => (place.lat === undefined ? '' : `${place.lat}, ${place.lng}`));
   const [note, setNote] = useState('');
@@ -55,60 +73,62 @@ export function PlaceCard() {
     setPlace(next);
     savePlace(next);
   };
-  return (
-    <Card title="Giao hàng">
-      <label className={label}>
-        Người nhận
-        <input
-          className={field}
-          maxLength={80}
-          value={place.name ?? ''}
-          onChange={(event) => keep({ ...place, name: event.target.value })}
-        />
-      </label>
-      <label className={label}>
-        Số điện thoại
-        <input
-          className={field}
-          type="tel"
-          maxLength={20}
-          value={place.phone ?? ''}
-          onChange={(event) => keep({ ...place, phone: event.target.value })}
-        />
-      </label>
-      <label className={label}>
-        Địa chỉ giao hàng
-        <input
-          className={field}
-          maxLength={200}
-          placeholder="Số nhà, đường, phường, thành phố"
-          value={place.address}
-          onChange={(event) => keep({ ...place, address: event.target.value })}
-        />
-      </label>
-      <label className={label}>
-        Thời điểm giao
-        <input
-          className={field}
-          maxLength={80}
-          placeholder="Ví dụ: 12h trưa mai, sau 18h, cuối tuần"
-          value={place.time ?? ''}
-          onChange={(event) => keep({ ...place, time: event.target.value })}
-        />
-      </label>
-      <label className={label}>
-        Toạ độ hoặc link Google Maps
-        <input
-          className={field}
-          placeholder="10.77653, 106.70098"
-          value={coords}
-          onChange={(event) => {
-            setCoords(event.target.value);
-            keep({ ...place, lat: undefined, lng: undefined, ...parseCoords(event.target.value) });
-          }}
-        />
-      </label>
-      <div className="flex items-center gap-3">
+  const fields = (
+    <>
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
+        <label className={label}>
+          Người nhận
+          <input
+            className={field}
+            maxLength={80}
+            value={place.name ?? ''}
+            onChange={(event) => keep({ ...place, name: event.target.value })}
+          />
+        </label>
+        <label className={label}>
+          Số điện thoại
+          <input
+            className={field}
+            type="tel"
+            maxLength={20}
+            value={place.phone ?? ''}
+            onChange={(event) => keep({ ...place, phone: event.target.value })}
+          />
+        </label>
+        <label className={label}>
+          Địa chỉ giao hàng
+          <input
+            className={field}
+            maxLength={200}
+            placeholder="Số nhà, đường, phường, thành phố"
+            value={place.address}
+            onChange={(event) => keep({ ...place, address: event.target.value })}
+          />
+        </label>
+        <label className={label}>
+          Thời điểm giao
+          <input
+            className={field}
+            maxLength={80}
+            placeholder="Ví dụ: 12h trưa mai, sau 18h, cuối tuần"
+            value={place.time ?? ''}
+            onChange={(event) => keep({ ...place, time: event.target.value })}
+          />
+        </label>
+        <label className={label}>
+          Toạ độ hoặc link Google Maps
+          <input
+            className={field}
+            placeholder="10.77653, 106.70098"
+            value={coords}
+            onChange={(event) => {
+              setCoords(event.target.value);
+              keep({ ...place, lat: undefined, lng: undefined, ...parseCoords(event.target.value) });
+            }}
+          />
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           className={smallButton}
@@ -133,8 +153,9 @@ export function PlaceCard() {
       <p className="m-0 text-[13px] text-(--muted)">
         Lưu trên máy và điền vào form của sàn khi mua. Địa chỉ, vị trí còn được gửi tới mô hình AI.
       </p>
-    </Card>
+    </>
   );
+  return bare ? <div className="flex flex-col gap-4">{fields}</div> : <Card title="Giao hàng">{fields}</Card>;
 }
 
 export function AgentProfileSettings() {
@@ -172,20 +193,19 @@ export function AgentProfileSettings() {
   const choice = (key: 'length' | 'language', title: string, options: Record<string, string>) => (
     <label className={label}>
       {title}
-      <select className={field} value={profile[key]} onChange={(event) => change({ [key]: event.target.value })}>
+      <Select value={profile[key]} onChange={(event) => change({ [key]: event.target.value })}>
         {Object.entries(options).map(([value, name]) => (
           <option key={value} value={value}>
             {name}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
   return (
     <>
-      <h1 id="account-title">Trợ lý AI</h1>
       <form
-        className="my-7 flex w-full flex-col gap-4"
+        className="mb-7 flex w-full flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           try {
@@ -197,6 +217,17 @@ export function AgentProfileSettings() {
           }
         }}
       >
+        <header className="sticky -top-8 z-10 -mt-2 flex items-center gap-3 bg-(--surface) py-2">
+          <h1 id="account-title" className="min-w-0 flex-1">
+            Trợ lý AI
+          </h1>
+          <span className="text-sm text-(--muted)" role="status">
+            {note}
+          </span>
+          <button type="submit" className={ui.btnPrimary}>
+            Lưu
+          </button>
+        </header>
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(340px,1fr))]">
           <Card title="Nhận diện">
             <div className="flex flex-wrap items-center gap-3">
@@ -235,18 +266,14 @@ export function AgentProfileSettings() {
           <Card title="Giọng nói">
             <label className={label}>
               Giọng đọc
-              <select
-                className={field}
-                value={profile.voice}
-                onChange={(event) => change({ voice: event.target.value })}
-              >
+              <Select value={profile.voice} onChange={(event) => change({ voice: event.target.value })}>
                 <option value="">Mặc định của máy</option>
                 {voices.map((voice) => (
                   <option key={voice.voiceURI} value={voice.voiceURI}>
                     {voice.name} ({voice.lang})
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className={label}>
               Tốc độ: {profile.rate.toFixed(1)}×
@@ -281,14 +308,6 @@ export function AgentProfileSettings() {
               Nội dung này được gửi kèm câu hỏi tới mô hình AI bạn chọn. Đừng ghi mật khẩu hay khóa.
             </p>
           </Card>
-        </div>
-        <div className="flex items-center gap-3">
-          <button type="submit" className={ui.btnPrimary}>
-            Lưu
-          </button>
-          <span className="text-sm text-(--muted)" role="status">
-            {note}
-          </span>
         </div>
       </form>
     </>

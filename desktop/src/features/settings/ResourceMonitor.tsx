@@ -230,7 +230,7 @@ export function ResourceMonitor() {
             )}
             {snap.children.length === 0 ? (
               <p className="text-(--muted)">
-                Hiện chưa có tiến trình con nào. Agent và MCP sẽ hiện ở đây khi đang chạy.
+                Hiện chưa có tiến trình con nào. Agent sẽ hiện ở đây khi đang chạy.
               </p>
             ) : (
               <div className="overflow-x-auto">
