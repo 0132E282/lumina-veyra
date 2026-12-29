@@ -1,10 +1,14 @@
+import { Icon } from '@/components/Icon';
 import { ConversationAvatar } from '@/features/inbox/ConversationAvatar';
+import { copyText } from '@/features/inbox/clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 export type Profile = {
   network: 'Zalo' | 'Facebook' | 'LinkedIn' | 'Discord';
   scope?: string | null;
+  /** Id on the platform, to tell apart people and groups with the same name. */
+  id?: string | null;
   name: string;
   image?: string;
   gender?: 'male' | 'female';
@@ -20,6 +24,23 @@ export type Profile = {
 const para = 'mx-5 mt-4 mb-0 text-sm text-[#536681] [overflow-wrap:anywhere]';
 const closeButton = 'cursor-pointer border-0 bg-transparent text-[24px]! text-inherit!';
 const action = 'flex-1 cursor-pointer rounded-[9px] border-0 px-1.5 py-[11px] font-semibold! hover:brightness-95';
+
+/** Nút cạnh tên: chép “@ID” để gọi đúng người hay nhóm khi trùng tên. */
+export function CopyId({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  const label = copied ? 'Đã chép @' + id : 'Sao chép @' + id;
+  return (
+    <button
+      type="button"
+      className="ml-1.5 inline-flex cursor-pointer items-center border-0 bg-transparent p-0.5 align-middle text-[#536681] hover:text-[#1964e7]"
+      title={label}
+      aria-label={label}
+      onClick={() => void copyText('@' + id).then(() => setCopied(true))}
+    >
+      {copied ? <span className="text-xs font-normal">Đã chép</span> : <Icon name="copy" />}
+    </button>
+  );
+}
 
 export function ProfileAvatar({ profile }: { profile: Profile }) {
   const [open, setOpen] = useState(false);
@@ -58,7 +79,10 @@ function ProfileDialog({ profile, close }: { profile: Profile; close: () => void
       <div className="-mt-7 flex items-end gap-3.5 px-[18px] dark:text-(--ink) [&_[data-avatar]]:h-[88px]! [&_[data-avatar]]:w-[88px]! [&_[data-avatar]]:border-4! [&_[data-avatar]]:border-white! [&_[data-avatar]]:text-[32px]!">
         <ConversationAvatar name={name} image={image} />
         <div>
-          <h2 className="mt-8 mr-0 mb-[3px] ml-0 text-[19px] [overflow-wrap:anywhere]">{name}</h2>
+          <h2 className="mt-8 mr-0 mb-[3px] ml-0 text-[19px] [overflow-wrap:anywhere]">
+            {name}
+            {person.id && <CopyId key={person.id} id={person.id} />}
+          </h2>
           <span className="text-sm text-[#536681]">
             {network} · {group ? 'Nhóm' : person.friends ? 'Bạn bè' : 'Cá nhân'}
             {!group && person.gender && (person.gender === 'female' ? ' · Nữ' : ' · Nam')}

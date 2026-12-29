@@ -123,6 +123,7 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
   const canCompose = connected && !groupLocked;
   const profile: Profile = {
     network: 'Zalo',
+    id: chat.threadId,
     name: chat.name,
     image: chat.avatar,
     group: chat.group,
@@ -248,6 +249,7 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
             <ProfileAvatar
               profile={{
                 network: 'Zalo',
+                ...(id && { id }),
                 name,
                 image: peer?.image,
                 memberOf: chat.name,

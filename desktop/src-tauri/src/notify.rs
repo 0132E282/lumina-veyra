@@ -101,6 +101,28 @@ impl Recent {
 
 fn parse_preview(value: &str) -> Preview { match value { "full" => Preview::Full, "hidden" => Preview::Hidden, _ => Preview::SenderOnly } }
 
+/// macOS mặc định chỉ cất thông báo của ứng dụng đang đứng trước vào Trung tâm thông báo.
+/// Thư viện gửi thông báo không khai báo `shouldPresentNotification`, nên bổ sung vào delegate của nó.
+#[cfg(target_os = "macos")]
+pub fn show_banners_in_foreground() {
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+    unsafe extern "C-unwind" fn present(_: &AnyObject, _: Sel, _: &AnyObject, _: &AnyObject) -> Bool { Bool::YES }
+    let Some(class) = AnyClass::get(c"NotificationCenterDelegate") else { return };
+    // SAFETY: chữ ký của `present` khớp phương thức (BOOL, self, _cmd, center, notification).
+    unsafe {
+        let imp: Imp = std::mem::transmute(present as unsafe extern "C-unwind" fn(_, _, _, _) -> _);
+        objc2::ffi::class_addMethod(std::ptr::from_ref(class).cast_mut(), objc2::sel!(userNotificationCenter:shouldPresentNotification:), imp, c"B@:@@".as_ptr());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn foreground_app_still_shows_banners() {
+    show_banners_in_foreground();
+    let class = objc2::runtime::AnyClass::get(c"NotificationCenterDelegate").expect("delegate của thư viện thông báo");
+    assert!(class.instance_method(objc2::sel!(userNotificationCenter:shouldPresentNotification:)).is_some());
+}
+
 #[tauri::command]
 pub fn notifications_configure(do_not_disturb: bool, preview: String, muted_accounts: Vec<String>, sound: Option<bool>, account_settings: Option<HashMap<String, AccountSettings>>, muted_scopes: Option<Vec<String>>, quiet_hours: Option<QuietHours>) -> Result<(), String> {
     let policy = NotificationPolicy { do_not_disturb, muted_accounts: muted_accounts.into_iter().take(100).collect(), preview: parse_preview(&preview), app_locked: false };
@@ -178,6 +200,7 @@ fn message_notification(
     event_id: &str,
     sender: &str,
     text: &str,
+    avatar: Option<&str>,
 ) {
     eprintln!("[notify] có tin từ {sender} cho {account_id}");
     diag(
@@ -249,28 +272,30 @@ fn message_notification(
             return;
         }
     }
-    show_message_notification(app, account_id, rendered, sound);
+    // Chính sách ẩn người gửi thì ảnh của họ cũng không được hiện.
+    let avatar = avatar.filter(|_| policy.preview != Preview::Hidden);
+    show_message_notification(app, account_id, rendered, sound, avatar);
 }
 
-fn show_message_notification(app: &AppHandle, account_id: &str, rendered: Rendered, sound: bool) {
+fn show_message_notification(app: &AppHandle, account_id: &str, rendered: Rendered, sound: bool, avatar: Option<&str>) {
     let label = platform(account_id);
     let rendered = Rendered {
         title: format!("{label} · {}", rendered.title),
         body: rendered.body,
     };
+    let name = (sound && should_play_system_sound(Instant::now())).then_some(SOUND);
+    #[cfg(target_os = "macos")]
+    if let Some(picture) = avatar.and_then(|data| avatar_file(app, data)) {
+        return show_with_picture(app, rendered, name, picture);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = avatar;
     let mut notification = app
         .notification()
         .builder()
         .title(rendered.title)
         .body(rendered.body);
-    if sound && should_play_system_sound(Instant::now()) {
-        let name = if cfg!(target_os = "macos") {
-            "Glass"
-        } else if cfg!(windows) {
-            "Default"
-        } else {
-            "message-new-instant"
-        };
+    if let Some(name) = name {
         notification = notification.sound(name);
     }
     match notification.show() {
@@ -282,16 +307,64 @@ fn show_message_notification(app: &AppHandle, account_id: &str, rendered: Render
     }
 }
 
+const SOUND: &str = if cfg!(target_os = "macos") { "Glass" } else if cfg!(windows) { "Default" } else { "message-new-instant" };
+
+/// Bytes and file extension of a `data:image/…;base64,` avatar.
+#[cfg(target_os = "macos")]
+fn avatar_bytes(data: &str) -> Option<(Vec<u8>, &str)> {
+    use base64::Engine;
+    let (kind, encoded) = data.strip_prefix("data:image/")?.split_once(";base64,")?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+    matches!(kind, "png" | "jpeg" | "webp").then_some((bytes, kind))
+}
+
+/// macOS only takes the picture as a file, so the avatar is kept in the app cache, one file per picture.
+#[cfg(target_os = "macos")]
+fn avatar_file(app: &AppHandle, data: &str) -> Option<std::path::PathBuf> {
+    let (bytes, extension) = avatar_bytes(data)?;
+    let mut hash = DefaultHasher::new();
+    bytes.hash(&mut hash);
+    let dir = app.path().app_cache_dir().ok()?.join("notify-avatars");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("{:016x}.{extension}", hash.finish()));
+    std::fs::write(&path, bytes).ok()?;
+    Some(path)
+}
+
+/// The Tauri plugin has no picture field on macOS, so this goes to the same library directly.
+#[cfg(target_os = "macos")]
+fn show_with_picture(app: &AppHandle, rendered: Rendered, sound: Option<&'static str>, picture: std::path::PathBuf) {
+    let _ = notify_rust::set_application(&app.config().identifier);
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut notification = notify_rust::Notification::new();
+        notification.summary(&rendered.title).body(&rendered.body).image_path(&picture.to_string_lossy());
+        if let Some(sound) = sound {
+            notification.sound_name(sound);
+        }
+        let result = notification.show().map(|_| ()).map_err(|error| error.to_string());
+        diag(&app, &format!("notify.shown via=picture result={result:?}"));
+    });
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn avatar_accepts_only_image_data() {
+    assert_eq!(avatar_bytes("data:image/png;base64,aGk=").map(|(b, e)| (b, e.to_owned())), Some((b"hi".to_vec(), "png".to_owned())));
+    assert!(avatar_bytes("data:image/svg+xml;base64,aGk=").is_none());
+    assert!(avatar_bytes("https://example.com/a.png").is_none());
+}
+
 /// Last 4 characters of an id (diagnostics only).
 fn tail(id: &str) -> String { let n = id.chars().count(); id.chars().skip(n.saturating_sub(4)).collect() }
 
 #[tauri::command]
 pub fn notifications_message(app: AppHandle, account_id: String, event_id: Option<String>, sender: String, text: String, avatar: Option<String>, target: Option<NotificationTarget>) -> Result<(), String> {
     let clip = |s: &str, n: usize| s.chars().filter(|c| !c.is_control()).take(n).collect::<String>();
-    // Keep validating app-supplied notification metadata while native cards use the system app icon and click behavior.
-    let avatar = avatar.filter(|a| a.len() <= 150_000 && (a.starts_with("data:image/png;base64,") || a.starts_with("data:image/jpeg;base64,") || a.starts_with("data:image/webp;base64,")));
-    let _ = (avatar, target.and_then(NotificationTarget::checked));
-    message_notification(&app, &clip(&account_id, 128), &clip(event_id.as_deref().unwrap_or_default(), 512), &clip(&sender, 80), &clip(&text, 200));
+    // Only image data is accepted; the card keeps the system click behaviour, so the target is only validated.
+    let avatar = avatar.filter(|a| a.len() <= 180_000 && (a.starts_with("data:image/png;base64,") || a.starts_with("data:image/jpeg;base64,") || a.starts_with("data:image/webp;base64,")));
+    let _ = target.and_then(NotificationTarget::checked);
+    message_notification(&app, &clip(&account_id, 128), &clip(event_id.as_deref().unwrap_or_default(), 512), &clip(&sender, 80), &clip(&text, 200), avatar.as_deref());
     Ok(())
 }
 

@@ -1,15 +1,14 @@
-//! One Lumina browser (`lumina-browser`, a small wry window) per personal web account (Messenger, Discord).
-//! Source of truth is the website the user signed in to; Lumina only mirrors what the page shows on screen. The data of every account
-//! lives in its own profile `personal-browser/<channel>/<slot>` under the app's local data (the browser also keys its web data store by it), so accounts never share cookies.
-//! No cookie or token is read. When this process ends (however it ends) the browser sees its stdin close and exits.
-//! The browser reports page snapshots as single stdout lines and takes commands as JSON lines on stdin.
-//! The signed-out account runs a visible window (login); a signed-in one runs the same profile hidden and is shown again on request.
+//! Personal web accounts (Messenger, Discord, shops). Each account is one web page inside the desktop app; Lumina only mirrors what it shows.
+//! - Profile: `personal-browser/<channel>/<slot>` in the app's local data, one per account, so cookies are never shared. No cookie or token is read.
+//! - Link: a per-user Unix socket. The app sends page snapshots as lines, the CLI sends commands as JSON lines; closing it closes the page.
+//! - Window: shown while signed out (to log in), hidden once signed in, shown again on request.
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{BufRead, BufReader, Write},
+    net::Shutdown,
+    os::unix::net::UnixStream,
     path::PathBuf,
-    process::{Child, ChildStdin, Command, Stdio},
     sync::{
         atomic::{AtomicU64, Ordering},
         mpsc, Arc, Mutex,
@@ -17,15 +16,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const NEED_BROWSER: &str = "Không tìm thấy trình duyệt tùy chọn lumina-browser. Đặt tệp cạnh CLI hoặc đặt LUMINA_BROWSER_BINARY thành đường dẫn tuyệt đối.";
+pub const NEED_BROWSER: &str = "Mở ứng dụng Veyra AI để dùng tài khoản Messenger, Discord và sàn mua sắm.";
 const READY_TIMEOUT: Duration = Duration::from_secs(45);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const SIGNED_IN_MARKER: &str = "lumina-signed-in";
-const BROWSER: &str = if cfg!(windows) {
-    "lumina-browser.exe"
-} else {
-    "lumina-browser"
-};
 const ERASE_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,8 +59,9 @@ struct Running {
     generation: u64,
     mode: Mode,
     started: Instant,
-    child: Child,
-    stdin: Arc<Mutex<ChildStdin>>,
+    /// Signalled once the app has closed the page.
+    ended: mpsc::Receiver<()>,
+    input: Arc<Mutex<UnixStream>>,
 }
 
 type Key = (String, String);
@@ -91,19 +86,13 @@ fn profile_dir(channel: &str, slot: &str) -> Result<PathBuf, String> {
         .join(slot))
 }
 
-/// The optional WebView helper is installed beside the CLI or selected explicitly.
-pub fn browser_path() -> Result<PathBuf, String> {
-    let selected = std::env::var_os("LUMINA_BROWSER_BINARY").map(PathBuf::from);
-    resolve_browser(selected, std::env::current_exe().ok())
-}
-
-fn resolve_browser(
-    selected: Option<PathBuf>,
-    executable: Option<PathBuf>,
-) -> Result<PathBuf, String> {
-    let path = selected.or_else(|| Some(executable?.parent()?.join(BROWSER)));
-    path.filter(|path| path.is_absolute() && path.is_file())
-        .ok_or_else(|| NEED_BROWSER.to_owned())
+/// Connects to the desktop app and names the profile the connection is for.
+fn connect(arguments: &[&str]) -> Result<UnixStream, String> {
+    let name = if cfg!(debug_assertions) { "browser-dev.sock" } else { "browser.sock" };
+    let path = lumina_common::host::app_local_data_dir()?.join(name);
+    let mut stream = UnixStream::connect(path).map_err(|_| NEED_BROWSER.to_owned())?;
+    writeln!(stream, "{}", json!(arguments)).map_err(|_| NEED_BROWSER.to_owned())?;
+    Ok(stream)
 }
 
 pub fn mode_of(channel: &str, slot: &str) -> Option<Mode> {
@@ -166,29 +155,13 @@ pub fn remove_profile(channel: &str, slot: &str, failure: &str) -> Result<(), St
     Ok(())
 }
 
-/// Runs `lumina-browser --erase <profile>`, which deletes the slot's web data store, and waits for it.
+/// Asks the app to delete the slot's web data store and waits for the answer.
 fn erase_store(dir: &std::path::Path, failure: &str) -> Result<(), String> {
-    let mut child = Command::new(browser_path()?)
-        .arg("--erase")
-        .arg(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| NEED_BROWSER.to_owned())?;
-    let deadline = Instant::now() + ERASE_TIMEOUT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(_)) => return Err(failure.to_owned()),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(failure.to_owned());
-            }
-        }
-    }
+    let stream = connect(&["--erase", &dir.to_string_lossy()])?;
+    stream.set_read_timeout(Some(ERASE_TIMEOUT)).map_err(|_| failure.to_owned())?;
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).map_err(|_| failure.to_owned())?;
+    (line.trim_end() == "exit:0").then_some(()).ok_or_else(|| failure.to_owned())
 }
 
 struct StartClaim(Key);
@@ -313,14 +286,18 @@ fn dispatch_output_line(key: &Key, line: &str, handler: &Handler) {
 fn read_output(
     key: Key,
     generation: u64,
-    output: std::process::ChildStdout,
+    output: UnixStream,
     ready: mpsc::Sender<String>,
     handler: Handler,
+    ended: mpsc::Sender<()>,
 ) {
     let mut lines = BufReader::new(output).lines();
     let mut announced = false;
     let mut live = false;
     while let Some(Ok(line)) = lines.next() {
+        if line.starts_with("exit:") {
+            break;
+        }
         if !announced {
             announced = true;
             live = line == "ready";
@@ -332,8 +309,8 @@ fn read_output(
     if !announced {
         let _ = ready.send(String::new());
     }
-    if let Some(mut ended) = take_if_current(&key, generation) {
-        let _ = ended.child.wait();
+    let _ = ended.send(());
+    if let Some(ended) = take_if_current(&key, generation) {
         if live {
             handler(Event::Closed {
                 lived: ended.started.elapsed(),
@@ -345,15 +322,6 @@ fn read_output(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn explicit_browser_path_must_be_an_existing_absolute_file() {
-        let binary = std::env::current_exe().unwrap();
-        assert_eq!(resolve_browser(Some(binary.clone()), None).unwrap(), binary);
-        assert!(resolve_browser(Some(PathBuf::from("lumina-browser")), None).is_err());
-        assert!(resolve_browser(Some(binary.join("missing")), None).is_err());
-        assert!(resolve_browser(None, None).is_err());
-    }
 
     #[test]
     fn shop_navigation_log_filters_non_shop_and_bounds_fields() {
@@ -403,25 +371,14 @@ pub fn start(launch: &Launch, handler: Handler) -> Result<(), String> {
         return Err("Trình duyệt của tài khoản này đang chạy.".into());
     }
     std::fs::create_dir_all(&dir).map_err(|_| "Không tạo được thư mục hồ sơ trình duyệt.")?;
-    let mut child = Command::new(browser_path()?)
-        .arg(&dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| NEED_BROWSER.to_owned())?;
-    let (Some(mut stdin), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err("Không kết nối được Trình duyệt Lumina.".into());
-    };
+    let mut stdin = connect(&[&dir.to_string_lossy()])?;
+    let output = stdin.try_clone().map_err(|_| "Không kết nối được trình duyệt trong app.")?;
     let config = json!({ "url": launch.url, "hosts": launch.hosts, "script": launch.script, "mode": launch.mode.name(), "height": hidden_height(launch.channel) });
     if writeln!(stdin, "{config}").is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
         return Err(NEED_BROWSER.into());
     }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst);
+    let (done, ended) = mpsc::channel();
     RUNNING
         .lock()
         .map_err(|_| "Không quản lý được Trình duyệt Lumina.")?
@@ -431,19 +388,18 @@ pub fn start(launch: &Launch, handler: Handler) -> Result<(), String> {
                 generation,
                 mode: launch.mode,
                 started: Instant::now(),
-                child,
-                stdin: Arc::new(Mutex::new(stdin)),
+                ended,
+                input: Arc::new(Mutex::new(stdin)),
             },
         );
     let (sender, receiver) = mpsc::channel();
     let reader_key = key.clone();
-    std::thread::spawn(move || read_output(reader_key, generation, output, sender, handler));
+    std::thread::spawn(move || read_output(reader_key, generation, output, sender, handler, done));
     let Some(failure) = startup_failure(receiver.recv_timeout(READY_TIMEOUT)) else {
         return Ok(());
     };
-    if let Some(mut failed) = take_if_current(&key, generation) {
-        let _ = failed.child.kill();
-        let _ = failed.child.wait();
+    if let Some(failed) = take_if_current(&key, generation) {
+        finish(failed);
     }
     Err(failure.into())
 }
@@ -460,19 +416,12 @@ fn startup_failure(outcome: Result<String, mpsc::RecvTimeoutError>) -> Option<&'
     }
 }
 
-fn finish(mut running: Running) {
-    if let Ok(mut stdin) = running.stdin.lock() {
-        let _ = writeln!(stdin, "{}", json!({ "command": "close" }));
+fn finish(running: Running) {
+    if let Ok(mut input) = running.input.lock() {
+        let _ = writeln!(input, "{}", json!({ "command": "close" }));
+        let _ = input.shutdown(Shutdown::Write);
     }
-    let deadline = Instant::now() + STOP_TIMEOUT;
-    while Instant::now() < deadline {
-        if matches!(running.child.try_wait(), Ok(Some(_))) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let _ = running.child.kill();
-    let _ = running.child.wait();
+    let _ = running.ended.recv_timeout(STOP_TIMEOUT);
 }
 
 /// Closes the account's browser and waits for it. Blocking.
@@ -509,7 +458,7 @@ fn send(channel: &str, slot: &str, command: &Value) -> Result<(), String> {
         .lock()
         .map_err(|_| "Không quản lý được Trình duyệt Lumina.")?
         .get(&key_of(channel, slot))
-        .map(|running| running.stdin.clone())
+        .map(|running| running.input.clone())
         .ok_or("Trình duyệt của tài khoản này chưa chạy.")?;
     let mut input = stdin
         .lock()

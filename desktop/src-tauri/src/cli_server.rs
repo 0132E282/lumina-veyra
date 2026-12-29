@@ -36,7 +36,6 @@ pub fn start() {
     }
     let child = Command::new(cli)
         .arg("serve-http")
-        .env("LUMINA_BROWSER_BINARY", app.with_file_name("lumina-browser"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

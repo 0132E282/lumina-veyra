@@ -276,6 +276,7 @@ export function ChannelInbox({
           network:
             controller.channel === 'linkedin' ? 'LinkedIn' : controller.channel === 'discord' ? 'Discord' : 'Facebook',
           scope: chatScope(backgroundId, current.id),
+          id: current.id,
           name: current.name,
           image: current.avatar,
           group,
@@ -307,6 +308,7 @@ export function ChannelInbox({
     const peer = message.senderId && isPersonalAccountId(current?.accountId) ? peers.get(message.senderId) : null;
     return {
       network,
+      ...(message.senderId && { id: message.senderId }),
       name: peer?.name || message.sender || 'Thành viên',
       image: peer?.avatar ?? senderAvatars.get(message.senderId || `name:${message.sender}`),
       memberOf: current?.name,

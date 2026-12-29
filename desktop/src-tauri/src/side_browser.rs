@@ -1,7 +1,10 @@
 //! Trình duyệt nhúng: nửa phải cửa sổ chính là trang web, giao diện app tự thu về nửa trái (CSS `side-open`).
 //! Gắn thẳng bằng wry để khung chat vẫn là webview thường của cửa sổ (chế độ nhiều webview làm mất dấu nháy).
 //! Trang web ở đây không có cầu nối lệnh của app.
-use std::cell::RefCell;
+use std::{
+    cell::RefCell,
+    sync::atomic::{AtomicBool, Ordering},
+};
 use tauri::{AppHandle, Manager};
 use wry::{
     dpi::{LogicalPosition, LogicalSize},
@@ -11,6 +14,22 @@ use wry::{
 thread_local! {
     /// `WebView` chỉ dùng được trên luồng chính, nơi lệnh đồng bộ và sự kiện cửa sổ chạy.
     static VIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
+}
+
+static SHOWN: AtomicBool = AtomicBool::new(false);
+
+pub fn is_shown() -> bool {
+    SHOWN.load(Ordering::Relaxed)
+}
+
+/// Trang Messenger/Discord cần nửa phải: cất trình duyệt đi để không che nhau.
+pub fn hide() {
+    SHOWN.store(false, Ordering::Relaxed);
+    VIEW.with_borrow(|view| {
+        if let Some(view) = view {
+            let _ = view.set_visible(false);
+        }
+    });
 }
 
 /// Bề rộng mà trang dạng máy tính (Shopee, Facebook…) cần; khung hẹp hơn thì thu nhỏ trang cho vừa.
@@ -85,6 +104,7 @@ pub fn side_browser(app: AppHandle, open: bool, url: Option<String>) -> Result<(
         None => Ok(()),
     })
     .map_err(|_: wry::Error| fail())?;
+    SHOWN.store(open, Ordering::Relaxed);
     window
         .eval(format!("document.documentElement.classList.toggle('side-open', {open})"))
         .map_err(|_| fail())

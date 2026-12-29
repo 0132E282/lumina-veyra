@@ -32,18 +32,10 @@ getrandom = "0.3"
 dirs = "6"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "time", "sync", "io-util"] }
 # Đọc RAM, CPU, ổ đĩa, tiến trình (đa nền tảng). Chỉ bật phần cần dùng.
-# Trình duyệt riêng của Lumina (bin lumina-browser): đúng phiên bản wry/tao mà tauri đã dùng, chỉ bật tính năng tối thiểu.
+# Trang Messenger/Discord nhúng trong cửa sổ chính: đúng phiên bản wry mà tauri đã dùng.
 wry = { version = "0.58.2", default-features = false, features = ["os-webview", "linux-body"] }
-tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
 url = "2"
 sysinfo = { version = "0.37", default-features = false, features = ["system", "disk", "user"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.19"
-
-[[bin]]
-name = "lumina-browser"
-path = "src/bin/lumina-browser.rs"
 
 [[test]]
 name = "native_boundaries"
@@ -59,10 +51,10 @@ strip = true
 [target.'cfg(target_os = "macos")'.dependencies]
 # Bản chạy thử (`tauri dev`) trên macOS: chọn ứng dụng terminal đang chạy làm "người gửi" thông báo (xem lib.rs).
 notify-rust = "4.18"
-# Trình duyệt Lumina chạy nền: giữ cho macOS không đưa tiến trình vào App Nap (xem lumina-browser.rs).
+# Hiện banner cả khi Veyra đang đứng trước (xem notify.rs).
+objc2 = "0.6"
+# Trình duyệt Lumina chạy nền: giữ cho macOS không đưa tiến trình vào App Nap (xem personal_browser.rs).
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject"] }
-# Menu with the Edit entries (cut, copy, paste…): without it Cmd+C / Cmd+V do nothing in the browser window.
-muda = { version = "0.22", default-features = false }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

@@ -27,8 +27,6 @@ import {
   isModelReady,
   modelOption,
   pollChat,
-  SECRET_NAMES,
-  sessionKey,
   startChat,
   useAi,
 } from '@/features/ai/aiCli';
@@ -52,6 +50,9 @@ import { ThinkingDots, TurnSteps } from '@/features/chat/TurnSteps';
 import { TypedAnswer } from '@/features/chat/TypedAnswer';
 import { asksToCompose, asksToSendNow, commands, parseCommand, parseMention } from '@/features/chat/ai-commands';
 import { removeChat, searchChats } from '@/features/chat/ai-history';
+import { CHATS_KEY, loadSharedChats, parseChats, readDiskChats, writeDiskChats } from '@/features/chat/ai-chat-store';
+import { MentionCard, MentionTag } from '@/features/chat/MentionProfile';
+import type { MentionInfo } from '@/features/chat/mention-profile';
 import { composerDraft, draftSession, moveComposerDraft } from '@/features/chat/ai-draft';
 import { googleChat } from '@/features/chat/googleChat';
 import { agentReplyText } from '@/features/inbox/RichMessageText';
@@ -196,8 +197,7 @@ function storage(key: string) {
 
 function load(key: string): Chat[] {
   try {
-    const data = JSON.parse(storage(key).getItem(key) ?? '[]');
-    return Array.isArray(data) ? data.filter((item) => item?.id && Array.isArray(item.turns) && item.turns.length) : [];
+    return key === CHATS_KEY ? loadSharedChats<Chat>(localStorage) : parseChats<Chat>(storage(key).getItem(key));
   } catch {
     return [];
   }
@@ -307,16 +307,9 @@ function TurnQr({
 }
 
 export default function AIWorkspace(props: StartProps) {
-  const ai = useAi();
-  const option = modelOption(ai.model);
-  const secret = option && SECRET_NAMES[option.provider];
-  const identity = secret && (ai.secretSources[secret] === 'env' ? 'env' : ai.keyIds[secret]?.[0]);
-  const account = getBrowserGoogleKey()
-    ? 'web.' + googleSessionId()
-    : option
-      ? JSON.stringify([sessionKey(option.provider), identity])
-      : 'offline';
-  return <Workspace {...props} key={account} storageKey={'lumina.ai.chats.v1.' + account} />;
+  // Bản web tách theo người dùng Google; ứng dụng dùng chung một kho cho mọi model.
+  const key = getBrowserGoogleKey() ? CHATS_KEY + '.web.' + googleSessionId() : CHATS_KEY;
+  return <Workspace {...props} key={key} storageKey={key} />;
 }
 
 function activeMention(prefix: string, insertedAt: number) {
@@ -387,7 +380,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   const [sending, setSending] = useState(false);
   const processing = useRef(false);
   /** Câu đang xử lý đã được lấy khỏi ô nhập; `done` khi đã vào lịch sử chat. */
-  const taken = useRef<(Omit<Queued, 'key'> & { done?: boolean }) | null>(null);
+  const taken = useRef<(Omit<Queued, 'key'> & { done?: boolean; shown?: boolean }) | null>(null);
   function takeFiles(files: File[]) {
     const { accepted, refused } = pickFiles(files, staging.staged.filter(isImage).length);
     if (accepted.length) staging.add(accepted);
@@ -401,6 +394,16 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   const slash = /^\/\w*$/.test(prefix) && prefix === draft;
   const snapshot = useSyncExternalStore(subscribeSources, sourceSnapshot);
   const [chats, setChats] = useState(() => load(storageKey));
+  const [profile, setProfile] = useState<MentionInfo | null>(null);
+  // Lần mở đầu: lưu kho vừa gộp; máy chưa có gì thì lấy lại từ đĩa.
+  useEffect(() => {
+    if (storageKey !== CHATS_KEY) return;
+    if (chats.length) {
+      const json = JSON.stringify(chats);
+      localStorage.setItem(CHATS_KEY, json);
+      writeDiskChats(json);
+    } else void readDiskChats<Chat>().then((saved) => setChats((current) => (current.length ? current : saved)));
+  }, []);
   const chat = chats.find((chat) => chat.id === selected);
   const listing = !!mention || !!sourceId || hasAddressedDraft(chat);
   const sources = useMemo(() => (listing ? (snapshot?.() ?? []) : []), [snapshot, listing]);
@@ -495,7 +498,9 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   function save(next: Chat[]) {
     setChats(next);
     try {
-      storage(storageKey).setItem(storageKey, JSON.stringify(next));
+      const json = JSON.stringify(next);
+      storage(storageKey).setItem(storageKey, json);
+      if (storageKey === CHATS_KEY) writeDiskChats(json);
     } catch {
       setWarning('Không thể lưu lịch sử trên máy.');
     }
@@ -591,6 +596,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     const turn: Turn = {
       question,
       ...(reference && { reference }),
+      ...(source && { targetId: source.id }),
       answer,
       model,
       time: Date.now(),
@@ -619,11 +625,11 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
   }
   const aiTasks = () => work.tasks.filter((item) => item.ai && !item.done);
   /** Cập nhật một việc đã giao và ghi lại việc đang làm theo yêu cầu nào. */
-  function applyJob(task: Task, ai: AiJob, said: string, title = task.title) {
+  function applyJob(task: Task, ai: AiJob, said: string, title = task.title, source: Source | null = null) {
     saveWork({ ...work, tasks: work.tasks.map((item) => (item.id === task.id ? { ...item, ai, title } : item)) });
     if ('when' in ai && passedToday(ai.when.time, new Date())) markSent(task.id, new Date().toDateString());
     const { label, trigger } = info(ai);
-    answerAsWork(said, null, `Đã sửa công việc.\n${label}: ${trigger}\nYêu cầu hiện tại: ${ai.instruction}`, task.id);
+    answerAsWork(said, source, `Đã sửa công việc.\n${label}: ${trigger}\nYêu cầu hiện tại: ${ai.instruction}`, task.id);
   }
   const askWhich = (said: string, tasks: Task[]) =>
     answerAsWork(said, null, whichJob(tasks.map((task) => ({ ...info(task.ai!), title: task.title }))));
@@ -671,15 +677,23 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     return note;
   }
 
-  function handleExistingJob(job: AiJob, instruction: string, title: string, answerWith: (text: string) => void) {
+  function handleExistingJob(
+    job: AiJob,
+    instruction: string,
+    title: string,
+    source: Source | null,
+    answerWith: (text: string) => void,
+  ) {
     // Mỗi hội thoại chỉ một việc tự trả lời, để một tin không bị trả lời hai lần.
     const key = (item: AiJob) => (item.kind === 'reply' ? 'reply:' + item.to : JSON.stringify(item));
-    // Đã có việc cùng loại cho cùng người nhận: cập nhật việc đó, không tạo việc thứ hai.
+    // Cùng loại, cùng người nhận và cùng giờ: cập nhật việc đó. Khác giờ là một việc mới.
+    const slot = (item: AiJob) => ('when' in item ? JSON.stringify(item.when) : '');
     const same = aiTasks().filter(
-      (task) => task.ai!.kind === job.kind && 'to' in job && 'to' in task.ai! && task.ai.to === job.to,
+      (task) =>
+        task.ai!.kind === job.kind && 'to' in job && 'to' in task.ai! && task.ai.to === job.to && slot(task.ai!) === slot(job),
     );
     if (same.length === 1 && key(same[0]!.ai!) !== key(job)) {
-      applyJob(same[0]!, job, instruction, title);
+      applyJob(same[0]!, job, instruction, title, source);
       return true;
     }
     if (same.length > 1) {
@@ -722,7 +736,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     job = prepared.job;
     const { label, trigger, risky } = info(job);
     const summary = `${skill.title}\n${label}: ${trigger}\nPrompt:\n${skill.instruction}`;
-    if (handleExistingJob(job, instruction, skill.title, answerWith)) return;
+    if (handleExistingJob(job, instruction, skill.title, source, answerWith)) return;
     if (risky && !(await confirmDialog(`Giao AI làm, không hỏi lại trước mỗi lần gửi?\n\n${summary}`))) return;
     const task = {
       id: crypto.randomUUID(),
@@ -1221,6 +1235,7 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
       setWarning('');
       setProgress('Đang gửi…');
       files.forEach(() => staging.remove(0));
+      if (taken.current) taken.current.shown = true;
       setChats(next(''));
     }
     function saveReply() {
@@ -1851,6 +1866,11 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
               <Icon name="close" />
             </button>
           </header>
+          {profile && (
+            <div className="mb-3 border-b border-(--line) pb-4">
+              <MentionCard key={profile.id} info={profile} />
+            </div>
+          )}
           <h3 className="line-clamp-3 text-[15px]">{chat?.turns[0]?.question || 'Cuộc trò chuyện mới'}</h3>
           <p className={detailText}>{last?.model || option?.label || (google ? 'Gemini' : 'Chưa kết nối')}</p>
           <strong className="mt-3 border-t border-(--line) pt-5">Tiến độ</strong>
@@ -1863,7 +1883,24 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
     );
   }
 
+  /** Tin vừa gửi khi app còn đang hiểu yêu cầu: hiện ngay, không đợi xong mới thấy. */
+  function renderPending() {
+    const sent = taken.current;
+    if (!sent || sent.done || sent.shown || !progress) return null;
+    return (
+      <div className="flex flex-col gap-2 pt-4" ref={(node) => node?.scrollIntoView({ block: 'end' })}>
+        <div className={bubble + ' max-w-[82%] self-end bg-[#087fe5] text-white'}>{sent.text}</div>
+        <div className="flex items-center gap-2.5 self-start">
+          <img className="size-6 flex-none object-contain" src={agent.avatar} alt="" />
+          <ThinkingDots label={progress} />
+        </div>
+      </div>
+    );
+  }
+
   function renderConversation() {
+    const pending = renderPending();
+    if (!chat && pending) return <div className="flex-1 overflow-y-auto px-5">{pending}</div>;
     return !chat ? (
       <div className="mx-auto mt-auto mb-[30px] px-4 text-center">
         <img className="mx-auto block size-[88px] @max-[720px]:size-[68px]" src={agent.avatar} alt="" />
@@ -1888,7 +1925,14 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
               >
                 {reference && (
                   <>
-                    <strong>{reference}</strong>{' '}
+                    <MentionTag
+                      reference={reference}
+                      targetId={turn.targetId ?? null}
+                      onOpen={(info) => {
+                        setProfile(info);
+                        setDetails(true);
+                      }}
+                    />{' '}
                   </>
                 )}
                 {cmd && <strong>{cmd}</strong>}
@@ -1981,13 +2025,15 @@ function Workspace({ storageKey, initial, consume }: StartProps & { storageKey: 
             </article>
           );
         })}
+        {pending}
       </div>
     );
   }
 
   function renderSuggestions() {
     return (
-      !chat && (
+      !chat &&
+      !(taken.current && progress) && (
         <div className="mx-auto mt-[22px] mb-auto grid w-(--composer) flex-none grid-cols-3 gap-3 @max-[720px]:mt-4 @max-[720px]:grid-cols-1 @max-[720px]:gap-2">
           {suggestions.map(({ label, icon, hint, prompt }) => (
             <button

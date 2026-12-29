@@ -143,7 +143,7 @@ chat cache, with the same command names, keychain entries and data directories
 as before. Tauri keeps only what needs the native app: `notifications_message`
 (the desktop forwards `chat-notify` events to it), `logout_messenger` for
 removing a web view profile of the account manager, `open_service_profile` for
-web view windows, and the `lumina-browser` binary with its page scripts
+web view windows, and the in-window Messenger/Discord pages with their scripts
 (`desktop/src-tauri/src/browser-scripts`). The CLI owns the Facebook Playwright
 worker under `cli/workers/personal/facebook/` and its publishing configuration.
 The CLI worker setup supplies its runtime dependencies.

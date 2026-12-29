@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "app.luminaveyra.desktop",
   "build": {
-    "beforeDevCommand": "cargo build --manifest-path src-tauri/Cargo.toml --bin lumina-browser && node scripts/tauri-dev-server.mjs",
+    "beforeDevCommand": "node scripts/tauri-dev-server.mjs",
     "beforeBuildCommand": "pnpm run build",
     "devUrl": "http://127.0.0.1:5174",
     "frontendDist": "../dist"

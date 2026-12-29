@@ -70,6 +70,20 @@ function readDate(text: string, value: string, now: Date): Date | null {
   return addDays(now, (weekday - now.getDay() + 7) % 7);
 }
 
+const SOON =
+  // “chut” là gõ nhầm của “chúc”; chỗ chọn @người để lại hai khoảng trắng.
+  /\b(?:(\d{1,3})\s*(phut|gio|tieng)\s+nua(?:\s+thi|\s+hay)?|sau\s+(\d{1,3})\s*(phut|gio|tieng)(?:\s+nua)?)\s+(?:nhan|gui|chuc|chut|bao|nhac|hoi|noi|check|kiem tra|dang)\b/;
+
+/** “5 phút nữa gửi…”: một lần, tính từ bây giờ. */
+function soon(value: string, now: Date): When | null {
+  const match = SOON.exec(value);
+  if (!match) return null;
+  const unit = (match[2] ?? match[4]) === 'phut' ? 60_000 : 3_600_000;
+  const at = new Date(Math.ceil((now.getTime() + Number(match[1] ?? match[3]) * unit) / 60_000) * 60_000);
+  const time = [at.getHours(), at.getMinutes()].map((part) => String(part).padStart(2, '0')).join(':');
+  return { time, date: at.toDateString() };
+}
+
 /** Câu thường, để AI trả lời. `error`: muốn lên lịch nhưng chưa làm được. */
 export function parseSchedule(input: string, now: Date): Plan | null {
   // Gõ nhanh hay ra “6 giời”, và “sáng hàng nhắn…” (thiếu chữ “ngày”).
@@ -82,6 +96,8 @@ export function parseSchedule(input: string, now: Date): Plan | null {
       '$1 hằng ngày',
     );
   const value = fold(text);
+  const relative = soon(value, now);
+  if (relative) return relative;
   const asked = /\b(len lich|dat lich|hen gio|hen lich)\b/.test(value);
   // Có dấu thì phải đúng chữ: “mới sáng” không phải “mỗi sáng”.
   const daily =

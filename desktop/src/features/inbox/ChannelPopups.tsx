@@ -127,6 +127,7 @@ function ChannelPopupWindow({
   }
   const profile: Profile = {
     network: 'Facebook',
+    id: chat.threadId,
     name: chat.name,
     image: avatar,
     group,
@@ -284,6 +285,7 @@ function ChannelPopupWindow({
             <ProfileAvatar
               profile={{
                 network: 'Facebook',
+                ...(message.senderId && { id: message.senderId }),
                 memberOf: chat.name,
                 name: peer?.name || message.sender,
                 image: peer?.avatar,

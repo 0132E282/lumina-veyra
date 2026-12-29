@@ -23,6 +23,7 @@ export type Source = {
   name: string;
   owner: string;
   group: boolean;
+  avatar?: string;
   info: string;
   lines: string[];
   /** Mọi tin đã tải (lines chỉ giữ 10 tin cuối) cho Lumina AI đọc. */
@@ -75,7 +76,7 @@ type ZaloData = {
   accounts: { id: string; name: string | null }[];
   messages: ZaloChatMessage[];
   groups: { id: string; name: string | null }[];
-  threadProfiles: Record<string, { name?: string }>;
+  threadProfiles: Record<string, { name?: string; image?: string }>;
   friends: string[] | null;
 };
 export function inboxSources(zalo: ZaloData, channels: ChannelController[]) {
@@ -106,6 +107,7 @@ function zaloSources(zalo: ZaloData, account: string) {
       owner,
       group,
       name: name || (group ? 'Nhóm ' : 'Liên hệ ') + id,
+      ...(zalo.threadProfiles[key]?.image && { avatar: zalo.threadProfiles[key].image }),
       info: !group && friends.has(id) ? 'Bạn bè' : '',
       lines: [],
     };
@@ -161,6 +163,7 @@ function threadSource(
     id: JSON.stringify([controller.channel, account.backgroundId || account.id, thread.id]),
     owner: controller.label + ' · ' + (controller.channel === 'mail' ? account.id : account.name || account.id),
     name: thread.name,
+    ...(thread.avatar && { avatar: thread.avatar }),
     group: thread.mail ? thread.mail.senders.length > 1 : (thread.group ?? hasMultipleSenders(messages)),
     info: thread.mail ? [thread.mail.subject, ...thread.mail.senders].filter(Boolean).join(' · ') : '',
     lines: [],
@@ -237,6 +240,11 @@ export function findSources(
     if ((accountKey && row.accountKey !== accountKey) || (channel && channel !== row.channel)) continue;
     if (!matchesSourceCommand(row, command)) continue;
     const name = foldName(row.name);
+    // Dán “@ID” chép từ hồ sơ: tìm đúng người theo ID.
+    if (/^\d{6,}$/.test(query) && row.threadKey.endsWith(query)) {
+      first.push(row);
+      continue;
+    }
     if (name.startsWith(query)) first.push(row);
     else if (rest.length < 30 && (name.includes(query) || foldName(row.info).includes(query))) rest.push(row);
     if (first.length === 30) break;

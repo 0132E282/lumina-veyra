@@ -343,6 +343,12 @@ function conversationKey(message: Pick<Message, 'group' | 'threadId'>) {
   return `${message.group ? 'group' : 'user'}:${message.threadId}`;
 }
 const FRESH_MESSAGE_MS = 120_000;
+/** Thread pictures are only loaded for the account on screen. */
+function senderAvatar(account: string, key: string): Record<string, string> {
+  const { selectedAccount, threadProfiles } = modelStore.get();
+  const image = account === selectedAccount ? threadProfiles[key]?.image : null;
+  return image ? { avatar: image } : {};
+}
 let backgroundListening = false;
 function initBackground() {
   if (backgroundListening) return;
@@ -372,6 +378,7 @@ function initBackground() {
           eventId: message.id,
           sender: message.sender,
           text: message.text,
+          ...senderAvatar(account, key),
         }).catch(() => {});
       loadOtherAccounts(account);
     },

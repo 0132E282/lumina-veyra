@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { identity, identityPath } from './tauri-dev-identity.mjs';
 
@@ -24,11 +23,7 @@ function available() {
 // Chạy kèm CLI để app tự kết nối; CLI ghi phiên ra tệp và app đọc từ đó. Không in token ra terminal.
 function startCli() {
   const manifest = fileURLToPath(new URL('../../cli/Cargo.toml', import.meta.url));
-  // Sàn mua sắm mở bằng lumina-browser; `tauri dev` build nó trong target của app, không nằm cạnh CLI.
-  const target = process.env.CARGO_TARGET_DIR || fileURLToPath(new URL('../src-tauri/target', import.meta.url));
-  const browser = resolve(target, 'debug', process.platform === 'win32' ? 'lumina-browser.exe' : 'lumina-browser');
-  const env = { LUMINA_BROWSER_BINARY: browser, ...process.env };
-  const cli = spawn('cargo', ['run', '--quiet', '--manifest-path', manifest, '--bin', 'lumina', '--', 'serve-http'], { stdio: ['ignore', 'ignore', 'inherit'], env });
+  const cli = spawn('cargo', ['run', '--quiet', '--manifest-path', manifest, '--bin', 'lumina', '--', 'serve-http'], { stdio: ['ignore', 'ignore', 'inherit'] });
   cli.on('error', error => console.error(`Không chạy được Lumina CLI: ${error.message}`));
   process.on('exit', () => cli.kill());
   return cli;

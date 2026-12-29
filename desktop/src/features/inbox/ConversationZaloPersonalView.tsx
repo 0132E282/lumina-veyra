@@ -1322,6 +1322,7 @@ function InboxContent({
     const name = person?.name || chatMessage.sender || 'Thành viên';
     return {
       network: 'Zalo',
+      ...(id && { id }),
       name,
       gender: person?.gender,
       image: person?.image,
@@ -1356,6 +1357,7 @@ function InboxContent({
             if (person?.name && !list.has(mention.uid))
               list.set(mention.uid, {
                 network: 'Zalo',
+                id: mention.uid,
                 name: person.name,
                 image: person.image,
                 gender: person.gender,
@@ -1374,6 +1376,7 @@ function InboxContent({
     return current
       ? {
           network: 'Zalo',
+          id: current.threadId,
           ...(direct && { gender: threadProfiles['user:' + direct]?.gender }),
           scope: chatScope(backgroundId, aiThread),
           name: current.name,

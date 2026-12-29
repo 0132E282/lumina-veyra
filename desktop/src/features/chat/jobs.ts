@@ -23,10 +23,11 @@ export type AiJob = { instruction: string; description?: string } & (
 );
 
 /** Người nhận được gõ hoặc dán dạng chữ “@Tên · Kênh · Tài khoản” thay vì chọn từ danh sách @. */
-export function typedTarget<T extends { name: string; owner: string }>(text: string, rows: T[]) {
+export function typedTarget<T extends { name: string; owner: string; threadKey?: string }>(text: string, rows: T[]) {
   return (
     matchMention(text, rows, (row) => `@${row.name} · ${row.owner}`) ??
-    matchMention(text, rows, (row) => `@${row.name}`)
+    matchMention(text, rows, (row) => `@${row.name}`) ??
+    matchMention(text, rows, (row) => (row.threadKey ? '@' + row.threadKey.replace(/^(user|group):/, '') : '\u0000'))
   );
 }
 
@@ -73,21 +74,25 @@ export function followUp(said: string, turns: AskedTurn[]) {
   const confirm =
     /^(da |toi )?(da )?((bat|cap)( quyen)? )?(roi|xong|ok|oke|duoc|dong y)( roi)?( do| day| nhe| nha| ban)?$/.test(
       value,
-    ) || /^(toi )?(da )?(bat|cap)( quyen)? roi( do| day| nhe| nha)?$/.test(value);
+    ) || /^(toi )?(da )?(bat|cap)( quyen)? roi( do| day| nhe| nha)?$/.test(value) ||
+    /^(toi )?(da )?(set ?up|cai dat|cai)( xong| roi)?( roi)?( do| day| nhe| nha)?$/.test(value);
   const order =
     isRetry(said) ||
-    /^(hay )?(tu )?(thu lai|lam|tao|giao|len|dat|thiet lap)( luon)?( cong viec| viec| lich| nhiem vu)?( nay| do)?( cho (toi|minh))?( di| luon| nhe| nha)*$/.test(
+    /^(hay )?(tu )?(thu lai|(lam|tao|giao|len|dat|thiet lap)( lai)?)( luon)?( cong viec| viec| lich| nhiem vu)?( nay| do)?( cho (toi|minh))?( di| luon| nhe| nha)*$/.test(
       value,
     ) ||
     /^(cong viec|sao (toi )?khong thay( cong viec| viec| lich)?|(chu )?khong phai (la )?huong dan)$/.test(value);
   const detail = said.length <= 160 && /khong (bi )?(chung|trung)|moi ngay (1|mot) cau/.test(value);
   if (!confirm && !order && !detail) return null;
   const askedOf = (turn: AskedTurn) => turn.question.slice(turn.reference?.length ?? 0).trim();
+  // Đoạn hướng dẫn của AI được dán lại (“nhắn "tạo công việc"…”) không phải yêu cầu của người dùng.
+  const requests = turns.filter((turn) => !/["“]\s*tạo công việc/i.test(turn.question));
   const last = [...turns].reverse().find((turn) => turn.model === 'Công việc');
-  if (last?.answer.startsWith('Chưa giao được việc'))
-    return { asked: detail ? `${askedOf(last)}. ${said.trim()}` : askedOf(last), reference: last.reference };
-  if (!order) return null;
-  for (const turn of [...turns].reverse()) {
+  const failed = !!last?.answer.startsWith('Chưa giao được việc');
+  if (failed && requests.includes(last!))
+    return { asked: detail ? `${askedOf(last!)}. ${said.trim()}` : askedOf(last!), reference: last!.reference };
+  if (!order && !failed) return null;
+  for (const turn of [...requests].reverse()) {
     if (readIntent(askedOf(turn), !!turn.reference, new Date()))
       return { asked: askedOf(turn), reference: turn.reference };
   }
@@ -273,7 +278,7 @@ function scheduledIntent(
     return 'error' in plan ? { kind: 'error', error: plan.error } : { kind: 'check', when: plan, web: true };
   if (!post && !mail && !check && !hasTarget) {
     // Muốn gửi theo lịch mà chưa rõ người nhận: báo ngay, không để AI trả lời thay.
-    const wantsSend = /\b(lich|hen)\b/.test(value) && /\b(chuc|gui|nhan)\b/.test(value);
+    const wantsSend = /\b(lich|hen|nua)\b/.test(value) && /\b(chuc|chut|gui|nhan)\b/.test(value);
     if (wantsSend) return { kind: 'error', error: 'Chưa thấy người nhận: chọn người bằng @.' };
     return null;
   }

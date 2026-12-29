@@ -2,6 +2,8 @@ pub mod boundaries;
 mod ai_browser;
 mod cli_server;
 mod link_image;
+#[cfg(target_os = "macos")]
+mod personal_browser;
 mod side_browser;
 mod commands;
 pub mod ipc;
@@ -415,6 +417,8 @@ pub fn run() {
                 if let (true, Ok(scale)) = (_window.label() == "main", _window.scale_factor()) {
                     let size = size.to_logical::<f64>(scale);
                     side_browser::resize(size.width, size.height);
+                    #[cfg(target_os = "macos")]
+                    personal_browser::resize(size.width, size.height);
                 }
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
@@ -452,7 +456,12 @@ pub fn run() {
             everai_tts_get_request,
         ])
         .setup(|app| {
+            // Trước CLI: trình duyệt của Messenger/Discord nối vào đây.
+            #[cfg(target_os = "macos")]
+            personal_browser::start(app.handle().clone());
             cli_server::start();
+            #[cfg(target_os = "macos")]
+            notify::show_banners_in_foreground();
             #[cfg(all(target_os = "macos", debug_assertions))]
             {
                 if let Ok(id) = std::env::var("__CFBundleIdentifier") {
