@@ -107,10 +107,8 @@ impl ZaloHost {
             };
             if visible {
                 let _ = app.emit("zalo-event", value);
-            } else if let (Some(account), Some("message")) =
-                (account.as_ref(), value.get("type").and_then(Value::as_str))
-            {
-                let _ = app.emit("zalo-background", json!({"account": account, "message": value.get("message").cloned().unwrap_or(Value::Null)}));
+            } else if let Some(payload) = account.as_deref().and_then(|id| background_payload(id, &value)) {
+                let _ = app.emit("zalo-background", payload);
             }
         });
         Ok(Self {
@@ -122,6 +120,15 @@ impl ZaloHost {
     }
     fn emit(&self, value: Value) {
         (self.emit)(value);
+    }
+}
+
+/// Worker nền chỉ chuyển tin đến và ảnh xem trước của tin đó; mọi thứ khác ở lại worker.
+fn background_payload(account: &str, value: &Value) -> Option<Value> {
+    match value.get("type").and_then(Value::as_str)? {
+        "message" => Some(json!({"account": account, "message": value.get("message").cloned().unwrap_or(Value::Null)})),
+        "attachment_preview" => Some(json!({"account": account, "preview": value})),
+        _ => None,
     }
 }
 
@@ -2845,11 +2852,38 @@ pub fn zalo_send_file(
     height: Option<u32>,
     request_id: String,
     account: Option<String>,
+    more: Option<Vec<ExtraImage>>,
 ) -> Result<(), String> {
     let worker = state.pick_for(account.as_deref())?;
     zalo_send_file_impl(
         &worker, thread_id, group, filename, data, width, height, request_id,
+        more.unwrap_or_default(),
     )
+}
+
+/// Ảnh gửi kèm trong cùng một lần để Zalo gộp thành một cụm.
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+pub struct ExtraImage {
+    filename: String,
+    data: String,
+    width: Option<u32>,
+    height: Option<u32>,
+}
+
+/// Một cụm chỉ gồm ảnh PNG/JPG, tối đa 10 ảnh kể cả ảnh đầu; từng ảnh qua cùng kiểm tra như gửi lẻ.
+fn validate_batch(filename: &str, more: &[ExtraImage]) -> Result<(), String> {
+    let photo = |name: &str| {
+        let name = name.to_ascii_lowercase();
+        [".png", ".jpg", ".jpeg"].iter().any(|ext| name.ends_with(ext))
+    };
+    if more.is_empty() {
+        return Ok(());
+    }
+    if more.len() > 9 || !photo(filename) || more.iter().any(|item| !photo(&item.filename)) {
+        return Err("Chỉ gửi cụm tối đa 10 ảnh PNG hoặc JPG.".into());
+    }
+    more.iter()
+        .try_for_each(|item| validate_file(&item.filename, &item.data, item.width, item.height))
 }
 
 fn zalo_send_file_impl(
@@ -2861,6 +2895,7 @@ fn zalo_send_file_impl(
     width: Option<u32>,
     height: Option<u32>,
     request_id: String,
+    more: Vec<ExtraImage>,
 ) -> Result<(), String> {
     if thread_id.is_empty()
         || thread_id.len() > 128
@@ -2874,6 +2909,7 @@ fn zalo_send_file_impl(
         return Err("Hội thoại hoặc yêu cầu không hợp lệ.".into());
     }
     validate_file(&filename, &data, width, height)?;
+    validate_batch(&filename, &more)?;
     if !state
         .1
         .lock()
@@ -2919,13 +2955,29 @@ fn zalo_send_file_impl(
         }
         requests.insert(request_id.clone(), message);
     }
-    if writeln!(stdin, "{}", json!({"action":"send_file", "threadId":thread_id, "group":group, "filename":filename, "data":data, "width":width, "height":height, "requestId":request_id})).is_err() { if let Ok(mut requests) = state.6.lock() { requests.remove(&request_id); } return Err("Không rõ kết quả gửi; kiểm tra Zalo trước khi thử lại.".into()); }
+    if writeln!(stdin, "{}", json!({"action":"send_file", "threadId":thread_id, "group":group, "filename":filename, "data":data, "width":width, "height":height, "requestId":request_id, "more":more})).is_err() { if let Ok(mut requests) = state.6.lock() { requests.remove(&request_id); } return Err("Không rõ kết quả gửi; kiểm tra Zalo trước khi thử lại.".into()); }
     Ok(())
 }
 
 #[cfg(test)]
 mod file_tests {
     use super::*;
+    #[test]
+    fn batches_accept_only_a_few_photos() {
+        let png = STANDARD.encode(b"\x89PNG\r\n\x1a\nrest");
+        let image = |name: &str| ExtraImage { filename: name.into(), data: png.clone(), width: Some(1), height: Some(1) };
+        assert!(validate_batch("a.png", &[image("b.png")]).is_ok());
+        assert!(validate_batch("a.pdf", &[image("b.png")]).is_err());
+        assert!(validate_batch("a.png", &[image("b.pdf")]).is_err());
+        assert!(validate_batch("a.png", &vec![image("b.png"); 10]).is_err());
+    }
+    #[test]
+    fn background_accounts_forward_messages_and_image_previews_only() {
+        let preview = json!({"type":"attachment_preview", "messageId":"1", "image":"data:image/png;base64,AA=="});
+        assert_eq!(background_payload("7", &preview).unwrap()["preview"]["messageId"], "1");
+        assert!(background_payload("7", &json!({"type":"message", "message":{}})).is_some());
+        assert!(background_payload("7", &json!({"type":"qr"})).is_none());
+    }
     #[test]
     fn rejects_invalid_names_types_and_content() {
         let text = STANDARD.encode(b"hello");
@@ -3352,6 +3404,11 @@ impl LocalZaloService {
                     optional_u32("height")?,
                     text("requestId")?,
                     optional_text("account")?,
+                    args.get("more")
+                        .filter(|value| !value.is_null())
+                        .map(|value| serde_json::from_value(value.clone()))
+                        .transpose()
+                        .map_err(|_| invalid())?,
                 )?;
                 Ok(Value::Null)
             }

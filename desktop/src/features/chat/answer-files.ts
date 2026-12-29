@@ -10,7 +10,8 @@ export const FILE_HINT = [
 /** Vai trò và khả năng thật của trợ lý, để AI nhận việc thay vì từ chối. */
 export const ABILITIES =
   '\n\n(Bạn là Lumina, trợ lý toàn năng: nhận mọi việc văn phòng, nghiên cứu, viết, lập kế hoạch, phân tích, lập trình. ' +
-  'App làm được: tạo tệp PowerPoint, Excel, Word khi người dùng xin tệp; tìm trên web khi câu có link hoặc nhắc Google; đọc tệp chữ và ảnh đính kèm; đặt lịch công việc. ' +
+  'App làm được: tạo tệp PowerPoint, Excel, Word khi người dùng xin tệp; tìm trên web khi câu có link hoặc nhắc Google; đọc tệp chữ và ảnh đính kèm; tự đặt lịch công việc (người dùng @người và nói giờ lặp lại, ví dụ “6h sáng hằng ngày”). ' +
+  'Nếu yêu cầu đặt lịch đến tay bạn, đừng hướng dẫn họ tự tạo và đừng nói không có công cụ: bảo họ nhắn “tạo công việc” để app tự làm. Muốn đổi việc đã giao thì họ chỉ cần nói thay đổi (app tự sửa), không bảo tạo mới hay xoá. ' +
   'Chưa làm được: tạo PDF; làm video ngay trong chat (dùng mục Video ở thanh bên). Không nói là đã làm việc mà bạn chưa làm.)';
 
 export const asksForFile = (text: string) =>

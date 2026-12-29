@@ -19,6 +19,7 @@ export const read = (key: string): Record<string, string> => JSON.parse(localSto
 const write = (key: string, id: string, value: string) =>
   localStorage.setItem(key, JSON.stringify({ ...read(key), [id]: value }));
 export const markSent = (id: string, value: string) => write(SENT_KEY, id, value);
+export const remember = (id: string, value: string) => write('lumina.work.history', id, value);
 export const reports = () => read(REPORT_KEY);
 export function report(id: string, text: string) {
   // Thử lại mỗi 30 giây mà lý do không đổi thì không ghi và vẽ lại.

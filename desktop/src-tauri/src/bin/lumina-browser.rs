@@ -100,6 +100,8 @@ struct Config {
     hosts: Vec<String>,
     script: String,
     headless: bool,
+    /// Page height while hidden.
+    height: f64,
 }
 
 struct Profile {
@@ -165,7 +167,8 @@ fn read_config(line: &str) -> Option<Config> {
     let headless = match value["mode"].as_str()? { "headless" => true, "headed" => false, _ => return None };
     let script = match &value["script"] { Value::Null => String::new(), Value::String(script) => script.clone(), _ => return None };
     if hosts.is_empty() || !host_allowed(&url, &hosts) { return None; }
-    Some(Config { url, hosts, script, headless })
+    let height = value["height"].as_f64().unwrap_or(900.0).clamp(480.0, 8000.0);
+    Some(Config { url, hosts, script, headless, height })
 }
 
 /// Separate web data stores need macOS 14 (other systems always support them); without them accounts would share cookies, so it is refused.
@@ -346,8 +349,9 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
     let proxy = event_loop.create_proxy();
     // A hidden window has no screen size, so it gets a desktop-sized page; otherwise the chat list layout collapses.
     let window = WindowBuilder::new().with_title(format!("Lumina · {}", profile.label)).with_visible(!config.headless)
-        .with_inner_size(WindowSize::new(1280.0, 900.0)).with_min_inner_size(WindowSize::new(640.0, 480.0)).build(&event_loop).map_err(|_| "browser")?;
+        .with_inner_size(WindowSize::new(1280.0, if config.headless { config.height } else { 900.0 })).with_min_inner_size(WindowSize::new(640.0, 480.0)).build(&event_loop).map_err(|_| "browser")?;
     let surface = surface_of(&window);
+    let hidden_height = config.height;
 
     let toolbar_proxy = proxy.clone();
     let page_proxy = proxy.clone();
@@ -535,6 +539,7 @@ fn run(profile: Profile, config: Config) -> Result<(), &'static str> {
                 UserEvent::Focus => { window.set_visible(true); window.set_minimized(false); window.set_focus(); }
                 UserEvent::Hide => {
                     window.set_visible(false);
+                    window.set_inner_size(WindowSize::new(1280.0, hidden_height));
                     #[cfg(target_os = "macos")]
                     {
                         use tao::platform::macos::{ActivationPolicy, EventLoopWindowTargetExtMacOS};

@@ -17,6 +17,10 @@ export function parseCommand(input: string) {
 export const asksToCompose = (text: string) =>
   /^\s*(hãy |giúp tôi |giúp mình )?(nhắn|gửi|soạn|viết|trả lời|rep)(?!\p{L})/iu.test(text.normalize('NFC'));
 
+/** Ra lệnh gửi (“nhắn…”, “gửi…”, “trả lời…”) thì soạn xong hỏi gửi ngay; “soạn”, “viết” chỉ để bản nháp. */
+export const asksToSendNow = (text: string) =>
+  /^\s*(hãy |giúp tôi |giúp mình )?(nhắn|gửi|trả lời|rep)(?!\p{L})/iu.test(text.normalize('NFC'));
+
 export const foldName = (text: string) =>
   text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
 

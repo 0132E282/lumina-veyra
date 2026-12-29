@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -81,7 +81,9 @@ const providerFetch: typeof fetch = (input, options) => {
   if (url.pathname.endsWith('.wasm')) {
     if (url.origin !== 'https://chat.zalo.me') throw new Error('Unexpected sync origin');
     return fetch(input, {
-      ...options, redirect: 'error', signal: AbortSignal.timeout(15000),
+      ...options,
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
       integrity: 'sha256-xOUvPz1gGU/QuRTRPGXYmyZlZ4VOFxYntnfb0NK0Qx8=',
     });
   }
@@ -127,6 +129,19 @@ function stickerImage(content: Record<string, unknown>): ChatMessage['attachment
   return { kind: 'image', url, thumb: url, filename: '[Nhãn dán]', size: null, animation };
 }
 
+// Nhật ký chẩn đoán dùng chung cho worker: một tệp, giới hạn 64 KB, chỉ chủ máy đọc được.
+// Không ghi nội dung tin, người nhận hay địa chỉ.
+export function diagnostic(topic: string, line: string) {
+  const file = join(tmpdir(), 'lumina-zalo.log');
+  try {
+    const clean = line.replace(/https?:\/\/\S+/gi, '<url>').slice(0, 600);
+    const write = existsSync(file) && statSync(file).size > 65_536 ? writeFileSync : appendFileSync;
+    write(file, `${new Date().toISOString()} ${topic} ${clean}\n`, { mode: 0o600 });
+  } catch {
+    /* Không ghi được thì bỏ qua. */
+  }
+}
+
 // The native layer validates and downloads the preview. No CDN URL enters the UI.
 export async function resolveSticker(
   api: Pick<API, 'getStickersDetail'>,
@@ -135,7 +150,10 @@ export async function resolveSticker(
 ): Promise<ChatMessage> {
   const content = stickerContent(raw);
   const id = Number(stableId(content.stickerId ?? content.sticker_id ?? content.id));
-  if (!id || !Number.isSafeInteger(id) || message.attachment?.animation) return message;
+  if (!id || !Number.isSafeInteger(id) || message.attachment?.animation) {
+    if (!message.attachment) diagnostic('sticker', `no-id keys=${Object.keys(content).join(',')} raw=${typeof raw}`);
+    return message;
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const details = await Promise.race([
@@ -146,8 +164,12 @@ export async function resolveSticker(
     ]);
     const detail = details.find((item) => Number(item.id) === id);
     const attachment = detail && stickerImage(detail);
+    // Chỉ ghi khi không lấy được ảnh.
+    if (!attachment)
+      diagnostic('sticker', `details=${details.length} keys=${detail ? Object.keys(detail).join(',') : ''}`);
     if (attachment) return { ...message, unsupported: false, kind: 'image', attachment };
-  } catch {
+  } catch (error) {
+    diagnostic('sticker', error instanceof Error ? `failed ${error.name} ${error.message}` : 'timeout');
     /* Keep the message even if the catalogue is offline. */
   } finally {
     clearTimeout(timer);
@@ -244,22 +266,19 @@ export function normalizeMessage(message: Message, groupId?: string): ChatMessag
                 .map(([key, item]) => [key.slice(0, 40), shape(item, depth + 1)]),
             )
           : typeof value === 'string'
-            ? /https?:/i.test(value)
-              ? '<url>'
-              : value.slice(0, 120)
+            ? `<chuỗi ${value.length}>`
             : typeof value === 'number' || typeof value === 'boolean'
               ? value
               : Array.isArray(value)
                 ? `<array ${value.length}>`
                 : null;
-      appendFileSync(
-        join(tmpdir(), 'lumina-zalo-unsupported.log'),
+      diagnostic(
+        'unsupported',
         JSON.stringify({
-          at: new Date().toISOString(),
           msgType: String(data.msgType).slice(0, 60),
           ...(callText ? { call: true } : {}),
           content: shape(data.content),
-        }) + '\n',
+        }),
       );
     } catch {
       /* chỉ để chẩn đoán */
@@ -296,16 +315,34 @@ export function normalizeMessage(message: Message, groupId?: string): ChatMessag
   if (!text || Buffer.byteLength(text, 'utf8') > 100000) return null;
   // Offsets are meaningful only while the displayed text is the provider's exact text.
   const rawMentions = (data as { mentions?: unknown }).mentions;
-  const mentions = (groupId !== undefined || message.type === ThreadType.Group) && typeof data.content === 'string' && text === data.content && Array.isArray(rawMentions)
-    ? rawMentions.slice(0, 100).flatMap((entry: unknown) => {
-        if (!entry || typeof entry !== 'object') return [];
-        const { uid, pos, len, type } = entry as Record<string, unknown>;
-        if (typeof uid !== 'string' || !/^[1-9]\d{0,127}$/.test(uid) || type !== 0 || !Number.isSafeInteger(pos) || !Number.isSafeInteger(len)) return [];
-        const start = pos as number, length = len as number;
-        if (start < 0 || length <= 1 || start + length > text.length || !text.slice(start, start + length).startsWith('@')) return [];
-        return [{ uid, pos: start, len: length }];
-      })
-    : [];
+  const mentions =
+    (groupId !== undefined || message.type === ThreadType.Group) &&
+    typeof data.content === 'string' &&
+    text === data.content &&
+    Array.isArray(rawMentions)
+      ? rawMentions.slice(0, 100).flatMap((entry: unknown) => {
+          if (!entry || typeof entry !== 'object') return [];
+          const { uid, pos, len, type } = entry as Record<string, unknown>;
+          if (
+            typeof uid !== 'string' ||
+            !/^[1-9]\d{0,127}$/.test(uid) ||
+            type !== 0 ||
+            !Number.isSafeInteger(pos) ||
+            !Number.isSafeInteger(len)
+          )
+            return [];
+          const start = pos as number,
+            length = len as number;
+          if (
+            start < 0 ||
+            length <= 1 ||
+            start + length > text.length ||
+            !text.slice(start, start + length).startsWith('@')
+          )
+            return [];
+          return [{ uid, pos: start, len: length }];
+        })
+      : [];
   const senderId = typeof data.uidFrom === 'string' && /^\d{1,128}$/.test(data.uidFrom) ? data.uidFrom : null;
   let attachment =
     groupId === undefined && data.msgType === 'chat.sticker' ? stickerImage(stickerContent(data.content)) : undefined;
@@ -627,7 +664,11 @@ export class ZaloAdapter {
       const normalized = normalizeMessage(message);
       if (!normalized) return;
       const quote = this.rememberQuote(message, normalized);
-      const item = { ...normalized, ...(historical ? { historical: true } : {}), ...(quote ? { quotable: true, quote } : {}) };
+      const item = {
+        ...normalized,
+        ...(historical ? { historical: true } : {}),
+        ...(quote ? { quotable: true, quote } : {}),
+      };
       if (message.data.msgType === 'chat.sticker' && !item.attachment?.animation) {
         void resolveSticker(api, message.data.content, item).then((result) => {
           if (active()) onMessage(result);
@@ -643,7 +684,7 @@ export class ZaloAdapter {
     api.listener.on('message', (message) => receive(message, false));
 
     // Each stream has its own cursor. Wait for the listener handshake before asking for history.
-    const streams = new Map<ThreadType, {cursor: string | null; pages: number}>();
+    const streams = new Map<ThreadType, { cursor: string | null; pages: number }>();
     const seen = new Set<string>();
     let ready = false;
     let count = 0;
@@ -670,7 +711,7 @@ export class ZaloAdapter {
       partial = false;
       seen.clear();
       this.onHistory?.('loading', 0);
-      for (const type of [ThreadType.User, ThreadType.Group]) streams.set(type, {cursor:null, pages:0});
+      for (const type of [ThreadType.User, ThreadType.Group]) streams.set(type, { cursor: null, pages: 0 });
       timer = setTimeout(() => {
         for (const type of streams.keys()) finish(type, true);
       }, 30000);
@@ -986,9 +1027,14 @@ export class ZaloAdapter {
       onProgress: (event) => {
         if (!active()) return;
         if (event.type === 'messages') progress('loading', event.messages);
-        else if (event.type === 'device_status' && event.status === SyncDeviceStatus.WaitingConfirm) progress('waiting', 0);
-        else if (event.type === 'conversations' || (event.type === 'device_status' &&
-          (event.status === SyncDeviceStatus.Confirmed || event.status === SyncDeviceStatus.BypassConfirmed))) progress('loading', 0);
+        else if (event.type === 'device_status' && event.status === SyncDeviceStatus.WaitingConfirm)
+          progress('waiting', 0);
+        else if (
+          event.type === 'conversations' ||
+          (event.type === 'device_status' &&
+            (event.status === SyncDeviceStatus.Confirmed || event.status === SyncDeviceStatus.BypassConfirmed))
+        )
+          progress('loading', 0);
       },
     });
     if (!active()) throw new Error('Session changed');
@@ -997,19 +1043,48 @@ export class ZaloAdapter {
     for (const conversation of result.conversations) {
       if (conversation.type !== ThreadType.User) continue;
       const threadId = stableId(conversation.threadId);
-      if (!threadId) { partial = true; continue; }
+      if (!threadId) {
+        partial = true;
+        continue;
+      }
       for (const message of conversation.messages) {
         const id = stableId(message.msgId);
         const senderId = stableId(message.uidFrom);
-        if (!id || !senderId || (senderId !== account && senderId !== threadId) ||
-            !Number.isSafeInteger(message.ts) || message.ts <= 0 || message.status === 1 || message.status === 2) {
+        if (
+          !id ||
+          !senderId ||
+          (senderId !== account && senderId !== threadId) ||
+          !Number.isSafeInteger(message.ts) ||
+          message.ts <= 0 ||
+          message.status === 1 ||
+          message.status === 2
+        ) {
           partial = true;
           continue;
         }
-        const labels: Record<number,string> = {31:'[Tin nhắn thoại]',32:'[Ảnh]',36:'[Nhãn dán]',44:'[Video]',46:'[Tệp]',49:'[Ảnh động]'};
+        const labels: Record<number, string> = {
+          31: '[Tin nhắn thoại]',
+          32: '[Ảnh]',
+          36: '[Nhãn dán]',
+          44: '[Video]',
+          46: '[Tệp]',
+          49: '[Ảnh động]',
+        };
         const text = message.msgType === 1 ? message.content : labels[message.msgType];
-        if (!text || typeof text !== 'string' || Buffer.byteLength(text) > 100000) { partial = true; continue; }
-        rows.push({id, threadId, group:false, sender:'', senderId, text, timestamp:String(message.ts), self:senderId === account});
+        if (!text || typeof text !== 'string' || Buffer.byteLength(text) > 100000) {
+          partial = true;
+          continue;
+        }
+        rows.push({
+          id,
+          threadId,
+          group: false,
+          sender: '',
+          senderId,
+          text,
+          timestamp: String(message.ts),
+          self: senderId === account,
+        });
       }
     }
     return { rows, partial };
@@ -1035,9 +1110,11 @@ export class ZaloAdapter {
       .filter((message): message is ChatMessage => message !== null)
       .slice(0, 50);
     const onProfiles = this.onThreadProfiles;
-    if (onProfiles) for (const message of messages) for (const mention of message.mentions ?? []) {
-      if (mention.uid !== api.getOwnId()) this.queueDirectProfile(api, generation, mention.uid, onProfiles);
-    }
+    if (onProfiles)
+      for (const message of messages)
+        for (const mention of message.mentions ?? []) {
+          if (mention.uid !== api.getOwnId()) this.queueDirectProfile(api, generation, mention.uid, onProfiles);
+        }
     return messages;
   }
 
@@ -1101,6 +1178,9 @@ export class ZaloAdapter {
     data: Buffer,
     width?: number,
     height?: number,
+    /** Ảnh gửi kèm trong cùng một lần: Zalo gộp thành một cụm. */
+    more: { filename: string; data: Buffer; width?: number; height?: number }[] = [],
+    onIds?: (ids: string[]) => void,
   ): Promise<string | null> {
     if (!this.api) throw new Error('Zalo session unavailable');
     if (/\.m4a$/i.test(filename)) {
@@ -1117,20 +1197,22 @@ export class ZaloAdapter {
       if (!stableId(result.msgId)) throw Error('Remote result unknown');
       return stableId(result.msgId);
     }
+    const photos = [{ filename, data, width, height }, ...more].map((item) => ({
+      data: item.data,
+      filename: item.filename as `${string}.${string}`,
+      metadata: { totalSize: item.data.length, width: item.width, height: item.height },
+    }));
     const result = await this.api.sendMessage(
       {
         msg: '',
-        attachments: {
-          data,
-          filename: filename as `${string}.${string}`,
-          metadata: { totalSize: data.length, width, height },
-        },
+        attachments: photos.length > 1 ? photos : photos[0]!,
       },
       threadId,
       group ? ThreadType.Group : ThreadType.User,
     );
     const id = result.attachment?.find((item) => item.msgId)?.msgId;
     if (!id) throw new Error('Remote result unknown');
+    onIds?.((result.attachment ?? []).map((item) => stableId(item.msgId) ?? ''));
     return stableId(id);
   }
 

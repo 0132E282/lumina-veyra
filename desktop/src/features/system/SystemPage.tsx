@@ -21,6 +21,7 @@ import {
   type SortKey,
   type SortState,
 } from '@/features/system/SystemInsights';
+import { StoragePanel } from '@/features/system/StoragePanel';
 import { isTauri } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -29,11 +30,12 @@ const cardHead =
   'flex items-start justify-between gap-4 max-[720px]:flex-col [&>button]:flex-none [&>div:first-child]:min-w-0 [&>div:first-child]:flex-[1_1_320px]';
 
 // Chỉ các tab có nguồn số liệu thật. Không có tab Năng lượng/Mạng vì chưa có nguồn đọc đáng tin cậy.
-type TabId = 'cpu' | 'memory' | 'disk';
+type TabId = 'cpu' | 'memory' | 'disk' | 'veyra';
 const TABS: { id: TabId; label: string; icon: 'bolt' | 'monitor' | 'file' }[] = [
   { id: 'cpu', label: 'CPU', icon: 'bolt' },
   { id: 'memory', label: 'Bộ nhớ', icon: 'monitor' },
   { id: 'disk', label: 'Ổ đĩa', icon: 'file' },
+  { id: 'veyra', label: 'Veyra AI', icon: 'file' },
 ];
 const TAB_KEY = 'lumina.system.tab';
 const HISTORY_POINTS = 60;
@@ -695,6 +697,9 @@ export function SystemPage() {
           <Panel id="memory" tab={tab}>
             {data ? <MemorySummary data={data} history={history} /> : loading}
             {tab === 'memory' ? processes : null}
+          </Panel>
+          <Panel id="veyra" tab={tab}>
+            <StoragePanel active={tab === 'veyra'} />
           </Panel>
           <Panel id="disk" tab={tab}>
             {data ? (

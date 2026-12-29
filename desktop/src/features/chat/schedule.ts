@@ -69,7 +69,15 @@ function readDate(text: string, value: string, now: Date): Date | undefined {
 
 /** undefined: câu thường, để AI trả lời. `error`: muốn lên lịch nhưng chưa làm được. */
 export function parseSchedule(input: string, now: Date): Plan | undefined {
-  const text = input.normalize('NFC').toLowerCase();
+  // Gõ nhanh hay ra “6 giời”, và “sáng hàng nhắn…” (thiếu chữ “ngày”).
+  const text = input
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/(\d\s*)giời(?!\p{L})/gu, '$1giờ')
+    .replace(
+      /(?<!\p{L})(sáng|trưa|chiều|tối|đêm) (hàng|hằng)(?= (nhắn|gửi|chúc|báo|nhắc|check|đăng|kiểm)(?!\p{L}))/gu,
+      '$1 hằng ngày',
+    );
   const value = fold(text);
   const asked = /\b(len lich|dat lich|hen gio|hen lich)\b/.test(value);
   // Có dấu thì phải đúng chữ: “mới sáng” không phải “mỗi sáng”.

@@ -178,6 +178,11 @@ fn read_output(key: Key, generation: u64, output: std::process::ChildStdout, rea
 }
 
 /// Starts the browser for the account and returns once it reports it is up. Blocking: call it off the async runtime.
+/// Discord only renders the channel rows inside its viewport, so its hidden page is made tall enough to hold a long server list.
+fn hidden_height(channel: &str) -> u32 {
+    if channel.contains("discord") { 4000 } else { 900 }
+}
+
 pub fn start(launch: &Launch, handler: Handler) -> Result<(), String> {
     let key = key_of(launch.channel, launch.slot);
     let dir = profile_dir(launch.channel, launch.slot)?;
@@ -192,7 +197,7 @@ pub fn start(launch: &Launch, handler: Handler) -> Result<(), String> {
         let _ = child.wait();
         return Err("Không kết nối được Trình duyệt Lumina.".into());
     };
-    let config = json!({ "url": launch.url, "hosts": launch.hosts, "script": launch.script, "mode": launch.mode.name() });
+    let config = json!({ "url": launch.url, "hosts": launch.hosts, "script": launch.script, "mode": launch.mode.name(), "height": hidden_height(launch.channel) });
     if writeln!(stdin, "{config}").is_err() {
         let _ = child.kill();
         let _ = child.wait();

@@ -179,6 +179,8 @@ export function ChatBubble({
       data-captioned={captioned || undefined}
       className={
         'group/row relative flex flex-nowrap items-end gap-2 ' +
+        // Rê chuột: phủ một lớp nền mỏng lên cả dòng, không đổi bố cục.
+        "before:pointer-events-none before:absolute before:-inset-x-2 before:-inset-y-px before:rounded-lg before:content-[''] hover:before:bg-[rgb(16_24_40/4%)] dark:hover:before:bg-[rgb(255_255_255/5%)] " +
         (own ? 'flex-row-reverse justify-start ' : '') +
         (own && last && hasStatus ? 'mb-[34px] ' : 'mb-0.5 has-[[data-visible]]:mb-[9px] ') +
         (first ? 'mt-3.5 first:mt-0' : '')

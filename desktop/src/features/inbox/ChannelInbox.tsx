@@ -1,3 +1,4 @@
+import { useFileSendStatus } from '@/features/inbox/FileSendStatus';
 import { makeVeyraThreadContext } from '@/features/agent/thread-context';
 import { ui } from '@/components/ui';
 import { useThreadAgentContext } from '@/features/agent/useThreadAgentContext';
@@ -140,6 +141,7 @@ export function ChannelInbox({
   panelRef.current = panel;
   const fileInput = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState('');
+  const fileStatus = useFileSendStatus();
   const [uploading, setUploading] = useState(false);
   const menu = useThreadMenu();
   const unread = filters?.unread;
@@ -344,11 +346,15 @@ export function ChannelInbox({
     const problems: string[] = [];
     try {
       for (const file of list) {
+        let finish: ((ok: boolean) => void) | undefined;
         try {
           await inspectFile(file);
-          if (!(await controller.sendFile(selected.accountId, selected.threadId, file)))
-            problems.push(`Không gửi được ${file.name}.`);
+          finish = fileStatus.track(selected.accountId + ':' + selected.threadId, file);
+          const ok = await controller.sendFile(selected.accountId, selected.threadId, file);
+          finish(ok);
+          if (!ok) problems.push(`Không gửi được ${file.name}.`);
         } catch (error) {
+          finish?.(false);
           problems.push(error instanceof Error ? error.message : `Không gửi được ${file.name}.`);
         }
       }
@@ -760,6 +766,7 @@ export function ChannelInbox({
               />
             ) : (
               <ConversationChatArea
+                tail={selected && fileStatus.view(selected.accountId + ':' + selected.threadId)}
                 backgroundId={backgroundId}
                 backgroundThread={current?.id}
                 reactionScope={

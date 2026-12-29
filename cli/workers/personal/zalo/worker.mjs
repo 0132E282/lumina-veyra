@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline';
-import { ZaloAdapter } from './dist/adapter.js';
+import { ZaloAdapter, diagnostic } from './dist/adapter.js';
 import { startConnection } from './protocol.mjs';
 import { createPhoneSync, phoneSyncErrorCode } from './phone-sync.mjs';
 
@@ -47,6 +47,14 @@ function bounded(promise, ms) {
     }),
   ]).finally(() => clearTimeout(timer));
 }
+// Lý do Zalo từ chối tệp (chỉ đuôi tệp, dung lượng và lỗi).
+function logSendError(request, error) {
+  const extension = String(request.filename).split('.').pop();
+  const bytes = Math.floor((String(request.data).length * 3) / 4);
+  const reason = `${error?.name} ${error?.code ?? ''} ${error?.message ?? error} ${error?.cause?.message ?? ''}`;
+  diagnostic('send', `${extension} ${bytes}B group=${request.group} ${reason}`);
+}
+
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 // Mỗi lệnh từ ứng dụng (một dòng JSON trên stdin) có một hàm xử lý riêng; lệnh lạ bị bỏ qua.
 const ACTIONS = {
@@ -111,6 +119,7 @@ const ACTIONS = {
       );
   },
   send_file(request) {
+    let messageIds;
     void adapter
       .sendFile(
         request.threadId,
@@ -119,15 +128,19 @@ const ACTIONS = {
         Buffer.from(request.data, 'base64'),
         request.width,
         request.height,
+        (request.more ?? []).map((item) => ({ ...item, data: Buffer.from(item.data, 'base64') })),
+        (ids) => (messageIds = ids),
       )
-      .then((messageId) => emit({ type: 'sent', requestId: request.requestId, messageId }))
-      .catch((error) =>
-        emit({
-          type: 'send_error',
-          requestId: request.requestId,
-          code: sendErrorCode(error),
-          message: 'Chưa xác định kết quả gửi. Kiểm tra Zalo trước khi thử lại.',
-        }),
+      .then((messageId) => emit({ type: 'sent', requestId: request.requestId, messageId, messageIds }))
+      .catch(
+        (error) =>
+          (logSendError(request, error), true) &&
+          emit({
+            type: 'send_error',
+            requestId: request.requestId,
+            code: sendErrorCode(error),
+            message: 'Chưa xác định kết quả gửi. Kiểm tra Zalo trước khi thử lại.',
+          }),
       );
   },
   group_history(request) {
@@ -179,7 +192,8 @@ const ACTIONS = {
       if (!result) return;
       const { rows, partial } = result;
       if (epoch !== sessionEpoch) return;
-      let batch = [], bytes = 0;
+      let batch = [],
+        bytes = 0;
       for (const row of rows) {
         const size = Buffer.byteLength(JSON.stringify(row));
         if (batch.length >= 50 || bytes + size > 1200000) {

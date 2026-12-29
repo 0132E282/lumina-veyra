@@ -1,3 +1,4 @@
+import { useFileSendStatus } from '@/features/inbox/FileSendStatus';
 import { ChannelOrderItem, useChannelOrder } from '@/features/inbox/channel-order';
 import { useTelegramController } from '@/features/telegram/useTelegramController';
 import { scopedZaloAttachment } from '@/features/inbox/zalo-attachment-scope';
@@ -44,6 +45,7 @@ import {
   type ChannelAccount,
 } from '@/features/inbox/channel';
 import {
+  batchPhotos,
   CHAT_ACCEPT,
   FILE_DROP_HINT,
   FILE_TYPES_HINT,
@@ -136,7 +138,12 @@ type Props = {
   friends: string[] | null;
   otherAccounts: Record<
     string,
-    { name: string | null; groups: { id: string; name: string | null }[]; messages: ZaloChatMessage[] }
+    {
+      name: string | null;
+      groups: { id: string; name: string | null }[];
+      messages: ZaloChatMessage[];
+      attachments?: Record<string, ChatAttachment>;
+    }
   >;
   onLoadAllAccounts: () => void;
   otherThreads: Record<string, 'loading' | 'done'>;
@@ -190,7 +197,14 @@ type Props = {
     automated?: boolean,
     expectedAccount?: string,
   ) => Promise<boolean>;
-  onSendFile: (thread: ThreadRef, file: File, width?: number, height?: number) => Promise<boolean>;
+  onSendFile: (
+    thread: ThreadRef,
+    file: File,
+    width?: number,
+    height?: number,
+    expectedAccount?: string,
+    more?: { file: File; width?: number; height?: number }[],
+  ) => Promise<boolean>;
 };
 const LOGOS: Record<Exclude<Channel, 'all'>, string> = {
   messenger: '/brand-icons/messenger.svg',
@@ -831,6 +845,7 @@ function InboxContent({
   const [externalCurrent, setExternalCurrent] = useState<ExternalCurrent | null>(null);
   const [drafts, setDrafts] = usePersistedDrafts('zalo:' + (selectedAccount ?? ''));
   const [fileError, setFileError] = useState('');
+  const fileStatus = useFileSendStatus();
   const fileInput = useRef<HTMLInputElement>(null);
   const zaloList = useRef<HTMLElement>(null);
   // Another account or filter is a different list: show it from its top.
@@ -1341,7 +1356,10 @@ function InboxContent({
     return Array.from(found);
   }, [conversation]);
   const attachmentFor = (message: ZaloChatMessage) =>
-    scopedZaloAttachment(attachments, ownerId, selectedAccount, `${keyOf(message)}:${message.id}`);
+    scopedZaloAttachment(attachments, ownerId, selectedAccount, `${keyOf(message)}:${message.id}`) ??
+    (ownerId && ownerId !== selectedAccount
+      ? otherAccounts[ownerId]?.attachments?.[`${keyOf(message)}:${message.id}`]
+      : undefined);
   const sharedImages = useMemo(
     () =>
       conversation
@@ -1352,14 +1370,14 @@ function InboxContent({
             (message.kind === 'image' || attachmentFor(message)?.kind === 'image'),
         )
         .map((message) => ({ ...message, attachment: attachmentFor(message) })),
-    [conversation, attachments, ownerId, selectedAccount],
+    [conversation, attachments, ownerId, selectedAccount, otherAccounts],
   );
   const sharedFiles = useMemo(
     () =>
       conversation
         .filter((message) => message.kind === 'file' || attachmentFor(message)?.kind === 'file')
         .map((message) => ({ ...message, attachment: attachmentFor(message) })),
-    [conversation, attachments, ownerId, selectedAccount],
+    [conversation, attachments, ownerId, selectedAccount, otherAccounts],
   );
   function insertText(text: string) {
     if (!current) return;
@@ -1383,12 +1401,17 @@ function InboxContent({
     setFileError('');
     const problems: string[] = [];
     try {
-      for (const file of sendable) {
+      for (const [file, ...more] of batchPhotos(sendable)) {
+        let finish: ((ok: boolean) => void)[] = [];
         try {
           const { width, height } = await inspectFile(file);
-          if (!(await onSendFile(current, file, width, height)))
-            problems.push('Không thể xác nhận gửi. Kiểm tra Zalo trước khi thử lại.');
+          const extra = await Promise.all(more.map(async (item) => ({ file: item, ...(await inspectFile(item)) })));
+          finish = [file, ...more].map((item) => fileStatus.track(selectedAccount + ':' + selected, item));
+          const ok = await onSendFile(current, file, width, height, undefined, extra);
+          finish.forEach((done) => done(ok));
+          if (!ok) problems.push('Không thể xác nhận gửi. Kiểm tra Zalo trước khi thử lại.');
         } catch (error) {
+          finish.forEach((done) => done(false));
           problems.push(error instanceof Error ? error.message : 'Không thể đọc tệp hoặc ảnh đã chọn.');
         }
       }
@@ -1931,6 +1954,7 @@ function InboxContent({
                 </div>
               )}
               <ConversationChatArea
+                tail={fileStatus.view(selectedAccount + ':' + selected)}
                 backgroundId={backgroundId}
                 backgroundThread={current ? selected : undefined}
                 reactionScope={

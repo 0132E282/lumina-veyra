@@ -27,6 +27,13 @@ export type Proc = {
   appName: string | null;
 };
 
+export type AppStorage = {
+  path: string;
+  entries: { name: string; bytes: number; files: number }[];
+  partial: boolean;
+};
+export const appStorage = () => requestLuminaCli('system_app_storage', {}) as Promise<AppStorage>;
+
 export type CleanupItem = { id: string; name: string; bytes: number; files: number; partial: boolean };
 export type CleanupGroup = {
   id: string;

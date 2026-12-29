@@ -24,8 +24,14 @@ const ACTIONS = {
 /** Câu có vẻ là giao việc lặp lại hoặc theo sự kiện thì mới hỏi AI, để câu thường không tốn thêm lượt. */
 export function looksLikeAutomation(text: string) {
   const value = text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
-  return /\b(khi|moi khi|hang (ngay|tuan|gio)|moi (ngay|sang|toi|tuan)|len lich|dat lich|hen gio|tu dong|dinh ky)\b/.test(
-    value,
+  // Có giờ cụ thể kèm việc cần làm cũng là giao việc, dù gõ thiếu chữ “hằng ngày”.
+  const timed =
+    /\b\d{1,2}\s*(h|gio|gioi|:\d\d)\b/.test(value) && /\b(nhan|gui|chuc|bao|nhac|check|kiem tra|dang)\b/.test(value);
+  return (
+    timed ||
+    /\b(khi|moi khi|hang (ngay|tuan|gio)|moi (ngay|sang|toi|tuan)|len lich|dat lich|hen gio|tu dong|dinh ky)\b/.test(
+      value,
+    )
   );
 }
 

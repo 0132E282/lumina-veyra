@@ -101,7 +101,17 @@ export function ZaloThreadRow({
               className="absolute -right-1 -bottom-1 rounded-full border-[1.5px] border-white bg-white leading-[0] shadow-[0_0_0_1px_rgb(16_24_40/10%)] [&_[data-avatar]]:size-[15px]! [&_[data-avatar]]:text-[8px]!"
               title={accountBadge.title}
             >
-              <ConversationAvatar key={accountBadge.avatarKey} name={accountBadge.name} image={accountBadge.image} />
+              {accountBadge.image ? (
+                <ConversationAvatar key={accountBadge.avatarKey} name={accountBadge.name} image={accountBadge.image} />
+              ) : (
+                // Tài khoản chưa có ảnh: dùng logo Zalo thay cho chữ cái.
+                <img
+                  className="block size-[15px] rounded-full object-contain"
+                  src="/brand-icons/zalo.png"
+                  alt=""
+                  draggable={false}
+                />
+              )}
             </span>
           )}
         </span>
@@ -139,7 +149,8 @@ export function ZaloThreadRow({
           >
             {item.last ? (
               <>
-                {item.last.self ? 'Bạn: ' : ''}
+                {/* Nhóm: cho biết ai vừa nhắn. Hội thoại riêng thì tên đã ở dòng trên. */}
+                {item.last.self ? 'Bạn: ' : item.last.group && item.last.sender ? item.last.sender + ': ' : ''}
                 {item.last.kind === 'file' && item.last.text === 'voice.m4a' ? (
                   <>
                     <Icon name="mic" size={14} /> Tin nhắn thoại

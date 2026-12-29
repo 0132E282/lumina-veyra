@@ -26,7 +26,17 @@ function jumpToMessage(id: string, fromId: string) {
 }
 
 // Body of one message of a ChannelController conversation: sanitized email HTML, or a photo and/or text.
-export function ChannelMessageBody({ message: messageItem, textFileCards = false, onDownloadFile, brightText = false }: { message: ChannelMessage; textFileCards?: boolean; onDownloadFile?: () => Promise<void>; brightText?: boolean }) {
+export function ChannelMessageBody({
+  message: messageItem,
+  textFileCards = false,
+  onDownloadFile,
+  brightText = false,
+}: {
+  message: ChannelMessage;
+  textFileCards?: boolean;
+  onDownloadFile?: () => Promise<void>;
+  brightText?: boolean;
+}) {
   if (messageItem.html)
     return (
       <div
@@ -54,7 +64,7 @@ export function ChannelMessageBody({ message: messageItem, textFileCards = false
         <ClickableImage
           className={
             messageItem.text.trim()
-              ? 'my-0.5 block h-auto w-full max-w-[min(420px,60vw)] rounded-[10px]'
+              ? 'my-0.5 block h-auto max-h-[350px] w-auto max-w-[min(420px,100%)] rounded-[10px]'
               : 'size-[84px] rounded-md object-cover group-data-[media]/row:block group-data-[media]/row:h-auto group-data-[media]/row:max-h-[420px] group-data-[media]/row:w-auto group-data-[media]/row:max-w-[min(320px,46vw)] group-data-[media]/row:rounded-lg group-data-[media]/row:border group-data-[media]/row:border-[rgb(16_24_40/8%)] group-data-[media]/row:shadow-[0_1px_3px_rgb(16_24_40/15%)]'
           }
           src={messageItem.image}
@@ -63,23 +73,22 @@ export function ChannelMessageBody({ message: messageItem, textFileCards = false
       )}
     </>
   );
-  const textBody = (
+  const textBody =
     (messageItem.text || (!messageItem.image && !messageItem.rich && !messageItem.files?.length)) &&
-        (messageItem.rich ? (
-          <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-            <RichMessageText text={quote?.body ?? messageItem.text} mentions={messageItem.mentions} />
-          </div>
-        ) : !messageItem.kind && !messageItem.embeds?.length ? (
-          <MessageLinks text={quote?.body ?? messageItem.text} />
-        ) : (
-          <p>
-            {messageItem.kind && !messageItem.image && (
-              <Icon name={messageItem.kind === 'image' ? 'media' : 'paperclip'} size={15} />
-            )}{' '}
-            {quote?.body ?? messageItem.text}
-          </p>
-        ))
-  );
+    (messageItem.rich ? (
+      <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <RichMessageText text={quote?.body ?? messageItem.text} mentions={messageItem.mentions} />
+      </div>
+    ) : !messageItem.kind && !messageItem.embeds?.length ? (
+      <MessageLinks text={quote?.body ?? messageItem.text} />
+    ) : (
+      <p>
+        {messageItem.kind && !messageItem.image && (
+          <Icon name={messageItem.kind === 'image' ? 'media' : 'paperclip'} size={15} />
+        )}{' '}
+        {quote?.body ?? messageItem.text}
+      </p>
+    ));
   return (
     <>
       {messageItem.reply && (
@@ -96,26 +105,35 @@ export function ChannelMessageBody({ message: messageItem, textFileCards = false
       {!messageItem.rich && pictures}
       {brightText && textBody ? (
         <div className="dark:text-[#f8fafc] dark:[&_p]:text-[#f8fafc]!">{textBody}</div>
-      ) : textBody}
-      {messageItem.rich && pictures}
-      {messageItem.files?.map((name, index) => textFileCards && /\.txt$/i.test(name) ? (
-        <TextFileCard key={index} name={name} size={messageItem.fileSizes?.[index] || 'Kích thước chưa rõ'} onDownload={index === 0 ? onDownloadFile : undefined} />
       ) : (
-        <div
-          key={index}
-          className="mt-1 flex max-w-[min(360px,100%)] items-center gap-2.5 rounded-lg border border-[#d0d5dd] bg-[#f9fafb] px-3 py-2 text-sm dark:border-(--line) dark:bg-(--raised)"
-        >
-          <FileTypeBadge name={name} compact />
-          <span className="grid min-w-0">
-            <span className="truncate font-medium" title={name}>
-              {name}
+        textBody
+      )}
+      {messageItem.rich && pictures}
+      {messageItem.files?.map((name, index) =>
+        textFileCards && /\.txt$/i.test(name) ? (
+          <TextFileCard
+            key={index}
+            name={name}
+            size={messageItem.fileSizes?.[index] || 'Kích thước chưa rõ'}
+            onDownload={index === 0 ? onDownloadFile : undefined}
+          />
+        ) : (
+          <div
+            key={index}
+            className="mt-1 flex max-w-[min(360px,100%)] items-center gap-2.5 rounded-lg border border-[#d0d5dd] bg-[#f9fafb] px-3 py-2 text-sm dark:border-(--line) dark:bg-(--raised)"
+          >
+            <FileTypeBadge name={name} compact />
+            <span className="grid min-w-0">
+              <span className="truncate font-medium" title={name}>
+                {name}
+              </span>
+              {messageItem.fileSizes?.[index] && (
+                <small className="text-xs text-[#667085] dark:text-[#9aa1ab]">{messageItem.fileSizes[index]}</small>
+              )}
             </span>
-            {messageItem.fileSizes?.[index] && (
-              <small className="text-xs text-[#667085] dark:text-[#9aa1ab]">{messageItem.fileSizes[index]}</small>
-            )}
-          </span>
-        </div>
-      ))}
+          </div>
+        ),
+      )}
       {!!messageItem.reactions?.length && (
         <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5" aria-label="Biểu cảm">
           {messageItem.reactions.map((reaction) => (

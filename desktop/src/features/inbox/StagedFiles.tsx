@@ -27,6 +27,14 @@ export function useStagedFiles(send: ((files: File[]) => void) | undefined, rese
   };
 }
 
+const KIND_COLOR: [RegExp, string][] = [
+  [/^PDF$/, '#d92d20'],
+  [/^(XLSX?|CSV)$/, '#039855'],
+  [/^(DOCX?|RTF)$/, '#1570ef'],
+  [/^PPTX?$/, '#e04f16'],
+  [/^(ZIP|RAR|7Z)$/, '#b54708'],
+];
+
 function Thumb({ file }: { file: File }) {
   const url = useMemo(() => (file.type.startsWith('image/') ? URL.createObjectURL(file) : null), [file]);
   useEffect(
@@ -35,11 +43,14 @@ function Thumb({ file }: { file: File }) {
     },
     [url],
   );
-  return url ? (
-    <img className="size-full object-cover" src={url} alt="" />
-  ) : (
-    <span className="grid size-full place-items-center text-[#667085]">
-      <Icon name="file" size={20} />
+  if (url) return <img className="size-full object-cover" src={url} alt="" />;
+  const extension = /\.([a-z0-9]{1,5})$/i.exec(file.name)?.[1]?.toUpperCase() ?? 'TỆP';
+  const color = KIND_COLOR.find(([pattern]) => pattern.test(extension))?.[1] ?? '#667085';
+  return (
+    <span className="flex size-full flex-col items-center justify-center gap-1 px-1.5" style={{ color }}>
+      <Icon name="file" size={30} />
+      <span className="text-[11px] leading-3 font-bold">{extension}</span>
+      <span className="w-full truncate text-center text-[10px] leading-3 text-[#475467]">{file.name}</span>
     </span>
   );
 }
@@ -52,15 +63,14 @@ export function StagedFilesBar({ files, onRemove }: { files: File[]; onRemove: (
       aria-label="Tệp đính kèm chờ gửi"
     >
       {files.map((file, index) => (
+        // Mọi tệp đều là ô vuông: ảnh hiện hình, tệp khác hiện biểu tượng theo loại và tên.
         <li
           key={`${file.name}:${file.size}:${index}`}
-          className="relative flex w-[132px] items-center gap-2 rounded-lg border border-(--line) bg-(--raised) p-1"
+          className="relative rounded-lg border border-(--line) bg-(--raised) p-1"
+          title={file.name}
         >
-          <span className="size-9 flex-none overflow-hidden rounded-md bg-white">
+          <span className="block size-24 overflow-hidden rounded-md bg-white">
             <Thumb file={file} />
-          </span>
-          <span className="min-w-0 truncate text-xs text-(--ink)" title={file.name}>
-            {file.name || 'Tệp'}
           </span>
           <button
             type="button"

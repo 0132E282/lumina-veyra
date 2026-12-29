@@ -105,6 +105,7 @@ fn command_names() -> &'static [&'static str] {
         "resources_snapshot",
         "resources_stop",
         "system_overview",
+        "system_app_storage",
         "project_store_list",
         "project_store_save",
         "project_store_remove",
@@ -463,6 +464,7 @@ fn allowed_zalo_args(command: &str, args: &Value) -> bool {
             "height",
             "requestId",
             "account",
+            "more",
         ],
         _ => return false,
     };
@@ -549,6 +551,14 @@ async fn dispatch_async(request: Request) -> Response {
             match resources::resources_stop(input.pid).await {
                 Ok(()) => response_ok(request_id, json!({})),
                 Err(message) => response_error(request_id, "CAPABILITY_UNAVAILABLE", message),
+            }
+        }
+        "system_app_storage"
+            if serde_json::from_value::<EmptyInput>(request.input.clone()).is_ok() =>
+        {
+            match system::app_storage().await {
+                Ok(storage) => response_serialized(request_id, storage),
+                Err(message) => response_error(request_id, "INTERNAL", message),
             }
         }
         "system_overview" => {
@@ -1630,5 +1640,14 @@ mod tests {
             response.error.expect("error").code,
             "CAPABILITY_UNAVAILABLE"
         );
+    }
+}
+
+#[cfg(test)]
+mod zalo_args_tests {
+    #[test]
+    fn a_photo_batch_is_an_accepted_argument() {
+        let args = serde_json::json!({"threadId":"1", "group":false, "filename":"a.png", "data":"", "width":1, "height":1, "requestId":"r", "more":[]});
+        assert!(super::allowed_zalo_args("zalo_send_file", &args));
     }
 }

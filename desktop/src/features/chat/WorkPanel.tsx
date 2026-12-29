@@ -22,8 +22,23 @@ const action =
   'flex cursor-pointer items-center gap-1 rounded-lg border border-(--line) bg-transparent px-3 py-1.5 text-xs text-(--ink)';
 const icon = 'cursor-pointer border-0 bg-transparent p-1 text-(--muted)';
 
-/** Sửa yêu cầu và giờ chạy của một việc đã giao. */
-function EditRules({ job, onSave, onCancel }: { job: AiJob; onSave: (next: AiJob) => void; onCancel: () => void }) {
+const field = 'rounded-lg border border-(--line) bg-(--surface) p-2 text-sm font-normal text-(--ink)';
+const fieldLabel = 'flex flex-col gap-1 text-sm font-semibold text-(--ink)';
+
+/** Sửa tên, mô tả, prompt và giờ chạy của một việc đã giao. */
+function EditRules({
+  task,
+  job,
+  onSave,
+  onCancel,
+}: {
+  task: { title: string };
+  job: AiJob;
+  onSave: (next: AiJob, title: string) => void;
+  onCancel: () => void;
+}) {
+  const [title, setTitle] = useState(task.title);
+  const [description, setDescription] = useState(job.description ?? '');
   const [instruction, setInstruction] = useState(job.instruction);
   const [time, setTime] = useState('when' in job ? job.when.time : '');
   const conditional = job.kind === 'reply' || job.kind === 'watch';
@@ -35,18 +50,37 @@ function EditRules({ job, onSave, onCancel }: { job: AiJob; onSave: (next: AiJob
         event.preventDefault();
         const text = instruction.trim().slice(0, 2000);
         if (!text || ('when' in job && !time)) return;
+        const name = title.trim().slice(0, 200) || text.split('\n')[0]!.slice(0, 200);
+        const base = { instruction: text, description: description.trim().slice(0, 300) };
         if (job.kind === 'reply' || job.kind === 'watch')
-          onSave({ ...job, instruction: text, keyword: keyword.trim().slice(0, 80) || undefined });
-        else onSave({ ...job, instruction: text, when: { ...job.when, time } });
+          onSave({ ...job, ...base, keyword: keyword.trim().slice(0, 80) || undefined }, name);
+        else onSave({ ...job, ...base, when: { ...job.when, time } }, name);
       }}
     >
-      <textarea
-        className="min-h-20 rounded-lg border border-(--line) bg-(--surface) p-2 text-sm text-(--ink)"
-        aria-label="Yêu cầu cho AI"
-        value={instruction}
-        maxLength={2000}
-        onChange={(event) => setInstruction(event.target.value)}
-      />
+      <label className={fieldLabel}>
+        Tiêu đề
+        <input className={field} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} />
+      </label>
+      <label className={fieldLabel}>
+        Mô tả
+        <input
+          className={field}
+          placeholder="Việc này làm gì"
+          value={description}
+          maxLength={300}
+          onChange={(event) => setDescription(event.target.value)}
+        />
+      </label>
+      <label className={fieldLabel}>
+        Prompt
+        <textarea
+          className={field + ' min-h-32'}
+          placeholder={'Mục tiêu: …\nCách làm: …\nTránh: …'}
+          value={instruction}
+          maxLength={2000}
+          onChange={(event) => setInstruction(event.target.value)}
+        />
+      </label>
       <div className="flex flex-wrap items-center gap-2">
         {conditional && (
           <input
@@ -134,6 +168,9 @@ export function WorkPanel({
                     </span>
                     <div className={'min-w-0 flex-1 [overflow-wrap:anywhere]' + (task.done ? ' opacity-55' : '')}>
                       <strong className="block text-[15px] leading-snug">{task.title}</strong>
+                      {task.ai.description && (
+                        <p className="m-0 mt-1 text-[13px] text-(--muted)">{task.ai.description}</p>
+                      )}
                       <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
                         <span className={chip}>{kind.label}</span>
                         <span className={chip}>{kind.trigger}</span>
@@ -178,14 +215,13 @@ export function WorkPanel({
                   </div>
                   {editing === task.id && (
                     <EditRules
+                      task={task}
                       job={task.ai}
                       onCancel={() => setEditing('')}
-                      onSave={(ai) => {
+                      onSave={(ai, title) => {
                         save({
                           ...work,
-                          tasks: work.tasks.map((item) =>
-                            item.id === task.id ? { ...item, ai, title: ai.instruction.slice(0, 200) } : item,
-                          ),
+                          tasks: work.tasks.map((item) => (item.id === task.id ? { ...item, ai, title } : item)),
                         });
                         setEditing('');
                       }}

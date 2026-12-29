@@ -58,6 +58,14 @@
     background: #f6f7fa;
     color: var(--ink);
   }
+  /* Một kiểu thanh cuộn mảnh cho toàn app; chỗ nào tự đặt riêng (ẩn thanh cuộn…) vẫn được ưu tiên. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #cfd5e1 transparent;
+  }
+  [data-theme='dark'] * {
+    scrollbar-color: #475467 transparent;
+  }
   button {
     font-size: 16px;
     line-height: 1.25;

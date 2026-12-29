@@ -7,8 +7,8 @@ const ROUTINE = /^(Suy nghĩ|Viết câu trả lời)$/;
 
 export function TurnSteps({ steps: all, running }: { steps: string[]; running: boolean }) {
   const steps = all.filter((step) => NAMED.test(step));
-  // Câu trả lời thường không cần kể “suy nghĩ, viết”: chỉ hiện khi có việc đáng xem hoặc đang chạy.
-  if (!steps.length || (!running && steps.every((step) => ROUTINE.test(step)))) return null;
+  // “Suy nghĩ, viết” không cần kể, kể cả lúc đang chạy (đã có ba chấm chờ): chỉ hiện khi có việc đáng xem.
+  if (!steps.length || steps.every((step) => ROUTINE.test(step))) return null;
   return (
     <details className="group mb-2.5 text-sm text-(--muted)" open={running || undefined}>
       <summary className="flex w-fit cursor-pointer list-none items-center gap-2 transition-colors hover:text-(--ink) [&::-webkit-details-marker]:hidden">
@@ -26,5 +26,20 @@ export function TurnSteps({ steps: all, running }: { steps: string[]; running: b
         ))}
       </ul>
     </details>
+  );
+}
+
+/** Ba chấm nhấp nhô trong lúc chờ câu trả lời. */
+export function ThinkingDots({ label }: { label: string }) {
+  return (
+    <span role="status" aria-label={label} className="inline-flex items-center gap-1.5 py-2">
+      {[0, 150, 300].map((delay) => (
+        <span
+          key={delay}
+          className="size-2 animate-bounce rounded-full bg-(--muted) motion-reduce:animate-pulse"
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </span>
   );
 }

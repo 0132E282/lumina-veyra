@@ -24,6 +24,8 @@ type Props<M extends ChatMessageBase> = {
   showSenderNames: boolean;
   renderAvatar: (message: M) => ReactNode;
   renderBody: (message: M) => ReactNode;
+  /** Hiện sau tin cuối, ví dụ tệp đang gửi. */
+  tail?: ReactNode;
   isMedia?: (message: M) => boolean;
   isCaptioned?: (message: M) => boolean;
   canReply: boolean;
@@ -52,6 +54,7 @@ export function ConversationChatArea<M extends ChatMessageBase>({
   showSenderNames,
   renderAvatar,
   renderBody,
+  tail,
   isMedia,
   isCaptioned,
   canReply,
@@ -104,6 +107,32 @@ export function ConversationChatArea<M extends ChatMessageBase>({
       last: !same(message, messages[index + 1]),
     }));
   }, [messages]);
+  // Ảnh cùng người gửi, sát giờ nhau (một lần gửi nhiều ảnh) hiện chung một khung lưới như Zalo.
+  const albums = (() => {
+    const photo = (message: (typeof messages)[number] | undefined) =>
+      !!message &&
+      message.kind === 'image' &&
+      !('sticker' in message && message.sticker) &&
+      !message.text.startsWith('[Nhãn dán') &&
+      (isMedia?.(message) ?? false) &&
+      !(isCaptioned?.(message) ?? false);
+    const runs = new Map<number, number>();
+    for (let start = 0; start < messages.length;) {
+      let end = start;
+      while (
+        photo(messages[start]) &&
+        photo(messages[end + 1]) &&
+        messages[end + 1]!.self === messages[start]!.self &&
+        messages[end + 1]!.senderId === messages[start]!.senderId &&
+        messages[end + 1]!.sender === messages[start]!.sender &&
+        Math.abs(toMs(messages[end + 1]!.timestamp) - toMs(messages[end]!.timestamp)) < 10_000
+      )
+        end++;
+      for (let at = start; at <= end; at++) runs.set(at, at === start ? end : -1);
+      start = end + 1;
+    }
+    return runs;
+  })();
   useLayoutEffect(() => {
     const element = pane.current;
     if (!element) return;
@@ -190,43 +219,57 @@ export function ConversationChatArea<M extends ChatMessageBase>({
               </p>
             )}
             {!empty &&
-              messages.map((messageItem, index) => (
-                <Fragment key={`${messageItem.id}-${index}`}>
-                  {(index === 0 ||
-                    new Date(toMs(messageItem.timestamp)).toDateString() !==
-                      new Date(toMs(messages[index - 1]?.timestamp ?? '')).toDateString()) &&
-                    toMs(messageItem.timestamp) > 0 && (
-                      <div className="mt-3.5 mb-2.5 flex justify-center">
-                        <span className="rounded-full bg-[rgb(102_112_133/35%)] px-3.5 py-[3px] text-xs text-white">
-                          {dayLabel(toMs(messageItem.timestamp))}
-                        </span>
-                      </div>
-                    )}
-                  <ChatBubble
-                    scope={scope}
-                    onPinNote={(message, anchor) => pinNote.current?.(message, anchor)}
-                    pinned={!!pins.length && pinned.has(entryId(messageItem))}
-                    reactionScope={reactionScope}
-                    message={messageItem}
-                    first={grouping[index]?.first ?? true}
-                    last={grouping[index]?.last ?? true}
-                    media={isMedia?.(messageItem) ?? false}
-                    captioned={isCaptioned?.(messageItem) ?? false}
-                    showSender={showSenderNames}
-                    avatar={renderAvatar(messageItem)}
-                    canReply={canReply}
-                    onReply={() => onReply(messageItem)}
-                    download={downloadOf?.(messageItem) ?? null}
-                    copy={copyOf(messageItem)}
-                    typeLabel={typeLabel(messageItem)}
-                    ownActions={ownActionsOf?.(messageItem) ?? null}
-                    reactions={reactionsOf?.(messageItem) ?? null}
-                    status={statusOf?.(messageItem) ?? null}
-                  >
-                    {renderBody(messageItem)}
-                  </ChatBubble>
-                </Fragment>
-              ))}
+              messages.map((messageItem, index) => {
+                const albumEnd = albums.get(index) ?? index;
+                // Ảnh đã nằm trong khung lưới của tin đầu cụm.
+                if (albumEnd < 0) return null;
+                return (
+                  <Fragment key={`${messageItem.id}-${index}`}>
+                    {(index === 0 ||
+                      new Date(toMs(messageItem.timestamp)).toDateString() !==
+                        new Date(toMs(messages[index - 1]?.timestamp ?? '')).toDateString()) &&
+                      toMs(messageItem.timestamp) > 0 && (
+                        <div className="mt-3.5 mb-2.5 flex justify-center">
+                          <span className="rounded-full bg-[rgb(102_112_133/35%)] px-3.5 py-[3px] text-xs text-white">
+                            {dayLabel(toMs(messageItem.timestamp))}
+                          </span>
+                        </div>
+                      )}
+                    <ChatBubble
+                      scope={scope}
+                      onPinNote={(message, anchor) => pinNote.current?.(message, anchor)}
+                      pinned={!!pins.length && pinned.has(entryId(messageItem))}
+                      reactionScope={reactionScope}
+                      message={messageItem}
+                      first={grouping[index]?.first ?? true}
+                      last={grouping[albumEnd]?.last ?? true}
+                      media={isMedia?.(messageItem) ?? false}
+                      captioned={isCaptioned?.(messageItem) ?? false}
+                      showSender={showSenderNames}
+                      avatar={renderAvatar(messageItem)}
+                      canReply={canReply}
+                      onReply={() => onReply(messageItem)}
+                      download={downloadOf?.(messageItem) ?? null}
+                      copy={copyOf(messageItem)}
+                      typeLabel={typeLabel(messageItem)}
+                      ownActions={ownActionsOf?.(messageItem) ?? null}
+                      reactions={reactionsOf?.(messageItem) ?? null}
+                      status={statusOf?.(messages[albumEnd]!) ?? null}
+                    >
+                      {albumEnd > index ? (
+                        <div className="grid grid-cols-2 gap-1 [&_img]:size-[min(180px,30vw)]! [&_img]:max-w-none! [&_img]:rounded-md! [&_img]:object-cover!">
+                          {messages.slice(index, albumEnd + 1).map((item) => (
+                            <div key={item.id}>{renderBody(item)}</div>
+                          ))}
+                        </div>
+                      ) : (
+                        renderBody(messageItem)
+                      )}
+                    </ChatBubble>
+                  </Fragment>
+                );
+              })}
+            {!empty && tail}
           </ChatAreaBoundary>
         </div>
       </div>

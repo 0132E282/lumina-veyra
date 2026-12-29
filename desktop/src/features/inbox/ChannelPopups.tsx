@@ -1,3 +1,4 @@
+import { useFileSendStatus } from '@/features/inbox/FileSendStatus';
 import { usePopupAgentFocus } from '@/features/inbox/usePopupAgentFocus';
 import { useThreadAgentContext } from '@/features/agent/useThreadAgentContext';
 import { makeVeyraThreadContext } from '@/features/agent/thread-context';
@@ -146,12 +147,18 @@ function ChannelPopupWindow({
   const move = useDraggableWindow(chat.key);
   const aiFocus = usePopupAgentFocus(move.windowProps.ref);
   useThreadAgentContext({
-    channel: controller.channel, accountId, threadId: chat.threadId, name: chat.name, messages,
-    popup: true, disabled: !aiFocus.active,
-    onUseReply: (text) => setDraft((previous) => previous ? `${previous}\n${text}` : text),
+    channel: controller.channel,
+    accountId,
+    threadId: chat.threadId,
+    name: chat.name,
+    messages,
+    popup: true,
+    disabled: !aiFocus.active,
+    onUseReply: (text) => setDraft((previous) => (previous ? `${previous}\n${text}` : text)),
   });
   const [sending, setSending] = useState(false);
   const [fileError, setFileError] = useState('');
+  const fileStatus = useFileSendStatus();
   const input = useRef<HTMLTextAreaElement>(null);
   const quote = useChatReply(chat.key, input, draft);
   const bytes = new TextEncoder().encode(quote.text).length;
@@ -184,11 +191,15 @@ function ChannelPopupWindow({
     const problems: string[] = [];
     try {
       for (const file of list) {
+        let finish: ((ok: boolean) => void) | undefined;
         try {
           await inspectFile(file);
-          if (!(await controller.sendFile(accountId, chat.threadId, file)))
-            problems.push(`Không gửi được ${file.name}.`);
+          finish = fileStatus.track(accountId + ':' + chat.threadId, file);
+          const ok = await controller.sendFile(accountId, chat.threadId, file);
+          finish(ok);
+          if (!ok) problems.push(`Không gửi được ${file.name}.`);
         } catch (error) {
+          finish?.(false);
           problems.push(error instanceof Error ? error.message : `Không gửi được ${file.name}.`);
         }
       }
@@ -218,7 +229,10 @@ function ChannelPopupWindow({
       className={dock.window}
       {...move.windowProps}
       aria-label={`${channelName(chat.channel)} · ${chat.name}`}
-      onFocusCapture={() => { aiFocus.activate(); markPopupSeen(chat.key); }}
+      onFocusCapture={() => {
+        aiFocus.activate();
+        markPopupSeen(chat.key);
+      }}
       {...drop.props}
     >
       {drop.over && (
@@ -255,6 +269,7 @@ function ChannelPopupWindow({
         </button>
       </header>
       <ConversationChatArea
+        tail={fileStatus.view(accountId + ':' + chat.threadId)}
         backgroundId={backgroundId}
         backgroundThread={chat.threadId}
         reactionScope={
@@ -302,7 +317,21 @@ function ChannelPopupWindow({
         }}
         renderBody={(message) => {
           const download = controller.fileDownload?.(accountId, chat.threadId, message);
-          return <ChannelMessageBody message={message} brightText={controller.channel === 'discord'} textFileCards onDownloadFile={download ? async () => { const path = await download(); showChatNotice(`Đã tải về: ${path}`); } : undefined} />;
+          return (
+            <ChannelMessageBody
+              message={message}
+              brightText={controller.channel === 'discord'}
+              textFileCards
+              onDownloadFile={
+                download
+                  ? async () => {
+                      const path = await download();
+                      showChatNotice(`Đã tải về: ${path}`);
+                    }
+                  : undefined
+              }
+            />
+          );
         }}
         canReply={!!sendable}
         onReply={quote.start}
@@ -317,7 +346,13 @@ function ChannelPopupWindow({
         </div>
       )}
       <ConversationChatInput
-        aiContext={makeVeyraThreadContext({ channel: controller.channel, accountId, threadId: chat.threadId, name: chat.name, messages })}
+        aiContext={makeVeyraThreadContext({
+          channel: controller.channel,
+          accountId,
+          threadId: chat.threadId,
+          name: chat.name,
+          messages,
+        })}
         media={() => messages.map((message) => message.image)}
         accountKey={backgroundId}
         threadKey={chat.threadId}

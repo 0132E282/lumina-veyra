@@ -171,7 +171,13 @@ type Model = {
   accountAvatars: Record<string, string>;
   otherAccounts: Record<
     string,
-    { name: string | null; groups: { id: string; name: string | null }[]; messages: Message[] }
+    {
+      name: string | null;
+      groups: { id: string; name: string | null }[];
+      messages: Message[];
+      /** Ảnh đã lưu của riêng tài khoản này. */
+      attachments?: Record<string, Attachment>;
+    }
   >;
   // "<account>|<u|g>:<thread>" -> trạng thái nạp riêng hội thoại của tài khoản khác.
   otherThreads: Record<string, 'loading' | 'done'>;
@@ -218,6 +224,8 @@ const pending = new Map<
   {
     message: Message;
     preview?: string;
+    /** Ảnh đi cùng cụm, theo đúng thứ tự gửi (sau ảnh đầu). */
+    morePreviews?: string[];
     textPreview?: { lines: string[]; truncated: boolean };
     owner?: string;
     fileSize?: number;
@@ -324,33 +332,35 @@ let backgroundListening = false;
 function initBackground() {
   if (backgroundListening) return;
   backgroundListening = true;
-  void listenToZaloBackground<{ account?: string; message?: Message }>(({ account, message }) => {
-    if (
-      typeof account !== 'string' ||
-      !/^\d{1,128}$/.test(account) ||
-      !message ||
-      typeof message !== 'object' ||
-      typeof message.threadId !== 'string' ||
-      (message.self && !message.historical) ||
-      isZaloSystemPlaceholder(message.text)
-    )
-      return;
-    const key = `${message.group ? 'group' : 'user'}:${message.threadId}`;
-    if (!message.historical) receiveLocalMessage(account + '|' + key, toMs(String(message.timestamp)));
-    if (
-      !message.historical &&
-      !!modelStore.get().selectedAccount &&
-      Date.now() - toMs(String(message.timestamp)) < FRESH_MESSAGE_MS &&
-      !chatMuted('zalo:' + account, key)
-    )
-      void invoke('notifications_message', {
-        accountId: 'zalo:' + account,
-        eventId: message.id,
-        sender: message.sender,
-        text: message.text,
-      }).catch(() => undefined);
-    loadOtherAccounts(account);
-  });
+  void listenToZaloBackground<{ account?: string; message?: Message; preview?: Record<string, unknown> }>(
+    ({ account, message, preview }) => {
+      if (typeof account !== 'string' || !/^\d{1,128}$/.test(account)) return;
+      if (preview) return receiveBackgroundImage(account, preview);
+      if (
+        !message ||
+        typeof message !== 'object' ||
+        typeof message.threadId !== 'string' ||
+        (message.self && !message.historical) ||
+        isZaloSystemPlaceholder(message.text)
+      )
+        return;
+      const key = `${message.group ? 'group' : 'user'}:${message.threadId}`;
+      if (!message.historical) receiveLocalMessage(account + '|' + key, toMs(String(message.timestamp)));
+      if (
+        !message.historical &&
+        !!modelStore.get().selectedAccount &&
+        Date.now() - toMs(String(message.timestamp)) < FRESH_MESSAGE_MS &&
+        !chatMuted('zalo:' + account, key)
+      )
+        void invoke('notifications_message', {
+          accountId: 'zalo:' + account,
+          eventId: message.id,
+          sender: message.sender,
+          text: message.text,
+        }).catch(() => undefined);
+      loadOtherAccounts(account);
+    },
+  );
 }
 function init() {
   initBackground();
@@ -795,6 +805,28 @@ function init() {
             },
           });
         }
+        // Ảnh còn lại trong cụm: giữ bản đã gửi theo đúng mã tin Zalo trả về.
+        const ids: unknown[] = Array.isArray(event.messageIds) ? event.messageIds : [];
+        const owner = modelStore.get().selectedAccount;
+        message.morePreviews?.forEach((preview, index) => {
+          const id = ids[index + 1];
+          if (!owner || typeof id !== 'string' || !/^\d{1,128}$/.test(id)) return;
+          const key = `${message.message.group ? 'group' : 'user'}:${message.message.threadId}:${id}`;
+          void savePreview(owner + ':' + key, preview);
+          update({
+            attachments: {
+              ...modelStore.get().attachments,
+              [key]: {
+                kind: 'image',
+                filename: 'Ảnh',
+                available: false,
+                size: null,
+                preview,
+                previewStatus: 'ready',
+              },
+            },
+          });
+        });
         if (message.textPreview && message.owner && message.owner === modelStore.get().selectedAccount) {
           const key = `${message.message.group ? 'group' : 'user'}:${message.message.threadId}:${event.messageId || message.message.id}`;
           const existing = modelStore.get().attachments[key];
@@ -1003,9 +1035,64 @@ function mergeOther(id: string, saved: CachedSnapshot) {
         name: saved.accountName ?? previous?.name ?? null,
         groups: saved.groups ?? previous?.groups ?? [],
         messages: mergeMessages(previous?.messages ?? [], saved.messages),
+        attachments: previous?.attachments,
       },
     },
   });
+  void hydrateOther(id, saved.messages);
+}
+const savedImage = (preview: string): Attachment => ({
+  kind: 'image',
+  filename: 'Ảnh Zalo',
+  size: null,
+  available: false,
+  preview,
+  previewStatus: 'ready',
+});
+function addOtherImages(id: string, images: Record<string, Attachment>) {
+  const account = modelStore.get().otherAccounts[id];
+  if (!account || !Object.keys(images).length) return;
+  update({
+    otherAccounts: {
+      ...modelStore.get().otherAccounts,
+      [id]: { ...account, attachments: { ...account.attachments, ...images } },
+    },
+  });
+}
+async function hydrateOther(id: string, messages: Message[]) {
+  const keys = messages
+    .filter((message) => message.kind === 'image')
+    .slice(-100)
+    .map((message) => `${message.group ? 'group' : 'user'}:${message.threadId}:${message.id}`);
+  if (!keys.length) return;
+  const found = await loadPreviews(keys.map((key) => id + ':' + key));
+  addOtherImages(
+    id,
+    Object.fromEntries(
+      keys.flatMap((key) => (found[id + ':' + key] ? [[key, savedImage(found[id + ':' + key]!)]] : [])),
+    ),
+  );
+}
+/** Ảnh tới khi tài khoản đang chạy nền: lưu theo đúng tài khoản để mở ra vẫn còn. */
+function receiveBackgroundImage(account: string, event: Record<string, unknown>) {
+  const { threadId, group, messageId, image } = event;
+  if (
+    typeof threadId !== 'string' ||
+    !/^\d{1,128}$/.test(threadId) ||
+    typeof group !== 'boolean' ||
+    typeof messageId !== 'string' ||
+    !/^\d{1,128}$/.test(messageId) ||
+    typeof image !== 'string' ||
+    image.length > 1_398_200 ||
+    !/^data:image\/(png|gif|jpeg|webp);base64,/.test(image)
+  )
+    return;
+  const key = `${group ? 'group' : 'user'}:${threadId}:${messageId}`;
+  void savePreview(account + ':' + key, image);
+  if (account !== modelStore.get().selectedAccount) return addOtherImages(account, { [key]: savedImage(image) });
+  // Người dùng vừa chuyển sang đúng tài khoản này.
+  const current = modelStore.get().attachments;
+  if (!current[key]?.preview) update({ attachments: { ...current, [key]: savedImage(image) } });
 }
 function refreshOtherAccounts() {
   const known = modelStore.get().accounts.map((accountInfo) => accountInfo.id);
@@ -1907,23 +1994,37 @@ export async function sendZaloFile(
   width?: number,
   height?: number,
   expectedAccount?: string,
+  /** Ảnh gửi kèm trong cùng một lần để Zalo gộp thành cụm. */
+  more: { file: File; width?: number; height?: number }[] = [],
 ): Promise<boolean> {
   touchUserActivity();
+  if (more.some((item) => !validChatFile(item.file))) return false;
   if (expectedAccount && modelStore.get().selectedAccount !== expectedAccount) return false;
   if (modelStore.get().status !== 'Đã kết nối · thử nghiệm' || modelStore.get().sending || !validChatFile(file))
     return false;
   const owner = modelStore.get().selectedAccount;
-  let data: string;
-  try {
-    data = await new Promise<string>((resolve, reject) => {
+  const read = (source: File) =>
+    new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('Không đọc được tệp.'));
       reader.onload = () =>
         typeof reader.result === 'string'
           ? resolve(reader.result.split(',')[1] ?? '')
           : reject(new Error('Không đọc được tệp.'));
-      reader.readAsDataURL(file);
+      reader.readAsDataURL(source);
     });
+  let data: string;
+  let extra: { filename: string; data: string; width: number | null; height: number | null }[];
+  try {
+    data = await read(file);
+    extra = await Promise.all(
+      more.map(async (item) => ({
+        filename: item.file.name,
+        data: await read(item.file),
+        width: item.width ?? null,
+        height: item.height ?? null,
+      })),
+    );
   } catch {
     update({ error: 'Không đọc được tệp đã chọn.' });
     return false;
@@ -1965,11 +2066,16 @@ export async function sendZaloFile(
           ? 'data:audio/mp4;base64,' + data
           : /\.gif$/i.test(file.name)
             ? 'data:image/gif;base64,' + data
-            : file.name === 'sticker.png'
-              ? 'data:image/png;base64,' + data
+            : // Ảnh tự gửi: giữ luôn bản đã gửi, không chờ Zalo trả ảnh về.
+              /\.(png|jpe?g)$/i.test(file.name)
+              ? `data:image/${/\.png$/i.test(file.name) ? 'png' : 'jpeg'};base64,` + data
               : undefined,
+      morePreviews: extra.map(
+        (item) => `data:image/${/\.png$/i.test(item.filename) ? 'png' : 'jpeg'};base64,` + item.data,
+      ),
     });
     void invoke('zalo_send_file', {
+      ...(extra.length ? { more: extra } : {}),
       threadId: thread.threadId,
       group: thread.group,
       filename: file.name,

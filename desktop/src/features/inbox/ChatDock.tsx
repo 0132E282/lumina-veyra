@@ -1,3 +1,4 @@
+import { useFileSendStatus } from '@/features/inbox/FileSendStatus';
 import { scopedZaloAttachment } from '@/features/inbox/zalo-attachment-scope';
 import { usePopupAgentFocus } from '@/features/inbox/usePopupAgentFocus';
 import { useThreadAgentContext } from '@/features/agent/useThreadAgentContext';
@@ -14,6 +15,7 @@ import { ProfileAvatar, type Profile } from '@/features/inbox/ProfileAvatar';
 import { ZaloMessageBody } from '@/features/inbox/ZaloMessageBody';
 import { isCaptionedImage } from '@/features/inbox/zalo-caption';
 import {
+  batchPhotos,
   CHAT_ACCEPT,
   FILE_DROP_HINT,
   FILE_TYPES_HINT,
@@ -116,8 +118,7 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
   const ownerId = chat.accountId;
   const backgroundId = ownerId ? 'zalo:' + ownerId : undefined;
   const connected =
-    online &&
-    !!ownerId && ownerId === selectedAccount && (chat.group || verifiedDirect.includes(chat.threadId));
+    online && !!ownerId && ownerId === selectedAccount && (chat.group || verifiedDirect.includes(chat.threadId));
   const groupLocked = !!chat.group && !!threadProfiles[`group:${chat.threadId}`]?.sendRestricted;
   const canCompose = connected && !groupLocked;
   const profile: Profile = {
@@ -136,17 +137,27 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
   const move = useDraggableWindow(chat.key);
   const aiFocus = usePopupAgentFocus(move.windowProps.ref);
   useThreadAgentContext({
-    channel: 'zalo', accountId: ownerId === selectedAccount ? ownerId : undefined,
-    threadId: (chat.group ? 'group:' : 'user:') + chat.threadId, name: chat.name, messages,
-    popup: true, disabled: !aiFocus.active,
-    onUseReply: (text) => setDraft((previous) => previous ? `${previous}\n${text}` : text),
+    channel: 'zalo',
+    accountId: ownerId === selectedAccount ? ownerId : undefined,
+    threadId: (chat.group ? 'group:' : 'user:') + chat.threadId,
+    name: chat.name,
+    messages,
+    popup: true,
+    disabled: !aiFocus.active,
+    onUseReply: (text) => setDraft((previous) => (previous ? `${previous}\n${text}` : text)),
   });
   const input = useRef<HTMLTextAreaElement>(null);
   const quote = useChatReply(chat.key, input, draft);
   const bytes = new TextEncoder().encode(quote.text).length;
   const attachmentFor = (id: string) =>
-    scopedZaloAttachment(attachments, ownerId, selectedAccount, `${chat.group ? 'group' : 'user'}:${chat.threadId}:${id}`);
+    scopedZaloAttachment(
+      attachments,
+      ownerId,
+      selectedAccount,
+      `${chat.group ? 'group' : 'user'}:${chat.threadId}:${id}`,
+    );
   const [fileError, setFileError] = useState('');
+  const fileStatus = useFileSendStatus();
   const [callNote, setCallNote] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   async function sendFiles(files: File[]) {
@@ -154,11 +165,17 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
     setFileError('');
     const { sendable, skipped } = planFiles(files);
     const problems: string[] = [];
-    for (const file of sendable) {
+    for (const [file, ...more] of batchPhotos(sendable)) {
+      let finish: ((ok: boolean) => void)[] = [];
       try {
         const { width, height } = await inspectFile(file);
-        if (!(await sendZaloFile(chat, file, width, height, ownerId))) problems.push('Không thể xác nhận gửi.');
+        const extra = await Promise.all(more.map(async (item) => ({ file: item, ...(await inspectFile(item)) })));
+        finish = [file, ...more].map((item) => fileStatus.track(chat.threadId, item));
+        const ok = await sendZaloFile(chat, file, width, height, ownerId, extra);
+        finish.forEach((done) => done(ok));
+        if (!ok) problems.push('Không thể xác nhận gửi.');
       } catch (error) {
+        finish.forEach((done) => done(false));
         problems.push(error instanceof Error ? error.message : 'Không đọc được tệp.');
       }
     }
@@ -189,7 +206,10 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
       className={dock.window}
       {...move.windowProps}
       aria-label={`${channelName(chat.channel)} · ${chat.name}`}
-      onFocusCapture={() => { aiFocus.activate(); markPopupSeen(chat.key); }}
+      onFocusCapture={() => {
+        aiFocus.activate();
+        markPopupSeen(chat.key);
+      }}
       {...drop.props}
     >
       {drop.over && (
@@ -249,6 +269,7 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
         </div>
       )}
       <ConversationChatArea
+        tail={fileStatus.view(chat.threadId)}
         backgroundId={backgroundId}
         backgroundThread={(chat.group ? 'group:' : 'user:') + chat.threadId}
         reactionScope={
@@ -300,22 +321,52 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
         renderBody={(message) => (
           <ZaloMessageBody
             account={ownerId}
-            profiles={ownerId === selectedAccount ? new Map([
-              ...messages.flatMap(item => {
-                if (!item.senderId || item.self) return [];
-                const person = threadProfiles['user:' + item.senderId];
-                return [[item.senderId, { network: 'Zalo' as const, name: person?.name || item.sender || 'Thành viên', image: person?.image }] as const];
-              }),
-              ...messages.flatMap(item => (item.mentions ?? []).flatMap(mention => {
-                const person = threadProfiles['user:' + mention.uid];
-                return person?.name ? [[mention.uid, { network: 'Zalo' as const, name: person.name, image: person.image }] as const] : [];
-              })),
-            ]) : undefined}
+            profiles={
+              ownerId === selectedAccount
+                ? new Map([
+                    ...messages.flatMap((item) => {
+                      if (!item.senderId || item.self) return [];
+                      const person = threadProfiles['user:' + item.senderId];
+                      return [
+                        [
+                          item.senderId,
+                          {
+                            network: 'Zalo' as const,
+                            name: person?.name || item.sender || 'Thành viên',
+                            image: person?.image,
+                          },
+                        ] as const,
+                      ];
+                    }),
+                    ...messages.flatMap((item) =>
+                      (item.mentions ?? []).flatMap((mention) => {
+                        const person = threadProfiles['user:' + mention.uid];
+                        return person?.name
+                          ? [
+                              [
+                                mention.uid,
+                                { network: 'Zalo' as const, name: person.name, image: person.image },
+                              ] as const,
+                            ]
+                          : [];
+                      }),
+                    ),
+                  ])
+                : undefined
+            }
             message={message}
             attachment={attachmentFor(message.id)}
             onDownload={() => downloadZaloAttachment(chat, message.id, ownerId)}
-            onLoadText={ownerId && ownerId === selectedAccount && connected ? () => loadZaloText(chat, message.id, ownerId) : undefined}
-            onTextDownload={ownerId && ownerId === selectedAccount && connected ? () => downloadZaloAttachment(chat, message.id, ownerId) : undefined}
+            onLoadText={
+              ownerId && ownerId === selectedAccount && connected
+                ? () => loadZaloText(chat, message.id, ownerId)
+                : undefined
+            }
+            onTextDownload={
+              ownerId && ownerId === selectedAccount && connected
+                ? () => downloadZaloAttachment(chat, message.id, ownerId)
+                : undefined
+            }
             onLoadVideo={() => loadZaloVideo(chat, message.id, ownerId)}
           />
         )}
@@ -345,7 +396,13 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
         </div>
       )}
       <ConversationChatInput
-        aiContext={makeVeyraThreadContext({ channel: 'zalo', accountId: ownerId === selectedAccount ? ownerId : undefined, threadId: (chat.group ? 'group:' : 'user:') + chat.threadId, name: chat.name, messages })}
+        aiContext={makeVeyraThreadContext({
+          channel: 'zalo',
+          accountId: ownerId === selectedAccount ? ownerId : undefined,
+          threadId: (chat.group ? 'group:' : 'user:') + chat.threadId,
+          name: chat.name,
+          messages,
+        })}
         media={() => messages.map((message) => attachmentFor(message.id)?.preview)}
         accountKey={backgroundId}
         threadKey={(chat.group ? 'group:' : 'user:') + chat.threadId}
@@ -355,7 +412,13 @@ function PopupChatWindow({ chat }: { chat: PopupChat }) {
         inputRef={input}
         inputId={`popup-input-${chat.key}`}
         hintId={`popup-hint-${chat.key}`}
-        placeholder={groupLocked ? 'Chỉ quản trị viên được nhắn trong nhóm này' : connected ? 'Nhập tin nhắn…' : 'Kết nối lại để gửi tin nhắn'}
+        placeholder={
+          groupLocked
+            ? 'Chỉ quản trị viên được nhắn trong nhóm này'
+            : connected
+              ? 'Nhập tin nhắn…'
+              : 'Kết nối lại để gửi tin nhắn'
+        }
         hint={bytes > 10000 ? 'Tin nhắn vượt giới hạn 10.000 byte.' : null}
         disabled={!canCompose}
         canSend={canCompose && !sending && !!draft.trim() && bytes <= 10000}

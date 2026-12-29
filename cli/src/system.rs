@@ -442,6 +442,85 @@ fn read_overview(sort: &str, query: &str) -> Overview {
     }
 }
 
+/// Một thư mục Veyra AI đang lưu trong thư mục dữ liệu của app. Chỉ đếm dung lượng, không đọc nội dung.
+#[derive(serde::Serialize)]
+pub struct StorageEntry {
+    pub name: String,
+    pub bytes: u64,
+    pub files: u64,
+}
+
+#[derive(serde::Serialize)]
+pub struct AppStorage {
+    pub path: String,
+    pub entries: Vec<StorageEntry>,
+    /// Dừng đếm khi quá nhiều tệp; số liệu khi đó thấp hơn thực tế.
+    pub partial: bool,
+}
+
+const MAX_STORAGE_FILES: u64 = 200_000;
+
+/// Đếm dung lượng một đường dẫn; không đi theo liên kết tượng trưng.
+fn measure(path: &std::path::Path, seen: &mut u64, entry: &mut StorageEntry) {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return };
+    if meta.is_dir() {
+        for child in std::fs::read_dir(path).into_iter().flatten().flatten() {
+            if *seen >= MAX_STORAGE_FILES {
+                return;
+            }
+            measure(&child.path(), seen, entry);
+        }
+    } else if meta.is_file() {
+        *seen += 1;
+        entry.files += 1;
+        entry.bytes += meta.len();
+    }
+}
+
+/// Mỗi thư mục cấp một là một dòng; các tệp lẻ gộp chung thành một dòng tên rỗng.
+fn storage_of(root: &std::path::Path) -> AppStorage {
+    let mut seen = 0;
+    let mut loose = StorageEntry { name: String::new(), bytes: 0, files: 0 };
+    let mut entries = Vec::new();
+    for child in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let path = child.path();
+        if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_dir()) {
+            let mut entry = StorageEntry { name: child.file_name().to_string_lossy().into_owned(), bytes: 0, files: 0 };
+            measure(&path, &mut seen, &mut entry);
+            entries.push(entry);
+        } else {
+            measure(&path, &mut seen, &mut loose);
+        }
+    }
+    if loose.files > 0 {
+        entries.push(loose);
+    }
+    entries.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    AppStorage { path: root.to_string_lossy().into_owned(), entries, partial: seen >= MAX_STORAGE_FILES }
+}
+
+pub async fn app_storage() -> Result<AppStorage, String> {
+    let root = crate::host::app_data_dir()?;
+    tokio::task::spawn_blocking(move || storage_of(&root))
+        .await
+        .map_err(|_| "Không đọc được dung lượng dữ liệu.".to_owned())
+}
+
+#[cfg(test)]
+mod storage_tests {
+    #[test]
+    fn folders_are_measured_and_loose_files_grouped() {
+        let root = std::env::temp_dir().join(format!("lumina-storage-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("projects/a")).unwrap();
+        std::fs::write(root.join("projects/a/video.mp4"), [0u8; 10]).unwrap();
+        std::fs::write(root.join("slots.json"), [0u8; 3]).unwrap();
+        let found = super::storage_of(&root);
+        std::fs::remove_dir_all(&root).unwrap();
+        let rows: Vec<_> = found.entries.iter().map(|e| (e.name.as_str(), e.bytes, e.files)).collect();
+        assert_eq!(rows, vec![("projects", 10, 1), ("", 3, 1)]);
+    }
+}
+
 /// `sort`: "memory" (mặc định) hoặc "cpu". `query`: lọc theo tên tiến trình (không phân biệt hoa thường).
 pub async fn system_overview(
     sort: Option<String>,

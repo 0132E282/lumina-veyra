@@ -1,3 +1,4 @@
+import { useFileSendStatus } from '@/features/inbox/FileSendStatus';
 import { Select } from '@/components/Select';
 import { ui } from '@/components/ui';
 import { useAgentContext } from '@/features/agent/agent-context';
@@ -72,6 +73,7 @@ export function MailComposeForm({
   const [body, setBody] = useState<RichValue>({ html: '', text: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const fileStatus = useFileSendStatus();
   const editor = useRef<RichComposerHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<Attached[]>([]);
@@ -212,6 +214,9 @@ export function MailComposeForm({
     }
     setBusy(true);
     setError('');
+    const finished = files.map(({ name, data }) =>
+      fileStatus.track(from, { name, size: Math.floor((data.length * 3) / 4) }),
+    );
     try {
       await composeMail({
         signatureId,
@@ -224,10 +229,12 @@ export function MailComposeForm({
         html: body.html,
         attachments: files.map(({ name, mime, data }) => ({ name, mime, data })),
       });
+      finished.forEach((finish) => finish(true));
       filesRef.current = [];
       setFiles([]);
       onDone();
     } catch (error) {
+      finished.forEach((finish) => finish(false));
       setError(
         typeof error === 'string' && error
           ? error
@@ -435,6 +442,7 @@ export function MailComposeForm({
             </div>
           )}
         </div>
+        {fileStatus.view(from)}
         {error && (
           <p role="alert" className="text-[#b42318]">
             {error}
