@@ -10,6 +10,8 @@ fn target(service: &str, id: &str) -> Result<(&'static str, [u8; 16]), String> {
         ("whatsapp", lumina_desktop_config::WHATSAPP_WEB),
         ("tiktok", lumina_desktop_config::TIKTOK_HOME),
         ("x", lumina_desktop_config::X_HOME),
+        ("canva", lumina_desktop_config::CANVA_HOME),
+        ("figma", lumina_desktop_config::FIGMA_HOME),
         ("facebook", lumina_desktop_config::FACEBOOK_HOME),
         ("facebook_groups", lumina_desktop_config::FACEBOOK_GROUPS),
         ("facebook_groups_shared", lumina_desktop_config::FACEBOOK_GROUPS),

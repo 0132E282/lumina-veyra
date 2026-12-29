@@ -23,3 +23,24 @@ export function loadWork(store: Pick<Storage, 'getItem'>, key: string): Work {
   }
   return { projects: [], tasks: [] };
 }
+
+/** Bỏ dấu, hoa thường và dấu nối để “Jam Desino” khớp “jam-desino”. */
+const words = (text: string) =>
+  ` ${text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .join(' ')} `;
+
+/** Project được nhắc tên trong câu; không nhắc hoặc nhắc nhiều project thì trả '' để không xếp nhầm. */
+export function mentionedProject(projects: string[], text: string): string {
+  const said = words(text);
+  const found = projects.filter((name) => {
+    const key = words(name);
+    return key.trim().length >= 3 && said.includes(key);
+  });
+  return found.length === 1 ? found[0]! : '';
+}

@@ -84,6 +84,10 @@ export function shopAccount(storage: Pick<Storage, 'getItem'>, shop: Shop): stri
   return null;
 }
 
+/** Dạng trả lời để app dựng thẻ sản phẩm. */
+export const PRODUCTS_NOTE =
+  'Đưa các món trong đúng một khối ```products chứa mảng JSON [{"name":"tên thật của món như trên trang bán","url":"https://… trang của đúng món đó trên sàn, không phải trang so sánh giá","price":"giá","note":"một ý ngắn"}], không lập bảng hay liệt kê lại; không tra được link thì để "url" trống. Không bịa tên, giá, đánh giá hay link.';
+
 /** Phần dặn AI kèm yêu cầu mua sắm. */
 export function shoppingNote(shops: Shop[], compare: boolean, off: string[] = []) {
   const names = (ids: Shop[]) => ids.map((id) => SHOPS[id].name).join(', ');
@@ -92,7 +96,7 @@ export function shoppingNote(shops: Shop[], compare: boolean, off: string[] = []
   const where = on.length ? names(on) : 'các sàn ở Việt Nam';
   const skip = closed.length ? ` Không dùng các sàn người dùng đã tắt: ${names(closed)}.` : '';
   const task = compare
-    ? `so sánh các lựa chọn trên ${where} bằng một bảng theo tiêu chí người dùng nêu; không nêu thì theo giá, đánh giá, lượt bán, phí giao, bảo hành. Cuối bảng chọn một lựa chọn và nói vì sao. Ô không tra được thì ghi “chưa rõ”`
+    ? `so sánh các lựa chọn trên ${where} theo tiêu chí người dùng nêu; không nêu thì theo giá, đánh giá, lượt bán, phí giao, bảo hành, ghi vào "note". Sau danh sách chọn một lựa chọn và nói vì sao. Mục không tra được thì ghi “chưa rõ”`
     : `gợi ý 3–5 lựa chọn trên ${where} kèm giá tham khảo`;
-  return `\n\n(Yêu cầu mua sắm: ${task}. Mỗi lựa chọn kèm link sản phẩm dạng [tên món](https://…) nếu tra được; không bịa giá, đánh giá hay link. Người dùng bấm chọn món để lấy mã QR rồi mua trên điện thoại.${skip})`;
+  return `\n\n(Yêu cầu mua sắm: ${task}. ${PRODUCTS_NOTE} Người dùng bấm chọn món để lấy mã QR rồi mua trên điện thoại.${skip})`;
 }

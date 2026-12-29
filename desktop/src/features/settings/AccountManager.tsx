@@ -1,6 +1,7 @@
 import { appConfig } from '../../shared/config.ts';
 import { SHOPS } from '@/features/chat/shopping';
 import { confirmDialog } from '@/shared/confirm';
+import { RowSettings } from '@/components/RowSettings';
 import { ui } from '@/components/ui';
 import { LogoutButton } from '@/features/settings/LogoutButton';
 import { invoke as cliInvoke } from '@/shared/cliBridge';
@@ -14,8 +15,10 @@ const avatarCls =
   'grid size-14 flex-none place-items-center overflow-hidden rounded-full bg-[#eaf2ff] text-[22px] font-bold text-[#175cd3] [&_img]:size-full [&_img]:object-cover';
 const info =
   'grid min-w-0 flex-[1_1_175px] gap-[5px] [overflow-wrap:anywhere] [&_strong]:text-[17px] [&_strong]:text-[#101828] [&_strong]:[overflow-wrap:anywhere] dark:[&_strong]:text-(--ink) [&_span]:flex [&_span]:items-center [&_span]:gap-[7px] [&_span]:text-[15px] [&_span]:text-[#475467] [&_span]:[overflow-wrap:anywhere] dark:[&_span]:text-(--ink) [&_small]:text-sm [&_small]:text-[#667085] dark:[&_small]:text-(--muted) [&_i]:size-2 [&_i]:rounded-full [&_i]:bg-[#98a2b3] [&_i.connected]:bg-[#12b76a] [&_.ai-usage]:text-sm [&_.ai-usage]:text-(--muted) dark:[&_.ai-usage]:text-(--ink)';
+// Đăng nhập AI mở bằng trình duyệt thường của máy.
 // Shopee/ShopeeFood mở bằng trình duyệt mặc định (Shopee chặn Trình duyệt Lumina ở trang xác minh); app không đọc được phiên đó.
 const EXTERNAL_SITES: Record<string, string> = {
+  google: appConfig.urls.geminiHome,
   shopee: appConfig.urls.shopeeHome,
   shopeefood: appConfig.urls.shopeeFoodHome,
 };
@@ -112,8 +115,6 @@ export function AccountManager({
 }) {
   const key = 'veyra.web.accounts.' + service;
   const [profiles, setProfiles] = useState(() => readProfiles(key));
-  const [form, setForm] = useState(false);
-  const [name, setName] = useState('');
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [error, setError] = useState('');
   const [link, setLink] = useState<{ id: string; code: string } | null>(null);
@@ -126,15 +127,11 @@ export function AccountManager({
     'idle' | 'waiting' | 'closed' | 'unverified' | 'login_required'
   >('idle');
   const instagramVersion = useRef(0);
-  const input = useRef<HTMLInputElement>(null);
   const usesShoppingMcp = service === 'tiktok' || service === 'tiktokshop';
   const confirmationField = usesShoppingMcp ? 'mcpLoginConfirmed' : 'loginConfirmed';
   const isShop = !usesShoppingMcp && service in SHOPS;
   const external = Object.hasOwn(EXTERNAL_SITES, service);
   const usesServiceProfile = !isShop && !external && service !== 'messenger';
-  useEffect(() => {
-    if (form) input.current?.focus();
-  }, [form]);
   function store(rows: WebProfile[]) {
     try {
       localStorage.setItem(key, JSON.stringify(rows));
@@ -274,7 +271,7 @@ export function AccountManager({
       setOpening(false);
     }
   }
-  async function createProfile(profileName = name.trim()) {
+  async function createProfile(profileName: string) {
     if (!profileName || openingRef.current) return;
     let profile = pendingProfile.current;
     if (!profile || profile.name !== profileName) {
@@ -284,8 +281,6 @@ export function AccountManager({
     }
     if (await open(profile.id, service === 'messenger')) {
       if (service !== 'instagram') pendingProfile.current = null;
-      setName('');
-      setForm(false);
     }
   }
   function addInstagramProfile() {
@@ -312,7 +307,7 @@ export function AccountManager({
       setError(typeof error === 'string' && error ? error : 'Không đọc được tên tài khoản.');
     }
   }
-  function addShopProfile() {
+  function addNumberedProfile() {
     const used = new Set(readProfiles(key).map((profile) => profile.name));
     let number = 1;
     while (used.has(`Tài khoản ${number}`)) number++;
@@ -388,22 +383,63 @@ export function AccountManager({
       </button>
     );
   }
-  function browserActions(row: WebProfile) {
+  function loginButton(row: WebProfile) {
     return (
-      <>
-        <button
-          type="button"
-          className={ui.btnSecondary}
-          disabled={opening}
-          onClick={() => void open(row.id, row.playwright)}
-        >
-          {row.loggedOut ? 'Đăng nhập' : 'Mở'}
-        </button>
-        {external && (
-          <button type="button" className={ui.btnSecondary} onClick={() => setRenaming({ id: row.id, name: row.name })}>
-            Đổi tên
+      <button
+        type="button"
+        className={ui.btnSecondary}
+        disabled={opening}
+        onClick={() => void open(row.id, row.playwright)}
+      >
+        Đăng nhập
+      </button>
+    );
+  }
+  // Sàn mua sắm không đọc được trạng thái đăng nhập nên chỉ có “Đăng nhập”; Messenger đăng xuất được.
+  function browserActions(row: WebProfile) {
+    if (service !== 'messenger' || row.loggedOut) return loginButton(row);
+    return (
+      <LogoutButton
+        label="Xóa phiên web trên máy này?"
+        logout={async () => {
+          const { native } = await cliInvoke<{ native: boolean }>('logout_messenger', { id: row.id });
+          if (native) await invoke('logout_messenger', { id: row.id });
+          store(readProfiles(key).map((item) => (item.id === row.id ? { ...item, loggedOut: true } : item)));
+        }}
+      />
+    );
+  }
+  async function removeProfile(id: string) {
+    const agreed = await confirmDialog(
+      'Gỡ hồ sơ khỏi danh sách? Hãy đăng xuất trong cửa sổ dịch vụ trước. Dữ liệu phiên web vẫn còn trên máy.',
+    );
+    if (!agreed) return;
+    if (service === 'instagram') {
+      if (pendingProfile.current?.id === id) pendingProfile.current = null;
+      if (instagramCheck?.id === id) {
+        instagramVersion.current++;
+        setInstagramCheck(null);
+        setInstagramStatus('idle');
+      }
+    }
+    store(profiles.filter((webProfile) => webProfile.id !== id));
+  }
+  function profileSettings(row: WebProfile) {
+    return (
+      <RowSettings name={row.name}>
+        {!usesServiceProfile && (
+          <button
+            type="button"
+            className={ui.btnSecondary}
+            disabled={opening}
+            onClick={() => void open(row.id, row.playwright)}
+          >
+            Mở
           </button>
         )}
+        <button type="button" className={ui.btnSecondary} onClick={() => setRenaming({ id: row.id, name: row.name })}>
+          Đổi tên
+        </button>
         {service === 'shopee' && (
           <button
             type="button"
@@ -424,7 +460,12 @@ export function AccountManager({
             Mở Nhóm
           </button>
         )}
-      </>
+        {!usesServiceProfile && (
+          <button type="button" className={ui.btnSecondary} onClick={() => void removeProfile(row.id)}>
+            Gỡ
+          </button>
+        )}
+      </RowSettings>
     );
   }
   function renderProfileActions() {
@@ -445,23 +486,16 @@ export function AccountManager({
                   else addInstagramProfile();
                   return;
                 }
-                if (isShop) {
+                if (isShop || external) {
                   const existing = readProfiles(key)[0];
                   if (existing) void open(existing.id);
-                  else addShopProfile();
+                  else addNumberedProfile();
                   return;
                 }
-                pendingProfile.current = null;
-                setForm(!form);
+                addNumberedProfile();
               }}
             >
-              {opening && (service === 'instagram' || isShop)
-                ? 'Đang mở…'
-                : form
-                  ? 'Hủy'
-                  : service === 'instagram' || isShop
-                    ? 'Đăng nhập'
-                    : addLabel}
+              {opening ? 'Đang mở…' : service === 'instagram' || isShop ? 'Đăng nhập' : addLabel}
             </button>
             {service === 'instagram' && profiles.some((profile) => profile.instagramVerified) && (
               <button
@@ -475,42 +509,6 @@ export function AccountManager({
             )}
           </div>
         </div>
-      )
-    );
-  }
-
-  function renderProfileNameForm() {
-    return (
-      form &&
-      !hideToolbar && (
-        <form
-          className={createForm}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void createProfile();
-          }}
-        >
-          <label className="focus-within:outline-none">
-            Tên hồ sơ
-            <input
-              ref={input}
-              disabled={opening}
-              value={name}
-              maxLength={64}
-              placeholder="Ví dụ Công việc"
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          <button type="submit" className={toolBtn} disabled={!name.trim() || opening}>
-            {opening ? 'Đang mở…' : 'Đăng nhập'}
-          </button>
-          <small>
-            {service === 'messenger' || usesShoppingMcp || service === 'whatsapp'
-              ? 'Mở Trình duyệt Lumina riêng cho tài khoản này.'
-              : 'Đăng nhập trong cửa sổ web riêng cho tài khoản này.'}{' '}
-            Phiên chỉ dùng trên trang của dịch vụ; Lumina không gửi mật khẩu.
-          </small>
-        </form>
       )
     );
   }
@@ -541,7 +539,6 @@ export function AccountManager({
             xác nhận là đã kết nối.
           </p>
         )}
-        {renderProfileNameForm()}
         {opening && (
           <p role="status" className="my-2 text-sm text-(--muted)">
             Đang mở cửa sổ đăng nhập…
@@ -610,46 +607,12 @@ export function AccountManager({
               }
               detail={profileDetail(row)}
             >
+              {profileSettings(row)}
               {usesServiceProfile ? serviceActions(row) : browserActions(row)}
-              {service === 'messenger' && !row.loggedOut && (
-                <LogoutButton
-                  label="Xóa phiên web trên máy này?"
-                  logout={async () => {
-                    const { native } = await cliInvoke<{ native: boolean }>('logout_messenger', { id: row.id });
-                    if (native) await invoke('logout_messenger', { id: row.id });
-                    store(readProfiles(key).map((item) => (item.id === row.id ? { ...item, loggedOut: true } : item)));
-                  }}
-                />
-              )}
-              {!usesServiceProfile && (
-                <button
-                  type="button"
-                  className={ui.btnSecondary}
-                  onClick={async () => {
-                    if (
-                      await confirmDialog(
-                        'Gỡ hồ sơ khỏi danh sách? Hãy đăng xuất trong cửa sổ dịch vụ trước. Dữ liệu phiên web vẫn còn trên máy.',
-                      )
-                    ) {
-                      if (service === 'instagram') {
-                        if (pendingProfile.current?.id === row.id) pendingProfile.current = null;
-                        if (instagramCheck?.id === row.id) {
-                          instagramVersion.current++;
-                          setInstagramCheck(null);
-                          setInstagramStatus('idle');
-                        }
-                      }
-                      store(profiles.filter((webProfile) => webProfile.id !== row.id));
-                    }
-                  }}
-                >
-                  Gỡ
-                </button>
-              )}
             </AccountRow>
           ),
         )}
-      {!profiles.some((row) => service !== 'instagram' || row.instagramVerified) && !prefix && !form && (
+      {!profiles.some((row) => service !== 'instagram' || row.instagramVerified) && !prefix && (
         <div className={empty}>
           <h2>Chưa có tài khoản</h2>
           {!isTauri() && <p>Mở ứng dụng desktop để quản lý hồ sơ riêng.</p>}

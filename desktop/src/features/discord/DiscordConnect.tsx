@@ -61,12 +61,10 @@ export function DiscordConnect() {
               : 'Chưa đăng nhập hoặc phiên đã hết hạn'
           }
         >
-          {slot.connected && (
-            <AccountChatSettings account={'discord:personal:' + slot.slot} name={slot.name || 'Discord'} />
-          )}
+          {slot.connected && <AccountChatSettings account={'discord:' + slot.slot} name={slot.name || 'Discord'} />}
           {!slot.connected && (
             <button type="button" className={ui.btnSecondary} onClick={() => openWindow(slot.slot)}>
-              Đăng nhập lại bằng Trình duyệt Lumina
+              Đăng nhập lại
             </button>
           )}
           {slot.connected ? (

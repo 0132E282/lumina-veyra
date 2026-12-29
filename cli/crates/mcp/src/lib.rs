@@ -4,16 +4,20 @@ use lumina_protocol::response_ok;
 use lumina_protocol::response_serialized;
 use lumina_protocol::Request;
 use lumina_protocol::Response;
+use rmcp::{
+    model::{CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation},
+    service::RunningService,
+    transport::TokioChildProcess,
+    RoleClient, ServiceExt,
+};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, fs, path::PathBuf, sync::OnceLock};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, ChildStdin, ChildStdout, Command as TokioCommand},
+    process::Command as TokioCommand,
     time::{timeout, Duration},
 };
 
-const PLAYWRIGHT_MCP: &str = "@playwright/mcp@0.0.88";
 const MAX_RESPONSE_BYTES: usize = 1_000_000;
 const MAX_NETWORK_REQUESTS: usize = 30;
 const MAX_PRODUCTS: usize = 24;
@@ -56,113 +60,53 @@ fn shops() -> &'static [Shop; 3] {
     })
 }
 
-const MCP_PROTOCOL: &str = "2025-06-18";
 const MCP_TIMEOUT: Duration = Duration::from_secs(90);
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_MCP_LINE_BYTES: usize = 2_000_000;
 
+type Session = RunningService<RoleClient, ClientConfig>;
+
 struct Client {
-    child: Child,
+    session: Session,
     _profile_lock: fs::File,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    next_id: u64,
 }
 
 impl Client {
-    async fn send(&mut self, message: Value) -> Result<(), String> {
-        let mut line = serde_json::to_vec(&message)
-            .map_err(|_| "Không tạo được thông điệp MCP.".to_owned())?;
-        line.push(b'\n');
-        self.stdin
-            .write_all(&line)
+    async fn call_tool(&self, name: &'static str, arguments: Value) -> Result<String, String> {
+        let arguments = arguments.as_object().cloned().unwrap_or_default();
+        let request = CallToolRequestParams::new(name).with_arguments(arguments);
+        let result = timeout(MCP_TIMEOUT, self.session.call_tool(request))
             .await
-            .map_err(|_| "Mất kết nối với MCP Playwright.".to_owned())?;
-        self.stdin
-            .flush()
-            .await
-            .map_err(|_| "Mất kết nối với MCP Playwright.".to_owned())
-    }
-
-    async fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        if self
-            .child
-            .try_wait()
-            .map_err(|_| "Không kiểm tra được MCP Playwright.".to_owned())?
-            .is_some()
-        {
-            return Err("MCP Playwright đã dừng.".to_owned());
-        }
-        let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1).max(1);
-        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
-            .await?;
-        loop {
-            let mut line = Vec::new();
-            let size = timeout(MCP_TIMEOUT, self.stdout.read_until(b'\n', &mut line))
-                .await
-                .map_err(|_| "MCP Playwright quá thời gian phản hồi.".to_owned())?
-                .map_err(|_| "Không đọc được phản hồi từ MCP Playwright.".to_owned())?;
-            if size == 0 || size > MAX_MCP_LINE_BYTES {
-                return Err("Phản hồi MCP Playwright không hợp lệ.".to_owned());
-            }
-            let Ok(message) = serde_json::from_slice::<Value>(&line) else {
-                return Err("Phản hồi MCP Playwright không hợp lệ.".to_owned());
-            };
-            if message.get("id").and_then(Value::as_u64) != Some(id) {
-                continue;
-            }
-            if message.get("error").is_some_and(|error| !error.is_null()) {
-                return Err("MCP Playwright từ chối thao tác.".to_owned());
-            }
-            return message
-                .get("result")
-                .cloned()
-                .ok_or_else(|| "MCP Playwright không trả dữ liệu.".to_owned());
-        }
-    }
-
-    async fn notify(&mut self, method: &str) -> Result<(), String> {
-        self.send(json!({ "jsonrpc": "2.0", "method": method }))
-            .await
-    }
-
-    async fn initialize(&mut self) -> Result<(), String> {
-        let result = self
-            .request(
-                "initialize",
-                json!({
-                    "protocolVersion": MCP_PROTOCOL,
-                    "capabilities": {},
-                    "clientInfo": { "name": "Lumina Veyra", "version": env!("CARGO_PKG_VERSION") }
-                }),
-            )
-            .await?;
-        if result["protocolVersion"].as_str().is_none() {
-            return Err("MCP Playwright không xác nhận phiên bản giao thức.".to_owned());
-        }
-        self.notify("notifications/initialized").await
-    }
-
-    async fn call_tool(&mut self, name: &str, arguments: Value) -> Result<String, String> {
-        let result = self
-            .request(
-                "tools/call",
-                json!({ "name": name, "arguments": arguments }),
-            )
-            .await?;
-        if result["isError"] == true {
+            .map_err(|_| "MCP Playwright quá thời gian phản hồi.".to_owned())?
+            .map_err(|_| "MCP Playwright từ chối thao tác.".to_owned())?;
+        if result.is_error == Some(true) {
             return Err("MCP Playwright báo thao tác trình duyệt không thành công.".to_owned());
         }
-        let text = result["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|item| item["text"].as_str())
+        let text = result
+            .content
+            .iter()
+            .filter_map(|item| item.as_text().map(|content| content.text.as_str()))
             .collect::<Vec<_>>()
             .join("\n");
         Ok(text)
     }
+}
+
+/// Starts an MCP server process and completes the handshake with it.
+async fn connect(command: TokioCommand) -> Result<Session, String> {
+    let (transport, _) = TokioChildProcess::builder(command)
+        .stderr(std::process::Stdio::null())
+        .max_line_length(MAX_MCP_LINE_BYTES)
+        .spawn()
+        .map_err(|_| "Không khởi động được MCP Playwright.".to_owned())?;
+    let info = ClientConfig::new(
+        ClientCapabilities::default(),
+        Implementation::new("Lumina Veyra", env!("CARGO_PKG_VERSION")),
+    );
+    timeout(MCP_TIMEOUT, info.serve(transport))
+        .await
+        .map_err(|_| "MCP Playwright quá thời gian phản hồi.".to_owned())?
+        .map_err(|_| "Không kết nối được với MCP Playwright.".to_owned())
 }
 
 fn clients() -> &'static tokio::sync::Mutex<HashMap<ProfileKey, Client>> {
@@ -251,25 +195,16 @@ fn lock_profile(path: &std::path::Path) -> Result<fs::File, String> {
     Ok(lock)
 }
 
-fn npx_path() -> Result<PathBuf, String> {
-    lumina_providers::cli::search_dirs()
-        .into_iter()
-        .map(|directory| directory.join(if cfg!(windows) { "npx.cmd" } else { "npx" }))
-        .find(|path| lumina_providers::cli::is_executable(path))
-        .ok_or_else(|| "Cần cài Node.js và npm để chạy MCP Playwright.".to_owned())
-}
-
-async fn start_client(key: &ProfileKey) -> Result<Client, String> {
-    let (profile, lock_path) = key.paths()?;
-    let lock = lock_profile(&lock_path)?;
-    private_dir(&profile)?;
-    let npx = npx_path()?;
+fn browser_command(shop: &str, profile: PathBuf) -> Result<TokioCommand, String> {
+    let server = lumina_config::mcp_server("playwright")
+        .ok_or("MCP Playwright đang tắt trong configs/mcp.toml.")?;
+    let npx = lumina_providers::market::npx_path()?;
     let mut command = TokioCommand::new(npx);
     command
         .args([
             "--prefer-offline",
             "--yes",
-            PLAYWRIGHT_MCP,
+            server.package.as_str(),
             "--browser",
             "chrome",
             "--codegen",
@@ -277,38 +212,25 @@ async fn start_client(key: &ProfileKey) -> Result<Client, String> {
             "--snapshot-mode",
             "none",
         ])
-        .args(if key.shop == "shopee" {
+        .args(if shop == "shopee" {
             &["--caps", "network"][..]
         } else {
             &[]
         })
         .arg("--user-data-dir")
         .arg(profile)
-        .env("PLAYWRIGHT_MCP_HEADLESS", "false")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true);
-    let mut child = command
-        .spawn()
-        .map_err(|_| "Không khởi động được MCP Playwright.".to_owned())?;
-    let stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| "Không mở được kênh gửi MCP.".to_owned())?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "Không mở được kênh nhận MCP.".to_owned())?;
-    let mut client = Client {
-        child,
+        .env("PLAYWRIGHT_MCP_HEADLESS", "false");
+    Ok(command)
+}
+
+async fn start_client(key: &ProfileKey) -> Result<Client, String> {
+    let (profile, lock_path) = key.paths()?;
+    let lock = lock_profile(&lock_path)?;
+    private_dir(&profile)?;
+    Ok(Client {
+        session: connect(browser_command(key.shop, profile)?).await?,
         _profile_lock: lock,
-        stdin,
-        stdout: BufReader::new(stdout),
-        next_id: 1,
-    };
-    client.initialize().await?;
-    Ok(client)
+    })
 }
 
 async fn ensure_client<'a>(
@@ -317,7 +239,7 @@ async fn ensure_client<'a>(
 ) -> Result<&'a mut Client, String> {
     let alive = clients
         .get_mut(key)
-        .is_some_and(|client| client.child.try_wait().is_ok_and(|status| status.is_none()));
+        .is_some_and(|client| !client.session.is_transport_closed());
     if !alive {
         clients.remove(key);
         clients.insert(key.clone(), start_client(key).await?);
@@ -325,10 +247,6 @@ async fn ensure_client<'a>(
     clients
         .get_mut(key)
         .ok_or_else(|| "Không mở được phiên MCP.".to_owned())
-}
-
-async fn call(client: &mut Client, name: &str, arguments: Value) -> Result<String, String> {
-    client.call_tool(name, arguments).await
 }
 
 fn search_url(shop: Shop, query: &str) -> Result<String, String> {
@@ -587,7 +505,9 @@ pub async fn open(
     let url = open_url(shop, target)?;
     let mut clients = clients().lock().await;
     let client = ensure_client(&key, &mut clients).await?;
-    call(client, "browser_navigate", json!({ "url": url })).await?;
+    client
+        .call_tool("browser_navigate", json!({ "url": url }))
+        .await?;
     Ok(json!({ "shop": shop.id, "accountId": key.account, "opened": true }))
 }
 
@@ -603,32 +523,29 @@ fn remove_closed_profile(profile: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Closes the browser and its MCP server, and hands back the profile lock that is still held.
+async fn close_client(client: Client) -> Result<fs::File, String> {
+    if !client.session.is_transport_closed() {
+        client.call_tool("browser_close", json!({})).await?;
+    }
+    let Client {
+        session,
+        _profile_lock: lock,
+    } = client;
+    timeout(Duration::from_secs(10), session.cancel())
+        .await
+        .map_err(|_| "Trình duyệt chưa đóng.")?
+        .map_err(|_| "Không đóng được trình duyệt.")?;
+    Ok(lock)
+}
+
 pub async fn logout(shop_id: &str, account: &str) -> Result<Value, String> {
     let shop = shop(shop_id)?;
     let key = ProfileKey::new(shop, Some(account))?;
     let (profile, lock_path) = key.paths()?;
     let mut clients = clients().lock().await;
-    let _lock = if let Some(client) = clients.get_mut(&key) {
-        if client
-            .child
-            .try_wait()
-            .map_err(|_| "Không kiểm tra được MCP Playwright.")?
-            .is_none()
-        {
-            call(client, "browser_close", json!({})).await?;
-        }
-        let Client {
-            mut child,
-            stdin,
-            _profile_lock: lock,
-            ..
-        } = clients.remove(&key).ok_or("Không tìm thấy phiên MCP.")?;
-        drop(stdin);
-        timeout(Duration::from_secs(10), child.wait())
-            .await
-            .map_err(|_| "Trình duyệt chưa đóng.")?
-            .map_err(|_| "Không đóng được trình duyệt.")?;
-        lock
+    let _lock = if let Some(client) = clients.remove(&key) {
+        close_client(client).await?
     } else {
         lock_profile(&lock_path)?
     };
@@ -675,23 +592,27 @@ async fn shopee_products(
     shop: Shop,
     url: &str,
 ) -> Result<Vec<Product>, String> {
-    call(client, "browser_navigate", json!({ "url": url })).await?;
-    call(client, "browser_wait_for", json!({ "time": 2 })).await?;
+    client
+        .call_tool("browser_navigate", json!({ "url": url }))
+        .await?;
+    client
+        .call_tool("browser_wait_for", json!({ "time": 2 }))
+        .await?;
     let mut products = Vec::new();
-    let requests = call(
-        client,
-        "browser_network_requests",
-        json!({ "static": false, "filter": "api|search|product|item|goods" }),
-    )
-    .await?;
-
-    for (index, _url) in parse_request_indices(&requests, shop) {
-        let body = call(
-            client,
-            "browser_network_request",
-            json!({ "index": index, "part": "response-body" }),
+    let requests = client
+        .call_tool(
+            "browser_network_requests",
+            json!({ "static": false, "filter": "api|search|product|item|goods" }),
         )
         .await?;
+
+    for (index, _url) in parse_request_indices(&requests, shop) {
+        let body = client
+            .call_tool(
+                "browser_network_request",
+                json!({ "index": index, "part": "response-body" }),
+            )
+            .await?;
         let Some(payload) = json_body(&body) else {
             continue;
         };
@@ -755,6 +676,19 @@ pub async fn handle_shop_products_search(request: Request) -> Response {
 
 #[cfg(test)]
 mod tests {
+    /// Needs Node.js and the Playwright MCP package. Lists tools only, so no browser window opens.
+    #[tokio::test]
+    #[ignore = "starts the real Playwright MCP server"]
+    async fn talks_to_the_real_playwright_server() {
+        let mut command = super::TokioCommand::new(lumina_providers::market::npx_path().unwrap());
+        let package = &lumina_config::mcp_server("playwright").unwrap().package;
+        command.args(["--prefer-offline", "--yes", package]);
+        let session = super::connect(command).await.unwrap();
+        let tools = session.list_all_tools().await.unwrap();
+        assert!(tools.iter().any(|tool| tool.name == "browser_navigate"));
+        session.cancel().await.unwrap();
+    }
+
     use super::*;
 
     #[test]

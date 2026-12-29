@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rmcp.workspace = true
 fs2.workspace = true
 lumina-accounts.workspace = true
 lumina-common.workspace = true

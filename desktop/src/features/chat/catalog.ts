@@ -1,4 +1,5 @@
 // Mô tả từng loại việc cho chat và trang Công việc. Không phụ thuộc giao diện nên kiểm thử được.
+import { appConfig } from '@/shared/config';
 import type { IconName } from '@/components/Icon';
 import type { AiJob } from './jobs';
 import { describe } from './schedule.ts';
@@ -45,7 +46,8 @@ const CATALOG: { [K in AiJob['kind']]: Info<K> } = {
   mail: {
     label: 'Mail',
     icon: 'mail',
-    risky: (job) => job.send,
+    // Gửi từ hộp thư riêng của AI thì không hỏi lại.
+    risky: (job) => job.send && job.from !== appConfig.mail.aiAccount,
     trigger: (job) => `${describe(job.when)} → ${job.email}${job.send ? '' : ' (bản nháp)'}`,
   },
   post: {

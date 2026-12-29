@@ -119,41 +119,43 @@ pub async fn zalo_sticker_store() -> Result<Value, String> {
     Ok(json!(sections))
 }
 
-pub async fn zalo_sticker_pack(link: String) -> Result<Value, String> {
-    let id = pack_id(&link).ok_or("Dán link bộ sticker từ stickers.zaloapp.com.")?;
-    let client = client()?;
-    let html = page(
-        &client,
-        format!(
-            "{}/oa/detail?cid={id}",
-            lumina_config::urls().zalo_stickers.as_str()
-        ),
-    )
-    .await?;
-    let list: Value = serde_json::from_str(
-        &page(
-            &client,
-            format!(
-                "{}/cate-stickers?cid={id}",
-                lumina_config::urls().zalo_stickers.as_str()
-            ),
-        )
-        .await?,
-    )
-    .map_err(|_| "Zalo trả về bộ sticker không đọc được.".to_owned())?;
-    let mut stickers = Vec::new();
-    for item in list["value"].as_array().into_iter().flatten().take(60) {
+/// Tải ảnh song song rồi xếp lại đúng thứ tự của bộ. Giao diện không tải ảnh từ ngoài nên nhúng sẵn.
+async fn fetch_stickers(list: &Value) -> Vec<Value> {
+    let mut tasks = tokio::task::JoinSet::new();
+    for (order, item) in list["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(60)
+        .enumerate()
+    {
         let Some(url) = item["url"].as_str() else {
             continue;
         };
         let Some(number) = sticker_id(url) else {
             continue;
         };
-        // Giao diện không tải ảnh từ ngoài: đổi sang dữ liệu nhúng.
-        if let Some(preview) = super::avatar_data(url).await {
-            stickers.push(json!({ "id": number, "preview": preview }));
-        }
+        let url = url.to_owned();
+        tasks.spawn(async move { (order, number, super::avatar_data(&url).await) });
     }
+    let mut done = tasks.join_all().await;
+    done.sort_by_key(|(order, ..)| *order);
+    done.into_iter()
+        .filter_map(|(_, number, preview)| Some(json!({ "id": number, "preview": preview? })))
+        .collect()
+}
+
+pub async fn zalo_sticker_pack(link: String) -> Result<Value, String> {
+    let id = pack_id(&link).ok_or("Dán link bộ sticker từ stickers.zaloapp.com.")?;
+    let client = client()?;
+    let base = lumina_config::urls().zalo_stickers.as_str();
+    let (html, list) = tokio::try_join!(
+        page(&client, format!("{base}/oa/detail?cid={id}")),
+        page(&client, format!("{base}/cate-stickers?cid={id}")),
+    )?;
+    let list: Value = serde_json::from_str(&list)
+        .map_err(|_| "Zalo trả về bộ sticker không đọc được.".to_owned())?;
+    let stickers = fetch_stickers(&list).await;
     if stickers.is_empty() {
         return Err("Không thấy sticker nào trong bộ này.".into());
     }

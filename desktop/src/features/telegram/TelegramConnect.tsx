@@ -1,7 +1,9 @@
 import { confirmDialog } from '@/shared/confirm';
 import { Icon } from '@/components/Icon';
 import { Select } from '@/components/Select';
+import { RowSettings } from '@/components/RowSettings';
 import { ui } from '@/components/ui';
+import { LogoutButton } from '@/features/settings/LogoutButton';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState } from 'react';
 import { authTelegram, connectTelegram, forgetTelegram, initTelegram, useTelegram } from './Telegram';
@@ -102,30 +104,36 @@ export function TelegramConnect({ mode = 'manage', onCancel }: { mode?: 'manage'
               </span>
             </div>
             <div className={ui.accountActions}>
-              {!slot.connected && (
-                <button
-                  type="button"
-                  className={ui.btnSecondary}
-                  disabled={!!busy}
-                  onClick={() => {
-                    setAddOpen(true);
-                    void connectTelegram(slot.kind, {}, slot.slot).catch(() => {});
-                  }}
-                >
-                  Kết nối lại
-                </button>
+              {slot.connected ? (
+                <LogoutButton disabled={!!busy} logout={() => forgetTelegram(slot.slot).then(() => {})} />
+              ) : (
+                <>
+                  <RowSettings name={slot.name}>
+                    <button
+                      type="button"
+                      className={ui.btnSecondary}
+                      disabled={!!busy}
+                      onClick={async () => {
+                        if (await confirmDialog('Gỡ tài khoản Telegram và xóa phiên đã lưu?'))
+                          void forgetTelegram(slot.slot).catch(() => {});
+                      }}
+                    >
+                      Gỡ
+                    </button>
+                  </RowSettings>
+                  <button
+                    type="button"
+                    className={ui.btnSecondary}
+                    disabled={!!busy}
+                    onClick={() => {
+                      setAddOpen(true);
+                      void connectTelegram(slot.kind, {}, slot.slot).catch(() => {});
+                    }}
+                  >
+                    Đăng nhập lại
+                  </button>
+                </>
               )}
-              <button
-                type="button"
-                className={ui.btnSecondary}
-                disabled={!!busy}
-                onClick={async () => {
-                  if (await confirmDialog('Gỡ tài khoản Telegram và xóa phiên đã lưu?'))
-                    void forgetTelegram(slot.slot).catch(() => {});
-                }}
-              >
-                Gỡ
-              </button>
             </div>
           </article>
         ))}

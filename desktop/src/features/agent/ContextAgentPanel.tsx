@@ -1,4 +1,5 @@
 import { Icon } from '@/components/Icon';
+import { BrowserTab } from '@/features/agent/BrowserTab';
 import { useDropPaste } from '@/components/useDropPaste';
 import {
   onAskAgent,
@@ -952,20 +953,7 @@ export function ContextAgentPanel({ screen, onOpenConnect }: { screen: string; o
     return () => cancelAnimationFrame(frame);
   }, [shown]);
   if (!shown && !mounted) {
-    return (
-      <button
-        type="button"
-        className="fixed top-1/2 right-0 z-40 group flex w-6 -translate-y-1/2 animate-[agent-tab-in_.2s_ease-out] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-l-[10px] border border-r-0 border-(--blue-line) bg-white py-3 text-[11px] font-semibold text-(--blue) opacity-70 shadow-[-2px_2px_10px_rgba(28,32,29,.1)] transition-[width,opacity] duration-200 ease-out hover:w-[52px] hover:bg-(--blue-soft) hover:opacity-100 focus-visible:w-[52px] focus-visible:opacity-100 motion-reduce:animate-none motion-reduce:transition-none dark:border-(--line) dark:bg-(--surface) dark:text-(--ink) dark:hover:bg-(--surface)"
-        onClick={() => changeOpen(true)}
-        aria-label="Mở Agent"
-        title="Mở Agent theo ngữ cảnh"
-      >
-        <Icon name="ai" size={16} className="shrink-0" />
-        <span className="max-h-0 overflow-hidden text-center leading-none whitespace-nowrap opacity-0 transition-[max-height,opacity,margin] duration-200 ease-out group-hover:mt-1 group-hover:max-h-4 group-hover:opacity-100 group-focus-visible:mt-1 group-focus-visible:max-h-4 group-focus-visible:opacity-100 motion-reduce:transition-none">
-          Agent
-        </span>
-      </button>
-    );
+    return <BrowserTab onOpenAgent={() => changeOpen(true)} />;
   }
 
   function renderAgentHeader() {

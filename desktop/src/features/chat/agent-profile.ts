@@ -12,6 +12,8 @@ export type AgentProfile = {
   length: keyof typeof LENGTHS;
   language: keyof typeof LANGUAGES;
   about: string;
+  /** Số điện thoại người dùng cấp cho trợ lý để điền form đăng ký. */
+  phone: string;
   /** Giọng đọc của máy (voiceURI); trống là giọng mặc định. */
   voice: string;
   rate: number;
@@ -27,6 +29,7 @@ export const DEFAULT_AGENT: AgentProfile = {
   length: '',
   language: '',
   about: '',
+  phone: '',
   voice: '',
   rate: 1,
 };
@@ -49,6 +52,7 @@ export function parseAgent(raw: string | null): AgentProfile {
     length: Object.hasOwn(LENGTHS, String(value.length)) ? (value.length as AgentProfile['length']) : '',
     language: Object.hasOwn(LANGUAGES, String(value.language)) ? (value.language as AgentProfile['language']) : '',
     about: read(value.about, 1000),
+    phone: read(value.phone, 20),
     voice: read(value.voice, 200),
     rate: typeof value.rate === 'number' && value.rate >= 0.5 && value.rate <= 2 ? value.rate : 1,
   };

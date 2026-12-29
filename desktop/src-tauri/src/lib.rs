@@ -1,4 +1,8 @@
 pub mod boundaries;
+mod ai_browser;
+mod cli_server;
+mod link_image;
+mod side_browser;
 mod commands;
 pub mod ipc;
 pub mod lifecycle;
@@ -83,6 +87,16 @@ fn open_external_link(url: String) -> Result<(), String> {
         .map_err(|_| "Không mở được trình duyệt.".into())
 }
 
+/// Phiên mà `lumina serve-http` đã ghi ra; trả None khi CLI chưa chạy lần nào.
+#[tauri::command]
+fn cli_session() -> Option<String> {
+    if let Some(session) = cli_server::session() {
+        return Some(session);
+    }
+    let path = dirs::data_dir()?.join("app.luminaveyra.desktop/cli-session.json");
+    std::fs::read_to_string(path).ok()
+}
+
 /// Closes the Chat AI window, used when the user signs out of the app.
 #[tauri::command]
 fn close_ai_chat_window(app: tauri::AppHandle) -> Result<(), String> {
@@ -164,6 +178,8 @@ fn personal_service_url(
         ("whatsapp", lumina_desktop_config::WHATSAPP_WEB),
         ("tiktok", lumina_desktop_config::TIKTOK_HOME),
         ("x", lumina_desktop_config::X_HOME),
+        ("canva", lumina_desktop_config::CANVA_HOME),
+        ("figma", lumina_desktop_config::FIGMA_HOME),
         ("outlook", lumina_desktop_config::OUTLOOK_MAIL),
         ("zalo", lumina_desktop_config::ZALO_CHAT),
         ("messenger", lumina_desktop_config::MESSENGER_HOME),
@@ -395,7 +411,12 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         // macOS: nút đóng chỉ ẩn cửa sổ để tin nhắn, thông báo và lịch gửi vẫn chạy; ⌘Q mới thoát.
         .on_window_event(|_window, _event| {
-            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::Resized(size) = _event {
+                if let (true, Ok(scale)) = (_window.label() == "main", _window.scale_factor()) {
+                    let size = size.to_logical::<f64>(scale);
+                    side_browser::resize(size.width, size.height);
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
                 if _window.label() == "main" && _window.hide().is_ok() {
                     api.prevent_close();
@@ -406,6 +427,10 @@ pub fn run() {
             open_personal_service,
             open_zalo_app,
             open_external_link,
+            cli_session,
+            ai_browser::open_ai_browser,
+            side_browser::side_browser,
+            link_image::link_image,
             open_ai_chat_window,
             close_ai_chat_window,
             notify::notifications_configure,
@@ -427,6 +452,7 @@ pub fn run() {
             everai_tts_get_request,
         ])
         .setup(|app| {
+            cli_server::start();
             #[cfg(all(target_os = "macos", debug_assertions))]
             {
                 if let Ok(id) = std::env::var("__CFBundleIdentifier") {
@@ -444,6 +470,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("failed to build Lumina Veyra desktop app")
         .run(|_app, _event| {
+            if matches!(_event, tauri::RunEvent::Exit) {
+                cli_server::stop();
+            }
             // Bấm biểu tượng ở Dock: mở lại cửa sổ đã ẩn.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {

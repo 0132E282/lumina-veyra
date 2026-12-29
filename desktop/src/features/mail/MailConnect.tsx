@@ -1,5 +1,6 @@
 import { Icon } from '@/components/Icon';
 import { ui } from '@/components/ui';
+import { disconnectGoogleEmail } from '@/features/settings/google-api';
 import { MailConnectForm } from '@/features/mail/MailConnectForm';
 import { SignatureEditor } from '@/features/mail/SignatureEditor';
 import { isAiReplyEnabled, setAiReplyEnabled } from '@/features/mail/mail-ai';
@@ -97,7 +98,7 @@ export function MailConnect() {
   return (
     <div>
       <div className={ui.connectToolbar}>
-        <strong>Tài khoản Gmail</strong>
+        <strong>Tài khoản Google</strong>
         <button type="button" className={ui.btnPrimary} onClick={() => setOpen(true)}>
           Thêm tài khoản
         </button>
@@ -132,7 +133,12 @@ export function MailConnect() {
               >
                 <Icon name="settings" size={16} /> Cài đặt
               </button>
-              <LogoutButton logout={() => removeMailAccount(account.email)} />
+              <LogoutButton
+                logout={async () => {
+                  if (account.provider === 'google') await disconnectGoogleEmail(account.email);
+                  await removeMailAccount(account.email);
+                }}
+              />
             </div>
           </article>
         ))

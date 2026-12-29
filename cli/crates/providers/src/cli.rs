@@ -6,6 +6,9 @@
 //! - Chạy trong thư mục sandbox rỗng và tắt công cụ/ghi file nếu CLI hỗ trợ; không truyền EVERAI_API_KEY.
 //! - Kết quả lấy bằng cách poll (không cần quyền sự kiện cho webview); stderr được redact trước khi hiển thị.
 
+use crate::api::{run_anthropic, run_openai};
+use crate::cli_accounts;
+use crate::market::Access;
 use lumina_common::boundaries::redact;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -29,7 +32,7 @@ pub fn runtime() -> &'static tokio::runtime::Runtime {
 const MAX_PROMPT_CHARS: usize = 20_000;
 const MAX_OUTPUT_BYTES: usize = 256 * 1024;
 const MAX_STDERR_BYTES: usize = 16 * 1024;
-const RUN_TIMEOUT: Duration = Duration::from_secs(240);
+pub(crate) const RUN_TIMEOUT: Duration = Duration::from_secs(240);
 const MAX_JOBS: usize = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -100,7 +103,7 @@ struct JobState {
     activity: Option<String>,
 }
 
-struct Job {
+pub(crate) struct Job {
     state: Mutex<JobState>,
     child: Mutex<Option<Child>>,
     started: Instant,
@@ -179,6 +182,12 @@ fn find_binary(provider: Provider) -> Option<PathBuf> {
 }
 
 /// PATH cho tiến trình con: thư mục của binary + các thư mục tìm kiếm (để script node tìm được `node`).
+fn use_active(command: &mut Command, binary: &Path) {
+    let provider = binary.file_stem().and_then(|name| name.to_str());
+    let id = provider.map_or_else(String::new, cli_accounts::active);
+    cli_accounts::apply(command, binary, &id);
+}
+
 fn child_path(binary: &Path) -> Option<std::ffi::OsString> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Some(parent) = binary.parent() {
@@ -195,6 +204,7 @@ fn read_version(binary: &Path) -> Option<String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    use_active(&mut command, binary);
     if let Some(path) = child_path(binary) {
         command.env("PATH", path);
     }
@@ -501,37 +511,45 @@ fn read_final_answer(
     }
 }
 
-fn run_job(
-    job: Arc<Job>,
+/// One run of the CLI. `None` when it could not be started; the job then already carries the error.
+struct Run {
+    exit_ok: bool,
+    stdout: String,
+    stderr: Arc<Mutex<String>>,
+}
+
+fn run_once(
+    job: &Arc<Job>,
     provider: Provider,
-    binary: PathBuf,
-    args: Vec<String>,
+    binary: &Path,
+    args: &[String],
     prompt: String,
-    sandbox: PathBuf,
-    answer_file: Option<PathBuf>,
-) {
-    let mut command = Command::new(&binary);
+    sandbox: &Path,
+    answer_file: Option<&Path>,
+) -> Option<Run> {
+    let mut command = Command::new(binary);
     command
-        .args(&args)
-        .current_dir(&sandbox)
+        .args(args)
+        .current_dir(sandbox)
         .env_remove("EVERAI_API_KEY")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Some(path) = child_path(&binary) {
+    use_active(&mut command, binary);
+    if let Some(path) = child_path(binary) {
         command.env("PATH", path);
     }
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(_) => {
             set_error(
-                &job,
+                job,
                 format!(
                     "Không chạy được {}. Kiểm tra lại bản cài đặt.",
                     provider.label()
                 ),
             );
-            return;
+            return None;
         }
     };
     let stdin = child.stdin.take();
@@ -551,9 +569,12 @@ fn run_job(
         }
     });
 
-    let out_job = Arc::clone(&job);
+    let out_job = Arc::clone(job);
+    let answer = answer_file.map(Path::to_path_buf);
     let out_thread = thread::spawn(move || {
-        let Some(mut stdout) = stdout else { return };
+        let Some(mut stdout) = stdout else {
+            return String::new();
+        };
         let mut buffer = [0u8; 4096];
         let mut structured = String::new();
         let mut pending: Vec<u8> = Vec::new();
@@ -574,7 +595,7 @@ fn run_job(
                     }
                     let chunk = String::from_utf8_lossy(&pending[..valid]).into_owned();
                     pending.drain(..valid);
-                    if provider == Provider::Claude || answer_file.is_some() {
+                    if provider == Provider::Claude || answer.is_some() {
                         structured.push_str(&chunk);
                     } else {
                         append_streamed_text(&out_job, &chunk);
@@ -582,10 +603,11 @@ fn run_job(
                 }
             }
         }
-        read_final_answer(&out_job, provider, answer_file.as_deref(), &structured);
+        read_final_answer(&out_job, provider, answer.as_deref(), &structured);
+        structured
     });
 
-    let err_job = Arc::clone(&job);
+    let err_job = Arc::clone(job);
     let err_buffer = Arc::new(Mutex::new(String::new()));
     let err_buffer_writer = Arc::clone(&err_buffer);
     let err_thread = thread::spawn(move || {
@@ -616,15 +638,50 @@ fn run_job(
     });
 
     // Chờ tiến trình kết thúc, hủy, hoặc quá hạn.
-    let exit_ok = wait_for_job(&job);
+    let exit_ok = wait_for_job(job);
     let _ = writer.join();
-    let _ = out_thread.join();
+    let structured = out_thread.join().unwrap_or_default();
     let _ = err_thread.join();
     if let Some(mut child) = job.child.lock().unwrap().take() {
         let _ = child.kill();
         let _ = child.wait();
     }
-    finish_cli_job(&job, provider, exit_ok, &err_buffer);
+    Some(Run {
+        exit_ok,
+        stdout: structured,
+        stderr: err_buffer,
+    })
+}
+
+/// Added to the prompt when another account takes over a turn that was cut off.
+const RESUME: &str = "(Lượt trước bị ngắt vì tài khoản hết hạn mức. Làm tiếp yêu cầu dưới đây; kiểm tra việc nào đã làm thì không gửi, mua hay tạo lại.)\n\n";
+
+/// Runs the turn, and runs it again on the next account while the one in use has no quota left.
+fn run_job(
+    job: Arc<Job>,
+    provider: Provider,
+    binary: PathBuf,
+    args: Vec<String>,
+    prompt: String,
+    sandbox: PathBuf,
+    answer_file: Option<PathBuf>,
+) {
+    let mut spare = cli_accounts::ids(provider.id()).map_or(0, |ids| ids.len() - 1);
+    let mut input = prompt.clone();
+    loop {
+        let answer = answer_file.as_deref();
+        let Some(run) = run_once(&job, provider, &binary, &args, input, &sandbox, answer) else {
+            return;
+        };
+        let output = run.stdout + &run.stderr.lock().unwrap();
+        let retry = !run.exit_ok && spare > 0 && is_running(&job) && out_of_quota(&output);
+        if !retry || !switch_account(provider, &binary) {
+            return finish_cli_job(&job, provider, run.exit_ok, &run.stderr);
+        }
+        spare -= 1;
+        job.state.lock().unwrap().text.clear();
+        input = format!("{RESUME}{prompt}");
+    }
 }
 
 fn finish_cli_job(job: &Job, provider: Provider, exit_ok: bool, err_buffer: &Mutex<String>) {
@@ -679,7 +736,7 @@ fn valid_anthropic_model(model: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
 }
 
-fn anthropic_http_error(code: u16) -> String {
+pub(crate) fn anthropic_http_error(code: u16) -> String {
     match code {
         401 | 403 => "Key Claude không hợp lệ hoặc không có quyền dùng model này.".to_owned(),
         404 => "Model không tồn tại với key này.".to_owned(),
@@ -689,7 +746,7 @@ fn anthropic_http_error(code: u16) -> String {
     }
 }
 
-fn provider_keys(key: String, name: &str) -> Vec<String> {
+pub(crate) fn provider_keys(key: String, name: &str) -> Vec<String> {
     let mut keys = vec![key];
     for next in lumina_auth::secrets::get_all(name) {
         if !keys.contains(&next) {
@@ -699,7 +756,30 @@ fn provider_keys(key: String, name: &str) -> Vec<String> {
     keys
 }
 
-fn finish_api_job(job: &Job, result: Result<String, String>) {
+/// Adds one streamed piece to the reply. `false` once the job stopped running or the reply reached its limit.
+pub(crate) fn stream_into(job: &Job, chunk: &str) -> bool {
+    let mut state = job.state.lock().unwrap();
+    if state.status != "running" || state.text.len() + chunk.len() > MAX_OUTPUT_BYTES {
+        return false;
+    }
+    state.text.push_str(chunk);
+    state.phase = "writing";
+    true
+}
+
+pub(crate) fn is_running(job: &Job) -> bool {
+    job.state.lock().unwrap().status == "running"
+}
+
+pub(crate) fn set_activity(job: &Job, activity: &str) {
+    job.state.lock().unwrap().activity = Some(activity.to_owned());
+}
+
+pub(crate) fn job_text(job: &Job) -> String {
+    job.state.lock().unwrap().text.clone()
+}
+
+pub(crate) fn finish_api_job(job: &Job, result: Result<String, String>) {
     let mut state = job.state.lock().unwrap();
     if state.status != "running" {
         return;
@@ -707,7 +787,7 @@ fn finish_api_job(job: &Job, result: Result<String, String>) {
     state.phase = "finished";
     match result {
         Ok(mut text) => {
-            text.truncate(MAX_OUTPUT_BYTES);
+            text.truncate(text.floor_char_boundary(MAX_OUTPUT_BYTES));
             state.text = text;
             state.status = "done";
         }
@@ -716,34 +796,6 @@ fn finish_api_job(job: &Job, result: Result<String, String>) {
             state.error = Some(message);
         }
     }
-}
-
-async fn run_anthropic(job: Arc<Job>, key: String, model: String, prompt: String) {
-    let result: Result<String, String> = async {
-        let client = reqwest::Client::builder().timeout(RUN_TIMEOUT).build().map_err(|_| "Không tạo được kết nối mạng.".to_owned())?;
-        let body = serde_json::json!({"model": model, "max_tokens": 8192, "messages": [{"role": "user", "content": prompt}]});
-        let keys = provider_keys(key,"ANTHROPIC_API_KEY");
-        let mut response = None;
-        for (index, key) in keys.iter().enumerate() {
-            let current = client.post(lumina_config::urls().anthropic_messages.as_str())
-                .header("x-api-key", key)
-                .header("anthropic-version", "2023-06-01")
-                .json(&body).send().await
-                .map_err(|_| "Không kết nối được tới Claude. Kiểm tra mạng.".to_owned())?;
-            if current.status().as_u16() == 429 && index + 1 < keys.len() { continue; }
-            response = Some(current);
-            break;
-        }
-        let response = response.ok_or_else(|| "Không có key Claude khả dụng.".to_owned())?;
-        if !response.status().is_success() {
-            return Err(anthropic_http_error(response.status().as_u16()));
-        }
-        let value: serde_json::Value = response.json().await.map_err(|_| "Phản hồi từ Claude không đọc được.".to_owned())?;
-        let text: String = value["content"].as_array().map(|parts| parts.iter().filter(|p| p["type"] == "text").filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("")).unwrap_or_default();
-        if text.trim().is_empty() { Err("Claude không trả nội dung.".to_owned()) } else { Ok(text) }
-    }
-    .await;
-    finish_api_job(&job, result);
 }
 
 #[derive(Serialize)]
@@ -802,101 +854,13 @@ fn valid_openai_model(model: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
 }
 
-fn openai_http_error(code: u16) -> String {
+pub(crate) fn openai_http_error(code: u16) -> String {
     match code {
         401 | 403 => "OPENAI_API_KEY không hợp lệ hoặc không có quyền dùng model này.".to_owned(),
         404 => "Model không tồn tại với key này.".to_owned(),
         429 => "OpenAI báo hết hạn mức hoặc gọi quá nhanh.".to_owned(),
         _ => format!("OpenAI trả lỗi (HTTP {code})."),
     }
-}
-
-fn append_output_text(text: &mut String, item: &serde_json::Value) {
-    let Some(parts) = item["content"].as_array() else {
-        return;
-    };
-    for part in parts {
-        if part["type"] == "output_text" {
-            if let Some(value) = part["text"].as_str() {
-                text.push_str(value);
-            }
-        }
-    }
-}
-
-fn extract_openai_text(value: &serde_json::Value) -> String {
-    let mut text = String::new();
-    if let Some(items) = value["output"].as_array() {
-        for item in items {
-            append_output_text(&mut text, item);
-        }
-    }
-    if text.is_empty() {
-        if let Some(t) = value["output_text"].as_str() {
-            text.push_str(t);
-        }
-    }
-    text
-}
-
-async fn run_openai(
-    job: Arc<Job>,
-    key: String,
-    model: String,
-    effort: Option<String>,
-    prompt: String,
-) {
-    let result: Result<String, String> = async {
-        let client = reqwest::Client::builder()
-            .timeout(RUN_TIMEOUT)
-            .build()
-            .map_err(|_| "Không tạo được kết nối mạng.".to_owned())?;
-        let keys = provider_keys(key, "OPENAI_API_KEY");
-        let send = |key: String, with_reasoning: bool| {
-            let mut body = serde_json::json!({"model": model, "input": prompt, "store": false});
-            if let (true, Some(level)) = (with_reasoning, effort.as_deref()) {
-                body["reasoning"] =
-                    serde_json::json!({"effort": if level == "xhigh" { "high" } else { level }});
-            }
-            client
-                .post(lumina_config::urls().open_ai_responses.as_str())
-                .bearer_auth(&key)
-                .json(&body)
-                .send()
-        };
-        let mut selected = None;
-        for (index, key) in keys.iter().enumerate() {
-            let mut current = send(key.clone(), true)
-                .await
-                .map_err(|_| "Không kết nối được tới OpenAI. Kiểm tra mạng.".to_owned())?;
-            if current.status().as_u16() == 400 && effort.is_some() {
-                current = send(key.clone(), false)
-                    .await
-                    .map_err(|_| "Không kết nối được tới OpenAI. Kiểm tra mạng.".to_owned())?;
-            }
-            if current.status().as_u16() == 429 && index + 1 < keys.len() {
-                continue;
-            }
-            selected = Some(current);
-            break;
-        }
-        let response = selected.ok_or_else(|| "Không có key OpenAI khả dụng.".to_owned())?;
-        if !response.status().is_success() {
-            return Err(openai_http_error(response.status().as_u16()));
-        }
-        let value: serde_json::Value = response
-            .json()
-            .await
-            .map_err(|_| "Phản hồi từ OpenAI không đọc được.".to_owned())?;
-        let text = extract_openai_text(&value);
-        if text.trim().is_empty() {
-            Err("OpenAI không trả nội dung.".to_owned())
-        } else {
-            Ok(text)
-        }
-    }
-    .await;
-    finish_api_job(&job, result);
 }
 
 /// Danh sách model chat của OpenAI mà key này dùng được (chỉ họ gpt-, bỏ ảnh/âm thanh/embedding).
@@ -996,6 +960,10 @@ fn only_display_signed_in_account_fields() {
 }
 
 fn cli_account(provider: Provider, binary: &Path) -> Option<CliAccount> {
+    account_of(provider, binary, &cli_accounts::active(provider.id()))
+}
+
+fn account_of(provider: Provider, binary: &Path, id: &str) -> Option<CliAccount> {
     let args: &[&str] = match provider {
         Provider::Claude => &["auth", "status"],
         Provider::Codex => &["login", "status"],
@@ -1011,6 +979,7 @@ fn cli_account(provider: Provider, binary: &Path) -> Option<CliAccount> {
         } else {
             Stdio::null()
         });
+    cli_accounts::apply(&mut command, binary, id);
     if let Some(path) = child_path(binary) {
         command.env("PATH", path);
     }
@@ -1061,6 +1030,104 @@ fn read_cli_account(
         .then(CliAccount::default)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountStatus {
+    id: String,
+    email: Option<String>,
+    plan: Option<String>,
+    logged_in: bool,
+    active: bool,
+}
+
+fn signing_in(provider: &str) -> Result<(Provider, PathBuf), String> {
+    let provider = match Provider::parse(provider) {
+        Some(p @ (Provider::Claude | Provider::Codex)) => p,
+        _ => return Err("Nhà cung cấp này không hỗ trợ đăng nhập trong app.".to_owned()),
+    };
+    let binary = find_binary(provider)
+        .ok_or_else(|| format!("Chưa tìm thấy {} trên máy này.", provider.label()))?;
+    Ok((provider, binary))
+}
+
+pub fn ai_cli_accounts(name: &str) -> Result<Vec<AccountStatus>, String> {
+    let (provider, binary) = signing_in(name)?;
+    let active = cli_accounts::active(name);
+    let status = |id: String| {
+        let account = account_of(provider, &binary, &id);
+        AccountStatus {
+            logged_in: account.is_some(),
+            active: id == active,
+            email: account.as_ref().and_then(|a| a.email.clone()),
+            plan: account.and_then(|a| a.plan),
+            id,
+        }
+    };
+    Ok(cli_accounts::ids(name)?.into_iter().map(status).collect())
+}
+
+/// Signs one account out; an added account is also forgotten.
+fn sign_out(name: &str, id: &str) -> Result<(), String> {
+    let (provider, binary) = signing_in(name)?;
+    if !cli_accounts::ids(name)?.iter().any(|known| known == id) {
+        return Err("Không có tài khoản này.".to_owned());
+    }
+    let args: &[&str] = if provider == Provider::Claude {
+        &["auth", "logout"]
+    } else {
+        &["logout"]
+    };
+    let mut command = Command::new(&binary);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    cli_accounts::apply(&mut command, &binary, id);
+    if let Some(path) = child_path(&binary) {
+        command.env("PATH", path);
+    }
+    let done = command.status().is_ok_and(|status| status.success());
+    if !done && account_of(provider, &binary, id).is_some() {
+        return Err(format!("Không đăng xuất được {}.", provider.label()));
+    }
+    cli_accounts::remove(name, id)
+}
+
+/// `add`, `select` or `logout` one account, then reports them all.
+pub fn ai_cli_account(name: &str, action: &str, id: &str) -> Result<Vec<AccountStatus>, String> {
+    match action {
+        "add" => cli_accounts::add(name)?,
+        "select" => cli_accounts::select(name, id)?,
+        "logout" => sign_out(name, id)?,
+        _ => return Err("Thao tác tài khoản không hợp lệ.".to_owned()),
+    }
+    ai_cli_accounts(name)
+}
+
+/// Moves to the next signed-in account. `false` when there is no other one.
+fn switch_account(provider: Provider, binary: &Path) -> bool {
+    let name = provider.id();
+    let Ok(ids) = cli_accounts::ids(name) else {
+        return false;
+    };
+    let current = cli_accounts::active(name);
+    let start = ids.iter().position(|id| *id == current).unwrap_or(0);
+    let others = ids.iter().cycle().skip(start + 1).take(ids.len() - 1);
+    let next = others
+        .into_iter()
+        .find(|id| account_of(provider, binary, id).is_some());
+    next.is_some_and(|id| cli_accounts::select(name, id).is_ok())
+}
+
+/// What Claude and Codex say when a plan has nothing left.
+fn out_of_quota(output: &str) -> bool {
+    let output = output.to_lowercase();
+    ["usage limit", "hit your limit", "limit reached", "rate limit", "quota"]
+        .iter()
+        .any(|phrase| output.contains(phrase))
+}
+
 /// Mở luồng đăng nhập của Claude hoặc Codex (trình duyệt tự mở). Giao diện poll `ai_cli_detect` để biết khi nào xong.
 pub fn ai_cli_login(provider: String) -> Result<(), String> {
     let provider = match Provider::parse(&provider) {
@@ -1082,6 +1149,7 @@ pub fn ai_cli_login(provider: String) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    use_active(&mut command, &binary);
     if let Some(path) = child_path(&binary) {
         command.env("PATH", path);
     }
@@ -1136,6 +1204,8 @@ pub fn ai_cli_detect() -> Vec<ProviderStatus> {
 }
 
 /// Starts an AI chat job for the Lumina CLI service.
+/// The caller must have checked that `google_account` is a connected account.
+#[allow(clippy::too_many_arguments)]
 pub fn ai_cli_start_backend(
     request_id: String,
     provider: String,
@@ -1144,28 +1214,16 @@ pub fn ai_cli_start_backend(
     prompt: String,
     images: Option<Vec<String>>,
     web_search: Option<bool>,
-) -> Result<(), String> {
-    ai_cli_start_inner(
-        request_id, provider, model, effort, prompt, images, web_search,
-    )
-}
-
-fn ai_cli_start_inner(
-    request_id: String,
-    provider: String,
-    model: String,
-    effort: Option<String>,
-    prompt: String,
-    images: Option<Vec<String>>,
-    web_search: Option<bool>,
+    google_account: Option<String>,
 ) -> Result<(), String> {
     let prompt = prompt.trim().to_owned();
     let web = web_search == Some(true);
+    let access = Access::new(web, google_account)?;
     validate_chat_request(&request_id, &provider, &prompt, web)?;
     match provider.as_str() {
-        "anthropic" => start_anthropic(request_id, model, prompt),
-        "openai" => start_openai(request_id, model, effort, prompt),
-        _ => start_local_chat(request_id, provider, model, effort, prompt, images, web),
+        "anthropic" => start_anthropic(request_id, model, prompt, access),
+        "openai" => start_openai(request_id, model, effort, prompt, access),
+        _ => start_local_chat(request_id, provider, model, effort, prompt, images, access),
     }
 }
 
@@ -1178,8 +1236,12 @@ fn validate_chat_request(
     if !valid_request_id(request_id) {
         return Err("Mã yêu cầu AI không hợp lệ.".to_owned());
     }
-    if web && !matches!(provider, "claude" | "codex") {
-        return Err("Tìm trên web chỉ chạy với ChatGPT (Codex) hoặc Claude Code.".to_owned());
+    // Claude và Codex có sẵn tìm web; model khác cần ít nhất một MCP người dùng đã bật.
+    if web && !matches!(provider, "claude" | "codex") && !crate::market::any_enabled() {
+        return Err(
+            "Tìm trên web cần ChatGPT (Codex), Claude Code, hoặc một MCP đã bật trong Cài đặt."
+                .to_owned(),
+        );
     }
     if prompt.is_empty() || prompt.chars().count() > MAX_PROMPT_CHARS {
         return Err("Nội dung gửi AI phải có từ 1 đến 20.000 ký tự.".to_owned());
@@ -1210,14 +1272,19 @@ fn register_chat_job(request_id: String, phase: &'static str) -> Result<Arc<Job>
     Ok(job)
 }
 
-fn start_anthropic(request_id: String, model: String, prompt: String) -> Result<(), String> {
+fn start_anthropic(
+    request_id: String,
+    model: String,
+    prompt: String,
+    access: Access,
+) -> Result<(), String> {
     let key = anthropic_key()
         .ok_or_else(|| "Chưa có key Claude. Nhập key trong mục Kết nối AI.".to_owned())?;
     if !valid_anthropic_model(&model) {
         return Err("Model Claude không hợp lệ.".to_owned());
     }
     let job = register_chat_job(request_id, "thinking")?;
-    runtime().spawn(run_anthropic(job, key, model, prompt));
+    runtime().spawn(run_anthropic(job, key, model, prompt, access));
     Ok(())
 }
 
@@ -1226,6 +1293,7 @@ fn start_openai(
     model: String,
     effort: Option<String>,
     prompt: String,
+    access: Access,
 ) -> Result<(), String> {
     let key = openai_key().ok_or_else(|| {
         "Chưa cấu hình OPENAI_API_KEY. Thêm biến môi trường rồi khởi động lại ứng dụng.".to_owned()
@@ -1235,7 +1303,7 @@ fn start_openai(
     }
     let effort = effort.filter(|e| parse_effort(e).map(|v| v.is_some()).unwrap_or(false));
     let job = register_chat_job(request_id, "thinking")?;
-    runtime().spawn(run_openai(job, key, model, effort, prompt));
+    runtime().spawn(run_openai(job, key, model, effort, prompt, access));
     Ok(())
 }
 
@@ -1290,6 +1358,24 @@ impl ImageAttachments {
     }
 }
 
+/// Gemini đọc cấu hình MCP trong thư mục chạy, nên lượt có công cụ dùng thư mục riêng.
+fn run_dir(provider: Provider, access: &Access) -> Result<PathBuf, String> {
+    let sandbox = sandbox_dir()?;
+    if provider == Provider::Gemini && !matches!(access, Access::Plain) {
+        return crate::market::gemini_dir(&sandbox, access);
+    }
+    Ok(sandbox)
+}
+
+/// Web search and marketplace servers, or the Google server alone; never both.
+fn add_tools(provider: Provider, access: &Access, args: &mut Vec<String>) -> Result<(), String> {
+    // Cùng cổng với tìm web: app chỉ bật khi đoạn chat không chứa tin nhắn hay dữ liệu riêng.
+    if matches!(access, Access::Market) {
+        allow_web(provider, args);
+    }
+    crate::market::attach(provider.id(), access, args)
+}
+
 fn start_local_chat(
     request_id: String,
     provider: String,
@@ -1297,17 +1383,15 @@ fn start_local_chat(
     effort: Option<String>,
     prompt: String,
     images: Option<Vec<String>>,
-    web: bool,
+    access: Access,
 ) -> Result<(), String> {
     let provider =
         Provider::parse(&provider).ok_or_else(|| "Nhà cung cấp AI chưa được hỗ trợ.".to_owned())?;
     let binary = find_binary(provider)
         .ok_or_else(|| format!("Chưa tìm thấy {} trên máy này.", provider.label()))?;
-    let sandbox = sandbox_dir()?;
+    let sandbox = run_dir(provider, &access)?;
     let mut args = build_args(provider, &model, effort.as_deref().unwrap_or(""), &sandbox)?;
-    if web {
-        allow_web(provider, &mut args);
-    }
+    add_tools(provider, &access, &mut args)?;
     // Codex in cả log hook ra stdout nên lấy câu trả lời từ tệp riêng.
     let answer_file = (provider == Provider::Codex && valid_request_id(&request_id))
         .then(|| sandbox.join(format!("answer-{request_id}.txt")));
@@ -1430,9 +1514,27 @@ mod tests {
     }
 
     #[test]
-    fn extracts_openai_text() {
-        let value = serde_json::json!({"output": [{"type": "message", "content": [{"type": "output_text", "text": "xin chào"}]}]});
-        assert_eq!(extract_openai_text(&value), "xin chào");
+    fn a_google_reply_gets_no_web_tools() {
+        let access = Access::new(false, Some("a@x.com".to_owned())).unwrap();
+        let sandbox = Path::new("/tmp/x");
+        for provider in [Provider::Claude, Provider::Codex] {
+            let mut args = build_args(provider, "", "", sandbox).unwrap();
+            add_tools(provider, &access, &mut args).unwrap();
+            let line = args.join(" ");
+            assert!(line.contains("google") && !line.contains("WebSearch"));
+            assert!(!args.contains(&"--search".to_owned()));
+        }
+        let both = ai_cli_start_backend(
+            "both-1".into(),
+            "claude".into(),
+            "default".into(),
+            None,
+            "hi".into(),
+            None,
+            Some(true),
+            Some("a@x.com".into()),
+        );
+        assert!(both.unwrap_err().contains("web"));
     }
 
     #[test]

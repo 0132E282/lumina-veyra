@@ -136,8 +136,20 @@ pub fn encode(value: &str) -> String {
 }
 
 pub fn auth_url(client_id: &str, redirect: &str, state: &str, challenge: &str) -> String {
-    format!("{}?client_id={}&redirect_uri={}&response_type=code&scope={}&state={}&code_challenge={}&code_challenge_method=S256&access_type=offline&prompt=consent", lumina_config::urls().google_oauth_authorize.as_str(),
-        encode(client_id), encode(redirect), encode(SCOPE), encode(state), encode(challenge))
+    auth_url_with(client_id, redirect, state, challenge, SCOPE, "consent")
+}
+
+/// Offline-access authorization URL with PKCE for the given scope list and prompt.
+pub(crate) fn auth_url_with(
+    client_id: &str,
+    redirect: &str,
+    state: &str,
+    challenge: &str,
+    scope: &str,
+    prompt: &str,
+) -> String {
+    format!("{}?client_id={}&redirect_uri={}&response_type=code&scope={}&state={}&code_challenge={}&code_challenge_method=S256&access_type=offline&prompt={}", lumina_config::urls().google_oauth_authorize.as_str(),
+        encode(client_id), encode(redirect), encode(scope), encode(state), encode(challenge), encode(prompt))
 }
 
 pub const DENIED: &str = "Bạn đã từ chối quyền truy cập Gmail.";
@@ -189,33 +201,59 @@ fn keychain(email: &str) -> Result<lumina_auth::keyring::Entry, String> {
 
 #[derive(Deserialize)]
 pub struct TokenReply {
-    access_token: Option<String>,
-    refresh_token: Option<String>,
+    pub(crate) access_token: Option<String>,
+    pub(crate) refresh_token: Option<String>,
     pub id_token: Option<String>,
-    expires_in: Option<u64>,
+    pub(crate) expires_in: Option<u64>,
+    /// Space-separated scopes Google granted.
+    pub(crate) scope: Option<String>,
+}
+
+const REFUSED: &str =
+    "Google từ chối đăng nhập. Kiểm tra Client ID, Client secret và quyền truy cập.";
+
+pub(crate) enum TokenError {
+    /// The refresh token or code is no longer accepted.
+    InvalidGrant,
+    Other(String),
+}
+
+fn refusal(body: &serde_json::Value) -> TokenError {
+    if body["error"] == "invalid_grant" {
+        TokenError::InvalidGrant
+    } else {
+        TokenError::Other(REFUSED.into())
+    }
 }
 
 pub async fn token_request(form: &[(&str, &str)]) -> Result<TokenReply, String> {
+    token_exchange(form).await.map_err(|error| match error {
+        TokenError::InvalidGrant => REFUSED.into(),
+        TokenError::Other(message) => message,
+    })
+}
+
+/// `token_request` that tells a dead grant apart from other failures.
+pub(crate) async fn token_exchange(form: &[(&str, &str)]) -> Result<TokenReply, TokenError> {
+    let other = |message: &str| TokenError::Other(message.to_owned());
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(20))
         .build()
-        .map_err(|_| "Không khởi tạo được kết nối.".to_owned())?;
+        .map_err(|_| other("Không khởi tạo được kết nối."))?;
     let response = client
         .post(lumina_config::urls().google_oauth_token.as_str())
         .form(form)
         .send()
         .await
-        .map_err(|_| "Không kết nối được Google. Hãy kiểm tra mạng.".to_owned())?;
+        .map_err(|_| other("Không kết nối được Google. Hãy kiểm tra mạng."))?;
     if !response.status().is_success() {
-        return Err(
-            "Google từ chối đăng nhập. Kiểm tra Client ID, Client secret và quyền truy cập.".into(),
-        );
+        return Err(refusal(&response.json().await.unwrap_or_default()));
     }
     response
         .json::<TokenReply>()
         .await
-        .map_err(|_| "Google trả dữ liệu không hợp lệ.".to_owned())
+        .map_err(|_| other("Google trả dữ liệu không hợp lệ."))
 }
 
 /// Serves the loopback redirect until the browser brings back a code carrying our state, the user cancels, or time runs out.
@@ -287,7 +325,10 @@ pub async fn authorize(
     if let Ok(mut slot) = CANCEL.lock() {
         *slot = Some(cancel_tx);
     }
-    open_browser(&auth_url(client_id, &redirect, &state, &challenge))?;
+    let scope = crate::google::auth::mail_scopes();
+    open_browser(&auth_url_with(
+        client_id, &redirect, &state, &challenge, &scope, "consent",
+    ))?;
     let outcome = wait_for_code(listener, &state, cancel_rx).await;
     if let Ok(mut slot) = CANCEL.lock() {
         slot.take();
@@ -303,7 +344,7 @@ pub async fn authorize(
         ("grant_type", "authorization_code"),
     ])
     .await?;
-    let refresh = reply.refresh_token.ok_or_else(|| {
+    let refresh = reply.refresh_token.clone().ok_or_else(|| {
         "Google không cấp quyền truy cập lâu dài. Hãy thử lại và chọn đồng ý.".to_owned()
     })?;
     let email = reply
@@ -334,7 +375,7 @@ pub async fn authorize(
             &serde_json::to_string(&stored).map_err(|_| "Không lưu được phiên.".to_owned())?,
         )
         .map_err(|_| "Không lưu được phiên vào kho khóa hệ điều hành.".to_owned())?;
-    if let (Some(token), Ok(mut cache)) = (reply.access_token, TOKENS.lock()) {
+    if let (Some(token), Ok(mut cache)) = (reply.access_token.clone(), TOKENS.lock()) {
         cache.get_or_insert_with(HashMap::new).insert(
             email.clone(),
             (
@@ -343,6 +384,10 @@ pub async fn authorize(
                     + Duration::from_secs(reply.expires_in.unwrap_or(3000).saturating_sub(120)),
             ),
         );
+    }
+    // Mail already works without this, so a failure here does not undo the sign-in.
+    if let Err(error) = crate::google::auth::adopt(client_id, client_secret, reply).await {
+        eprintln!("{error}");
     }
     Ok(GoogleProfile {
         email,
@@ -457,6 +502,17 @@ mod tests {
             xoauth2("a@b.c", "tok"),
             "user=a@b.c\x01auth=Bearer tok\x01\x01"
         );
+    }
+    #[test]
+    fn only_invalid_grant_counts_as_a_dead_grant() {
+        let dead = |error: &str| {
+            matches!(
+                refusal(&serde_json::json!({ "error": error })),
+                TokenError::InvalidGrant
+            )
+        };
+        assert!(dead("invalid_grant"));
+        assert!(!dead("invalid_client"));
     }
     #[test]
     fn client_credentials_are_checked() {

@@ -478,6 +478,7 @@ export async function startChat(
   prompt: string,
   images: string[] = [],
   webSearch = false,
+  googleAccount: string | null = null,
 ): Promise<void> {
   const key = sessionKey(option.provider);
   if (!isTauri()) throw new Error('Chat AI chỉ chạy trong ứng dụng desktop Lumina Veyra.');
@@ -489,6 +490,7 @@ export async function startChat(
     prompt,
     images: images.length ? images : null,
     ...(webSearch && { webSearch }),
+    ...(googleAccount && { googleAccount }),
   });
   setState({ requests: { ...aiStore.get().requests, [key]: (aiStore.get().requests[key] ?? 0) + 1 } });
 }
@@ -513,6 +515,25 @@ export function closeConnectDialog() {
 }
 
 /** Mở đăng nhập (trình duyệt) cho Claude Code hoặc Codex, rồi kiểm tra lại cho tới khi xong hoặc hết 5 phút. */
+export type CliAccountStatus = {
+  id: string;
+  email: string | null;
+  plan: string | null;
+  loggedIn: boolean;
+  active: boolean;
+};
+
+/** Không có `action` thì chỉ đọc danh sách tài khoản của Claude hoặc Codex. */
+export async function cliAccounts(provider: ProviderId, action?: 'add' | 'select' | 'logout', id?: string) {
+  const accounts = await requestLuminaCli<CliAccountStatus[]>('ai_cli_account', {
+    provider,
+    ...(action && { action }),
+    ...(id && { id }),
+  });
+  if (action) await refreshProviders();
+  return accounts;
+}
+
 export async function loginProvider(id: ProviderId): Promise<void> {
   if (aiStore.get().loggingIn) return;
   setState({ loggingIn: id, error: null });

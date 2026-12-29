@@ -1,4 +1,6 @@
 import { highlightCode } from '@/features/inbox/highlightCode';
+import { GALLERY, GALLERY_CARD, PickCart, PickCode, PickImage, ViewLink } from '@/features/shopping/ShopQr';
+import { linksIn } from '@/features/shopping/suggest';
 import { openExternalLink } from '@/shared/external-link';
 import { Fragment, useState, type ReactNode } from 'react';
 
@@ -134,12 +136,104 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
   );
 }
 
+// Bảng mà cột đầu toàn là link (danh sách sản phẩm, địa chỉ…) thì vẽ thành thẻ cho dễ chọn.
+const LINK_CELL = /^\**\[[^\]]+\]\(https?:\/\/[^)\s]+\)\**$/;
+const isProductList = (rows: string[]) => rows.length > 0 && rows.every((row) => LINK_CELL.test(cells(row)[0] ?? ''));
+
+type Product = { name: string; url?: string; price?: string; note?: string };
+
+/** Khối ```products là mảng JSON; chưa đủ hoặc sai dạng thì trả `null`. */
+function products(code: string): Product[] | null {
+  try {
+    const rows: unknown = JSON.parse(code);
+    return Array.isArray(rows) ? rows.filter((row): row is Product => typeof row?.name === 'string') : null;
+  } catch {
+    return null;
+  }
+}
+
+function productCard(item: Product, key: number) {
+  const link = typeof item.url === 'string' && item.url.startsWith('https://') ? item.url : null;
+  const found = link ? linksIn(link)[0] : null;
+  const pick = found ? { ...found, name: item.name, label: item.name } : null;
+  return (
+    <span key={key} className={GALLERY_CARD + ' [overflow-wrap:anywhere]'}>
+      {link && <PickImage link={link} />}
+      <strong className="text-[15px] leading-snug">{item.name}</strong>
+      <span className="flex items-start gap-3 border-b border-(--line) pb-2">
+        <span className="flex min-w-0 flex-1 flex-col gap-2">
+          {cardField('Giá tham khảo', String(item.price || 'chưa rõ'), 0)}
+          {item.note && cardField('Ghi chú', String(item.note), 1)}
+        </span>
+        {pick && <PickCode pick={pick} />}
+      </span>
+      {pick ? <PickCart pick={pick} /> : link && <ViewLink link={link} />}
+    </span>
+  );
+}
+
+function fenceBlock(language: string, code: string, unfinished: boolean, key: string) {
+  if (language !== 'products') return <CodeBlock key={key} language={language} code={code} />;
+  const rows = products(code);
+  if (rows)
+    return (
+      <span key={key} className={GALLERY + ' my-2 whitespace-normal'}>
+        {rows.map(productCard)}
+      </span>
+    );
+  if (!unfinished) return <CodeBlock key={key} language="json" code={code} />;
+  return (
+    <span key={key} className="block text-(--muted)">
+      Đang tải sản phẩm…
+    </span>
+  );
+}
+
+/** Một dòng thông tin trong thẻ; giá được làm nổi. */
+function cardField(label: string, value: ReactNode, key: number) {
+  const price = /giá/i.test(label);
+  return (
+    <span key={key} className="block text-[13px] leading-snug">
+      <span className="block text-xs text-(--muted)">{label}</span>
+      <span className={price ? 'block text-[15px] font-bold text-(--blue)' : 'block'}>{value}</span>
+    </span>
+  );
+}
+
+function cardList(head: string[], rows: string[], mentions: string[], base: string) {
+  return (
+    <span key={base} className={GALLERY + ' my-2 whitespace-normal'}>
+      {rows.map((row, line) => {
+        const [title = '', ...fields] = cells(row);
+        const [pick] = linksIn(title);
+        const link = /\((https:[^)\s]+)\)/.exec(title)?.[1] ?? null;
+        return (
+          <span key={line} className={GALLERY_CARD + ' [overflow-wrap:anywhere]'}>
+            {link && <PickImage link={link} />}
+            <strong className="text-[15px] leading-snug">{inline(title, mentions, `${base}-${line}`)}</strong>
+            <span className="flex items-start gap-3 border-b border-(--line) pb-2">
+              <span className="flex min-w-0 flex-1 flex-col gap-2">
+                {fields.map((field, at) =>
+                  cardField(head[at + 1] ?? '', inline(field, mentions, `${base}-${line}-${at}`), at),
+                )}
+              </span>
+              {pick && <PickCode pick={pick} />}
+            </span>
+            {pick ? <PickCart pick={pick} /> : link && <ViewLink link={link} />}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 function markdownTable(lines: string[], index: number, mentions: string[]) {
   const line = lines[index]!;
   let end = index + 2;
   while (end < lines.length && isRow(lines[end]!)) end += 1;
   const head = cells(line);
   const rows = lines.slice(index + 2, end);
+  if (isProductList(rows)) return { end, element: cardList(head, rows, mentions, `t${index}`) };
   const element = (
     <span key={`t${index}`} className="my-1 block overflow-x-auto whitespace-normal">
       <table className="border-collapse text-[0.92em]">
@@ -203,13 +297,8 @@ export function RichMessageText({ text, mentions = [] }: { text: string; mention
     if (line.trimStart().startsWith('```')) {
       const end = lines.findIndex((entry, position) => position > index && entry.trimStart().startsWith('```'));
       const last = end === -1 ? lines.length : end;
-      blocks.push(
-        <CodeBlock
-          key={`b${index}`}
-          language={line.trimStart().slice(3).trim().split(/\s/)[0] ?? ''}
-          code={lines.slice(index + 1, last).join('\n')}
-        />,
-      );
+      const language = line.trimStart().slice(3).trim().split(/\s/)[0] ?? '';
+      blocks.push(fenceBlock(language, lines.slice(index + 1, last).join('\n'), end === -1, `b${index}`));
       index = last + 1;
       continue;
     }

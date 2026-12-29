@@ -14,3 +14,6 @@ target
 tests/
 configs/local.toml
 **/configs/local.toml
+
+# Chrome riêng cho trợ lý, tải về máy, không commit
+.browsers/

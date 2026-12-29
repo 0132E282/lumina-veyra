@@ -201,6 +201,12 @@
           "markdownDescription": "Enables the chat_search command without any pre-configured scope."
         },
         {
+          "description": "Enables the cli_session command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cli-session",
+          "markdownDescription": "Enables the cli_session command without any pre-configured scope."
+        },
+        {
           "description": "Enables the close_ai_chat_window command without any pre-configured scope.",
           "type": "string",
           "const": "allow-close-ai-chat-window",
@@ -229,6 +235,12 @@
           "type": "string",
           "const": "allow-instagram-profile-status",
           "markdownDescription": "Enables the instagram_profile_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the link_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-link-image",
+          "markdownDescription": "Enables the link_image command without any pre-configured scope."
         },
         {
           "description": "Enables the linkedin_connect_browser command without any pre-configured scope.",
@@ -289,6 +301,12 @@
           "type": "string",
           "const": "allow-notifications-test",
           "markdownDescription": "Enables the notifications_test command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_ai_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-ai-browser",
+          "markdownDescription": "Enables the open_ai_browser command without any pre-configured scope."
         },
         {
           "description": "Enables the open_ai_chat_window command without any pre-configured scope.",
@@ -361,6 +379,12 @@
           "type": "string",
           "const": "allow-shop-link-wait",
           "markdownDescription": "Enables the shop_link_wait command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the side_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-side-browser",
+          "markdownDescription": "Enables the side_browser command without any pre-configured scope."
         },
         {
           "description": "Enables the sticker_png command without any pre-configured scope.",
@@ -543,6 +567,12 @@
           "markdownDescription": "Denies the chat_search command without any pre-configured scope."
         },
         {
+          "description": "Denies the cli_session command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cli-session",
+          "markdownDescription": "Denies the cli_session command without any pre-configured scope."
+        },
+        {
           "description": "Denies the close_ai_chat_window command without any pre-configured scope.",
           "type": "string",
           "const": "deny-close-ai-chat-window",
@@ -571,6 +601,12 @@
           "type": "string",
           "const": "deny-instagram-profile-status",
           "markdownDescription": "Denies the instagram_profile_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the link_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-link-image",
+          "markdownDescription": "Denies the link_image command without any pre-configured scope."
         },
         {
           "description": "Denies the linkedin_connect_browser command without any pre-configured scope.",
@@ -631,6 +667,12 @@
           "type": "string",
           "const": "deny-notifications-test",
           "markdownDescription": "Denies the notifications_test command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_ai_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-ai-browser",
+          "markdownDescription": "Denies the open_ai_browser command without any pre-configured scope."
         },
         {
           "description": "Denies the open_ai_chat_window command without any pre-configured scope.",
@@ -703,6 +745,12 @@
           "type": "string",
           "const": "deny-shop-link-wait",
           "markdownDescription": "Denies the shop_link_wait command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the side_browser command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-side-browser",
+          "markdownDescription": "Denies the side_browser command without any pre-configured scope."
         },
         {
           "description": "Denies the sticker_png command without any pre-configured scope.",

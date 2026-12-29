@@ -105,7 +105,7 @@ try {
     slot,
   );
   await page.evaluate((slot) => window.emitTelegram(slot, { event: 'stopped' }), slot);
-  await page.getByRole('button', { name: 'Kết nối lại' }).click();
+  await page.getByRole('button', { name: 'Đăng nhập lại' }).click();
   const newAttempt = await page.evaluate(
     (slot) => window.calls.filter((x) => x.cmd === 'telegram_open' && x.args.slot === slot).at(-1).args.attempt,
     slot,
@@ -137,8 +137,8 @@ try {
   );
   await page.getByRole('dialog').getByRole('button', { name: 'Đóng' }).first().click();
   await page.getByText('Cá nhân · Đã kết nối').waitFor();
-  await page.getByText('Bot B').locator('xpath=ancestor::article').getByRole('button', { name: 'Gỡ' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Đồng ý' }).click();
+  await page.getByText('Bot B').locator('xpath=ancestor::article').getByRole('button', { name: 'Đăng xuất' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Xác nhận' }).click();
   await page.waitForFunction(() => window.calls.some((call) => call.cmd === 'telegram_forget'));
   assert.equal(
     await page.evaluate(() => window.calls.filter((x) => x.cmd === 'telegram_forget').at(-1).args.slot),

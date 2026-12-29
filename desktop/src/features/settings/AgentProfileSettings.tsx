@@ -1,3 +1,4 @@
+import { AssistantSocial } from './AssistantSocial';
 import { Icon } from '@/components/Icon';
 import { locate, parseCoords, savedPlace, savePlace, type Place } from '@/features/chat/location';
 import { useEffect, useState, type ReactNode, type SelectHTMLAttributes } from 'react';
@@ -195,7 +196,7 @@ export function AgentProfileSettings() {
     setProfile({ ...profile, ...patch });
     setNote('');
   };
-  const text = (key: 'name' | 'greeting' | 'call', title: string, limit: number, placeholder: string) => (
+  const text = (key: 'name' | 'greeting' | 'call' | 'phone', title: string, limit: number, placeholder: string) => (
     <label className={label}>
       {title}
       <input
@@ -299,6 +300,7 @@ export function AgentProfileSettings() {
               )}
             </div>
             {text('name', 'Tên', 40, DEFAULT_AGENT.name)}
+            {text('phone', 'Số điện thoại của trợ lý', 20, 'Dùng để điền form đăng ký')}
             {text('greeting', 'Lời chào trên màn hình chat', 80, DEFAULT_AGENT.greeting)}
           </Card>
           <Card title="Cách trả lời" icon="chat" className="lg:col-span-7">
@@ -308,6 +310,9 @@ export function AgentProfileSettings() {
               {choice('length', 'Độ dài', LENGTHS)}
               {choice('language', 'Ngôn ngữ', LANGUAGES)}
             </div>
+          </Card>
+          <Card title="Tài khoản của trợ lý" icon="chat" className="lg:col-span-12">
+            <AssistantSocial />
           </Card>
           <Card title="Giọng nói" icon="volume" className="lg:col-span-5">
             <label className={label}>

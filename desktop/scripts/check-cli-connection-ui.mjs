@@ -35,7 +35,7 @@ async function openGate(path) {
   });
   await page.route(endpoint + '/**', service);
   await page.goto(new URL(path, origin).href);
-  await page.getByRole('heading', { name: 'Kết nối Lumina CLI' }).waitFor();
+  await page.getByRole('button', { name: 'Cài đặt kết nối' }).click();
   return page;
 }
 
@@ -61,7 +61,7 @@ try {
   const retained = await page.evaluate(() => [location.href, JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.body.innerText]);
   assert.ok(retained.every(value => !value.includes(token)));
   await disconnect.click();
-  await page.getByRole('heading', { name: 'Kết nối Lumina CLI' }).waitFor();
+  await page.getByText('Chưa kết nối Lumina CLI.').waitFor();
   assert.equal(await page.getByLabel('Token phiên CLI').inputValue(), '');
   await chat.close();
   console.log('PASS: main and AI windows wait for explicit attach, authenticate before identity, clear credentials on disconnect');

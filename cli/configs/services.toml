@@ -1,0 +1,120 @@
+# Every third-party service Lumina talks to.
+
+[anthropic]
+baseUrl = "https://api.anthropic.com"
+
+[discord]
+baseUrl = "https://discord.com"
+
+[facebook]
+baseUrl = "https://www.facebook.com"
+
+[facebookGraph]
+baseUrl = "https://graph.facebook.com"
+
+[facebookGraphVideo]
+baseUrl = "https://graph-video.facebook.com"
+
+[gmail]
+baseUrl = "https://gmail.googleapis.com"
+
+[gmail.imap]
+host = "imap.gmail.com"
+port = 993
+
+[gmail.smtp]
+host = "smtp.gmail.com"
+port = 465
+
+[google]
+baseUrl = "https://www.google.com"
+
+[gemini]
+baseUrl = "https://generativelanguage.googleapis.com"
+
+[googleAccounts]
+baseUrl = "https://accounts.google.com"
+
+[googleOAuth]
+baseUrl = "https://oauth2.googleapis.com"
+
+[grabFood]
+baseUrl = "https://food.grab.com"
+
+[gravatar]
+baseUrl = "https://www.gravatar.com"
+
+[lazada]
+baseUrl = "https://www.lazada.vn"
+
+[linkedIn]
+baseUrl = "https://api.linkedin.com"
+
+[linkedInVoyager]
+baseUrl = "https://www.linkedin.com"
+
+[openAi]
+baseUrl = "https://api.openai.com"
+
+[shopeeFood]
+baseUrl = "https://shopeefood.vn"
+
+[shopee]
+baseUrl = "https://shopee.vn"
+
+[telegram]
+baseUrl = "https://api.telegram.org"
+
+[tiki]
+baseUrl = "https://tiki.vn"
+
+[tiktok]
+baseUrl = "https://www.tiktok.com"
+
+[tiktokShop]
+baseUrl = "https://shop.tiktok.com"
+
+[zaloStickers]
+baseUrl = "https://stickers.zaloapp.com"
+
+# Google's official Workspace MCP servers. Names must not contain "__".
+[googleWorkspace]
+# Accounts the AI may also write with (the AI's own). Any other account is read-only; an empty list makes all of them read-only.
+full_access_accounts = ["veera.lumina@gmail.com"]
+
+[googleWorkspace.servers]
+gmail = "https://gmailmcp.googleapis.com/mcp/v1"
+calendar = "https://calendarmcp.googleapis.com/mcp/v1"
+drive = "https://drivemcp.googleapis.com/mcp/v1"
+docs = "https://docsmcp.googleapis.com/mcp/v1"
+sheets = "https://sheetsmcp.googleapis.com/mcp/v1"
+slides = "https://slidesmcp.googleapis.com/mcp/v1"
+tasks = "https://tasksmcp.googleapis.com/mcp/v1"
+people = "https://people.googleapis.com/mcp/v1"
+
+# Services an account turns on by itself (`lumina google enable`), so a scope Google refuses there never breaks the
+# sign-in above. Read-only, except full-access accounts, which also ask for `write_scopes`. `mcp = false` means Lumina calls the REST API itself.
+[googleWorkspace.optional.chat]
+url = "https://chatmcp.googleapis.com/mcp/v1"
+mcp = true
+scopes = ["https://www.googleapis.com/auth/chat.spaces.readonly", "https://www.googleapis.com/auth/chat.memberships.readonly", "https://www.googleapis.com/auth/chat.messages.readonly", "https://www.googleapis.com/auth/chat.users.readstate.readonly"]
+write_scopes = ["https://www.googleapis.com/auth/chat.messages.create", "https://www.googleapis.com/auth/chat.messages.reactions.create", "https://www.googleapis.com/auth/chat.users.readstate", "https://www.googleapis.com/auth/chat.users.spacesettings", "https://www.googleapis.com/auth/chat.memberships", "https://www.googleapis.com/auth/chat.spaces.create"]
+
+[googleWorkspace.optional.forms]
+url = "https://forms.googleapis.com"
+scopes = ["https://www.googleapis.com/auth/forms.body.readonly", "https://www.googleapis.com/auth/forms.responses.readonly"]
+write_scopes = ["https://www.googleapis.com/auth/forms.body"]
+
+[googleWorkspace.optional.meet]
+url = "https://meet.googleapis.com"
+scopes = ["https://www.googleapis.com/auth/meetings.space.readonly"]
+write_scopes = ["https://www.googleapis.com/auth/meetings.space.created"]
+
+[googleWorkspace.optional.photos]
+url = "https://photospicker.googleapis.com"
+scopes = ["https://www.googleapis.com/auth/photospicker.mediaitems.readonly"]
+
+[googleWorkspace.optional.youtube]
+url = "https://youtube.googleapis.com"
+scopes = ["https://www.googleapis.com/auth/youtube.readonly"]
+write_scopes = ["https://www.googleapis.com/auth/youtube.force-ssl"]

@@ -134,6 +134,9 @@ function MainApp() {
   const projectSaveQueue = useRef<Promise<void>>(Promise.resolve());
   const [aiStart, setAIStart] = useState<AIStart | null>(null);
   const [screen, setScreen] = useState<Screen>('inbox');
+  // Chat AI mở rồi thì giữ nguyên khi chuyển màn: câu đang trả lời không bị dừng.
+  const [aiSeen, setAiSeen] = useState(false);
+  if (screen === 'ai' && !aiSeen) setAiSeen(true);
   // Bấm thẻ thông báo tin mới: về màn hộp thư; hộp thư tự chọn đúng hội thoại.
   useEffect(() => {
     const goInbox = () => setScreen('inbox');
@@ -382,7 +385,7 @@ function MainApp() {
   }
   const screens = {
     inbox: () => null,
-    ai: () => <AIWorkspace initial={aiStart} consume={() => setAIStart(null)} />,
+    ai: () => null,
     shopping: () => <StickerMarket api={zaloStickerShop} />,
     system: () => <SystemPage />,
     schedule: () => <CalendarPage onGoContent={() => setScreen('content')} />,
@@ -527,6 +530,11 @@ function MainApp() {
               }}
             />
           </main>
+          {aiSeen && (
+            <div className="contents" {...(screen !== 'ai' && { style: { display: 'none' } })}>
+              <AIWorkspace initial={aiStart} consume={() => setAIStart(null)} />
+            </div>
+          )}
           {screens[screen]()}
         </Suspense>
         {renderProjectToast()}

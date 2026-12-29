@@ -1,5 +1,6 @@
 use lumina_application::cleanup;
 use lumina_application::comments;
+use lumina_application::google;
 use lumina_application::identity;
 use lumina_application::linkedin;
 use lumina_application::local;
@@ -56,6 +57,15 @@ pub async fn route(request: Request) -> Response {
         "CAPABILITY_UNAVAILABLE",
         "Command chưa được CLI runtime hỗ trợ.",
     )
+}
+
+/// The providers crate cannot see the Google accounts, so the chosen one is checked here.
+async fn start_chat(request: Request) -> Response {
+    let email = request.input["googleAccount"].as_str();
+    if let Some(Err(message)) = email.map(google::require_connected) {
+        return response_error(request.request_id, "INVALID_INPUT", message);
+    }
+    ai::requests::handle_ai_cli_start(request).await
 }
 
 // Service modules expose async commands that borrow the command name. Adapt
@@ -171,11 +181,17 @@ const ROUTES: &[(Selector, Handler)] = &[
     (Name("ai_openai_models"), |request| {
         Box::pin(ai::requests::handle_ai_openai_models(request))
     }),
+    (Name("ai_mcp_list"), |request| {
+        Box::pin(ai::requests::handle_ai_mcp_list(request))
+    }),
+    (Name("ai_mcp_set"), |request| {
+        Box::pin(ai::requests::handle_ai_mcp_set(request))
+    }),
     (Name("ai_prompt_build"), |request| {
         Box::pin(prompts::handle_ai_prompt_build(request))
     }),
     (Name("ai_cli_start"), |request| {
-        Box::pin(ai::requests::handle_ai_cli_start(request))
+        Box::pin(start_chat(request))
     }),
     (Name("ai_cli_poll"), |request| {
         Box::pin(ai::requests::handle_ai_cli_poll(request))
@@ -185,6 +201,9 @@ const ROUTES: &[(Selector, Handler)] = &[
     }),
     (Name("ai_cli_login"), |request| {
         Box::pin(ai::requests::handle_ai_cli_login(request))
+    }),
+    (Name("ai_cli_account"), |request| {
+        Box::pin(ai::requests::handle_ai_cli_account(request))
     }),
     (Name("secret_status"), |request| {
         Box::pin(secrets::handle_secret_status(request))
@@ -198,6 +217,7 @@ const ROUTES: &[(Selector, Handler)] = &[
     (Name("secret_clear"), |request| {
         Box::pin(secrets::handle_secret_clear(request))
     }),
+    (Prefix("google_"), service_command!(google::dispatch)),
     (Prefix("identity_"), service_command!(identity::dispatch)),
     (Prefix("mail_"), service_command!(mail::dispatch)),
     (Prefix("telegram_"), service_command!(telegram::dispatch)),
@@ -227,6 +247,11 @@ pub fn command_names() -> &'static [&'static str] {
         "remotion_gen_start",
         "remotion_gen_poll",
         "zalo_call",
+        "google_accounts",
+        "google_connect",
+        "google_disconnect",
+        "google_enable",
+        "google_events",
         "identity_status",
         "identity_sign_in",
         "identity_cancel",
@@ -327,6 +352,9 @@ pub fn command_names() -> &'static [&'static str] {
         "ai_cli_poll",
         "ai_cli_cancel",
         "ai_cli_login",
+        "ai_cli_account",
+        "ai_mcp_list",
+        "ai_mcp_set",
         "ai_prompt_build",
         "secret_status",
         "secret_set",

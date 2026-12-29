@@ -30,6 +30,7 @@ declare module '*/configs/inbox.toml' {
 }
 declare module '*/configs/mail.toml' {
   const value: {
+    aiAccount: string;
     providers: {
       gmail: {
         domains: string[];
@@ -87,6 +88,7 @@ declare module '*/configs/publishing.toml' {
 }
 declare module '*/configs/routes.toml' {
   const value: {
+    servicePort: number;
     dispatch: string;
     events: string;
     messengerAccounts: string;
@@ -101,6 +103,8 @@ declare module '*/configs/routes.toml' {
 }
 declare module '*/configs/urls.toml' {
   const value: {
+    canvaHome: string;
+    figmaHome: string;
     chatgptHome: string;
     claudeHome: string;
     claudeUsage: string;

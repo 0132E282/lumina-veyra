@@ -76,8 +76,8 @@ export function MailConnectForm({ onDone, onCancel }: { onDone: () => void; onCa
       }}
     >
       <p className="m-0 text-xs leading-normal text-(--muted)">
-        Đăng nhập bằng tài khoản Google ở trình duyệt, không cần nhập mật khẩu. Phiên đăng nhập được lưu trong kho khóa
-        của hệ điều hành.
+        Đăng nhập bằng tài khoản Google ở trình duyệt, không cần nhập mật khẩu. Một lần đồng ý cấp cả thư, Lịch, Drive,
+        Tài liệu (Lịch, Drive, Tài liệu thì AI chỉ đọc). Phiên đăng nhập được lưu trong kho khóa của hệ điều hành.
       </p>
       {!fromEnv && (
         <>

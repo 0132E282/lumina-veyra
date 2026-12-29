@@ -21,9 +21,9 @@ static CANCEL: Mutex<Option<tokio::sync::oneshot::Sender<()>>> = Mutex::new(None
 
 /// Stored in the keychain. The photo lives in a file: Windows limits a keychain item to 2560 bytes.
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
-struct Session {
-    sub: String,
-    email: String,
+pub(crate) struct Session {
+    pub(crate) sub: String,
+    pub(crate) email: String,
     name: String,
 }
 
@@ -110,7 +110,7 @@ fn auth_url(client_id: &str, redirect: &str, state: &str, nonce: &str, challenge
 
 /// Checks the claims of an ID token received directly from Google's token endpoint over TLS (OpenID Connect allows that
 /// connection to stand in for the signature check). Never use this on a token that arrived any other way.
-fn validate_claims(
+pub(crate) fn validate_claims(
     claims: &Value,
     client_id: &str,
     nonce: &str,

@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rmcp.workspace = true
+futures-util.workspace = true
+eventsource-stream.workspace = true
 base64.workspace = true
 lumina-auth.workspace = true
 lumina-common.workspace = true

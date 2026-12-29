@@ -42,8 +42,9 @@ function candidate(port: string, token: string): Runtime {
   return { port: Number(port), token, controller: new AbortController() };
 }
 
-export async function connectCli(port: string, token: string) {
-  if (active) throw new Error('Hãy ngắt kết nối hiện tại trước.');
+/** `replace` đổi sang phiên khác mà không ngắt giữa chừng; phiên cũ chỉ đóng khi phiên mới nối được. */
+export async function connectCli(port: string, token: string, replace = false) {
+  if (active && !replace) throw new Error('Hãy ngắt kết nối hiện tại trước.');
   const state = candidate(port.trim(), token.trim());
   pending?.controller.abort();
   pending = state;
@@ -56,6 +57,7 @@ export async function connectCli(port: string, token: string) {
       typeof ping.platform !== 'string'
     )
       throw new Error('Invalid handshake');
+    active?.controller.abort();
     active = state;
     listeners.forEach((listener) => listener());
   } catch {

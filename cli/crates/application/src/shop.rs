@@ -238,6 +238,48 @@ pub fn step(shop: &str, id: &str, action: &Value) -> Result<Value, String> {
     look(shop, id)
 }
 
+/// Đọc trang đang mở trong Chrome của trợ lý; `report` để lại kết quả trong trang.
+fn look_ai(shop: &'static Shop) -> Result<Value, String> {
+    let request = REQUEST.fetch_add(1, Ordering::SeqCst);
+    let expression = format!(
+        "if(!window.__veyraShop){{window.__luminaBridge=(a,b,data)=>{{window.__veyraReport=data}};\n{SCRIPT}}}\nwindow.__veyraShop.report({request});window.__veyraReport"
+    );
+    let deadline = Instant::now() + WAIT;
+    while Instant::now() < deadline {
+        // Trang đang chuyển thì chưa đọc được: đợi rồi hỏi lại.
+        let data = crate::shop_chrome::eval(shop.home, shop.hosts, &expression)?;
+        let report = data
+            .as_str()
+            .and_then(|text| serde_json::from_str::<Value>(text).ok());
+        if let Some(report) = report.filter(|report| report["id"].as_u64() == Some(request)) {
+            return match traffic_error(&report) {
+                Some(message) => Err(message),
+                None => Ok(report),
+            };
+        }
+        std::thread::sleep(SETTLE);
+    }
+    Err("Trang chưa đọc được. Kiểm tra cửa sổ Chrome của trợ lý.".into())
+}
+
+/// Một thao tác trong Chrome của trợ lý. Hiện chỉ bật cho Shopee.
+pub fn step_ai(shop: &str, action: &Value) -> Result<Value, String> {
+    let shop = shops()
+        .iter()
+        .find(|item| item.id == shop && item.id == "shopee")
+        .ok_or_else(|| "Trợ lý mới điều khiển được Shopee.".to_owned())?;
+    let name = action["action"].as_str().unwrap_or("look");
+    if let Some(script) = action_script(shop, name, action)? {
+        crate::shop_chrome::eval(shop.home, shop.hosts, &script)?;
+        std::thread::sleep(if matches!(name, "search" | "back" | "click") {
+            LOAD
+        } else {
+            SETTLE
+        });
+    }
+    look_ai(shop)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

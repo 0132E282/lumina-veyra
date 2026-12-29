@@ -1,3 +1,5 @@
+# Cổng mặc định của `lumina serve-http`; hai tệp routes.toml phải giống nhau.
+servicePort = 47821
 dispatch = "/v1/dispatch"
 events = "/v1/events"
 messengerAccounts = "/v1/messenger/personal/accounts"

@@ -1997,7 +1997,7 @@ export function ZaloConnect({
                         disabled={loading || !desktop}
                         onClick={() => (signedOut.has(account.id) ? openDialog() : restoreOrScan(account.id))}
                       >
-                        {signedOut.has(account.id) ? 'Đăng nhập' : 'Kết nối'}
+                        {signedOut.has(account.id) ? 'Đăng nhập' : 'Đăng nhập lại'}
                       </button>
                     )}
                   </div>

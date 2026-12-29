@@ -1,4 +1,5 @@
-import { CliDisconnectButton } from './CliConnection';
+import { CliConnectionSettings } from './CliConnection';
+import { LogoutButton } from './LogoutButton';
 import { appConfig } from '../../shared/config.ts';
 import { setAppOn, useAppsOff } from '@/features/settings/app-switch';
 import { SHOPS } from '@/features/chat/shopping';
@@ -20,6 +21,8 @@ import { AccountManager, AccountRow, toolbar } from '@/features/settings/Account
 import { Appearance } from '@/features/settings/Appearance';
 import { ResourceMonitor } from '@/features/settings/ResourceMonitor';
 import { StorageSettings } from '@/features/settings/StorageSettings';
+import { socialNetworks } from '@/features/settings/social-networks';
+import { McpMarket } from '@/features/settings/McpMarket';
 import { ZaloConnect } from '@/features/zalo/Zalo';
 import { useEffect, useRef, useState } from 'react';
 
@@ -49,20 +52,9 @@ const keyDialog =
 
 const services = {
   ...AI,
-  gmail: { name: 'Gmail', icon: 'gmail.png' },
-  outlook: { name: 'Outlook', icon: 'outlook.svg' },
-  zalo: { name: 'Zalo', icon: 'zalo.png' },
-  messenger: { name: 'Facebook cá nhân', icon: 'facebook.svg' },
-  page: { name: 'Facebook Page', icon: 'facebook.svg' },
-  instagram: { name: 'Instagram', icon: 'instagram.svg' },
-  whatsapp: { name: 'WhatsApp', icon: 'whatsapp.svg' },
-  discord: { name: 'Discord', icon: 'discord.svg' },
-  telegram: { name: 'Telegram', icon: 'telegram.svg' },
+  ...socialNetworks,
   facebook: { name: 'Facebook', icon: 'facebook.svg' },
   facebook_groups: { name: 'Facebook Nhóm', icon: 'facebook.svg' },
-  linkedin: { name: 'LinkedIn', icon: 'linkedin.png' },
-  tiktok: { name: 'TikTok', icon: 'tiktokshop.png' },
-  x: { name: 'X', icon: 'x.svg' },
   shopee: { name: 'Shopee', icon: 'shopee.svg' },
   shopeefood: { name: 'ShopeeFood', icon: 'shopeefood.png' },
   grab: { name: 'Grab', icon: 'grab.png' },
@@ -76,6 +68,7 @@ const descriptions: Record<Service, string> = {
   openai: 'Viết nội dung và tạo ảnh',
   google: 'Tạo nội dung đa phương tiện',
   gmail: 'Đọc, gửi thư và quản lý chữ ký',
+  workspace: 'Gmail, Lịch, Drive, Tài liệu, Chat, Meet, YouTube cho trợ lý',
   outlook: 'Mở hộp thư Outlook trên web',
   zalo: 'Nhắn tin cá nhân và trò chuyện nhóm',
   messenger: 'Facebook cá nhân, Nhóm và Messenger',
@@ -89,6 +82,8 @@ const descriptions: Record<Service, string> = {
   linkedin: 'Đăng bài trên LinkedIn',
   tiktok: 'Mở TikTok, tìm sản phẩm và đăng video thủ công',
   x: 'Soạn bài và đăng thủ công trên X',
+  canva: 'Mở Canva để thiết kế',
+  figma: 'Mở Figma để thiết kế giao diện',
   shopee: 'Mua sắm trên Shopee',
   shopeefood: 'Đặt đồ ăn qua ShopeeFood',
   grab: 'Đặt đồ ăn qua GrabFood',
@@ -107,28 +102,20 @@ const sites: Partial<Record<Service, string>> = {
   grab: appConfig.urls.grabFoodHome,
   tiktokshop: appConfig.urls.tiktokShopLegacy,
   x: appConfig.urls.xHome,
+  canva: appConfig.urls.canvaHome,
+  figma: appConfig.urls.figmaHome,
   lazada: appConfig.urls.lazadaHome,
   tiki: appConfig.urls.tikiHome,
 };
-const social: Service[] = [
-  'gmail',
-  'outlook',
-  'zalo',
-  'messenger',
-  'page',
-  'instagram',
-  'whatsapp',
-  'discord',
-  'telegram',
-  'linkedin',
-  'tiktok',
-  'x',
-];
+const social = Object.keys(socialNetworks) as Service[];
 const categories: [string, Service[]][] = [
   ['AI Agents', aiIds],
-  ['Mạng xã hội', social],
-  ['Mua sắm', ['shopee', 'shopeefood', 'grab', 'tiktokshop', 'lazada', 'tiki']],
+  // Google Workspace là tài khoản của trợ lý, quản lý ở Trợ lý AI.
+  ['Mạng xã hội', social.filter((id) => id !== 'workspace')],
 ];
+
+// Công tắc bật/tắt ứng dụng. Google Workspace chỉ đăng nhập hoặc đăng xuất nên không có.
+const switchable = new Set<string>([...social.filter((id) => id !== 'workspace'), ...Object.keys(SHOPS)]);
 
 function LinkedInAccounts() {
   const controller = useLinkedInController();
@@ -152,10 +139,24 @@ function LinkedInAccounts() {
           name={account.name || account.id}
           detail={account.connected ? 'Đã kết nối' : 'Cần đăng nhập lại'}
         >
-          <AccountChatSettings account={'linkedin:' + account.id} name={account.name || account.id} />
-          <button className={ui.btnSecondary} onClick={() => void controller.removeAccount?.(account.id)}>
-            Gỡ
-          </button>
+          <AccountChatSettings account={'linkedin:' + account.id} name={account.name || account.id}>
+            {!account.connected && (
+              <button className={ui.btnSecondary} onClick={() => void controller.removeAccount?.(account.id)}>
+                Gỡ
+              </button>
+            )}
+          </AccountChatSettings>
+          {account.connected ? (
+            <LogoutButton
+              logout={async () => {
+                await controller.removeAccount?.(account.id);
+              }}
+            />
+          ) : (
+            <button className={ui.btnSecondary} onClick={() => setAdding(true)}>
+              Đăng nhập lại
+            </button>
+          )}
         </AccountRow>
       ))}
       {controller.error && <p role="alert">{controller.error}</p>}
@@ -191,8 +192,10 @@ const menu = [
   ['notifications', 'Thông báo'],
   ['appearance', 'Giao diện'],
   ['agent', 'Trợ lý AI'],
+  ['mcp', 'Marketplace MCP'],
   ['resources', 'Tài nguyên'],
   ['files', 'Tệp và thư mục'],
+  ['system', 'Hệ thống'],
 ] as const;
 type Section = (typeof menu)[number][0];
 
@@ -200,13 +203,20 @@ const sections = {
   notifications: <NotificationSettings />,
   appearance: <Appearance />,
   agent: <AgentProfileSettings />,
+  mcp: <McpMarket />,
   files: (
     <>
       <h1 id="account-title">Tệp và thư mục</h1>
       <StorageSettings />
     </>
   ),
-  resources: <><CliDisconnectButton /><ResourceMonitor /></>,
+  resources: <ResourceMonitor />,
+  system: (
+    <>
+      <h1 id="account-title">Hệ thống</h1>
+      <CliConnectionSettings />
+    </>
+  ),
 };
 
 function isService(page: Service | Exclude<Section, null>): page is Service {
@@ -254,7 +264,7 @@ export function SettingsPage({
           <h1 className="m-0! leading-tight" id="account-title">
             {services[page].name}
           </h1>
-          {(social.includes(page) || page in SHOPS) && (
+          {switchable.has(page) && (
             <button
               type="button"
               role="switch"

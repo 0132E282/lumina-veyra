@@ -29,7 +29,7 @@ export function shopOf(link: string): Shop | null {
 /** Link sản phẩm của các sàn nằm trong một câu trả lời. */
 export function linksIn(text: string): Pick[] {
   const found = new Map<string, Pick>();
-  for (const match of text.matchAll(/\[([^\]\n]+)\]\((https:[^)\s]+)\)|(https:\/\/[^\s<>)|\]]+)/g)) {
+  for (const match of text.matchAll(/\[([^\]\n]+)\]\((https:[^)\s]+)\)|(https:\/\/[^\s<>)|\]"]+)/g)) {
     const link = (match[2] ?? match[3]!).replace(/[.,;:]+$/, '');
     const shop = shopOf(link);
     if (shop && !found.has(link))

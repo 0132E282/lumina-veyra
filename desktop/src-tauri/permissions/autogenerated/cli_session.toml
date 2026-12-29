@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cli-session"
+description = "Enables the cli_session command without any pre-configured scope."
+commands.allow = ["cli_session"]
+
+[[permission]]
+identifier = "deny-cli-session"
+description = "Denies the cli_session command without any pre-configured scope."
+commands.deny = ["cli_session"]

@@ -165,6 +165,17 @@ pub async fn http_blob_get(HttpPath((id, name)): HttpPath<(String, String)>) -> 
     }
 }
 
+/// Ưu tiên cổng mặc định để giao diện điền sẵn; cổng bận thì lấy cổng trống bất kỳ.
+async fn bind_listener() -> Result<tokio::net::TcpListener, String> {
+    use tokio::net::TcpListener;
+    let preferred = TcpListener::bind(("127.0.0.1", lumina_config::routes().service_port)).await;
+    let listener = match preferred {
+        Ok(listener) => Ok(listener),
+        Err(_) => TcpListener::bind("127.0.0.1:0").await,
+    };
+    listener.map_err(|_| "Không mở được dịch vụ Lumina cục bộ.".to_owned())
+}
+
 async fn serve_http() -> Result<(), String> {
     let mut random = [0u8; 32];
     getrandom::fill(&mut random).map_err(|_| "Không tạo được mã phiên dịch vụ an toàn.")?;
@@ -181,9 +192,7 @@ async fn serve_http() -> Result<(), String> {
             token: token.clone(),
         });
     publishing::start_scheduler();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .map_err(|_| "Không mở được dịch vụ Lumina cục bộ.")?;
+    let listener = bind_listener().await?;
     let port = listener
         .local_addr()
         .map_err(|_| "Không xác định được cổng dịch vụ Lumina.")?
@@ -202,6 +211,7 @@ async fn serve_http() -> Result<(), String> {
         .and_then(|()| stdout.flush())
         .map_err(|_| "Không gửi được tín hiệu sẵn sàng.")?;
     drop(stdout);
+    save_session(&ready);
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
@@ -209,6 +219,28 @@ async fn serve_http() -> Result<(), String> {
         })
         .await
         .map_err(|_| "Dịch vụ Lumina cục bộ đã dừng.".to_owned())
+}
+
+/// Ghi phiên ra tệp chỉ chủ máy đọc được để app desktop tự kết nối. Lỗi ghi thì người dùng dán token tay.
+fn save_session(ready: &Value) {
+    let Some(dir) = dirs::data_dir().map(|dir| dir.join("app.luminaveyra.desktop")) else {
+        return;
+    };
+    if let Err(error) = write_private(&dir, "cli-session.json", ready.to_string().as_bytes()) {
+        eprintln!("Không lưu được phiên CLI cho app: {error}");
+    }
+}
+
+fn write_private(dir: &std::path::Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(name);
+    // Xóa tệp cũ để quyền 0600 luôn được áp dụng khi tạo lại.
+    let _ = std::fs::remove_file(&path);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
 }
 
 /// App không đọc stderr của tiến trình nền, nên ghi chỗ crash ra tệp để còn tìm nguyên nhân.

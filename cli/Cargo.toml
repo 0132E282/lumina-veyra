@@ -5,9 +5,12 @@ members = ["crates/accounts", "crates/application", "crates/auth", "crates/commo
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.88"
 
 [workspace.dependencies]
+futures-util = "0.3"
+eventsource-stream = "0.2"
+rmcp = { version = "3", default-features = false, features = ["client", "transport-child-process"] }
 lumina-accounts = { path = "crates/accounts" }
 lumina-application = { path = "crates/application" }
 lumina-auth = { path = "crates/auth" }
@@ -33,7 +36,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 lettre = { version = "0.11.19", default-features = false, features = ["smtp-transport", "rustls-tls", "builder", "hostname"] }
 mailparse = "0.16"
 png = "0.18"
-reqwest = { version = "0.12", default-features = false, features = ["json", "gzip", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "gzip", "rustls-tls", "stream"] }
 rustls-connector = "0.19"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

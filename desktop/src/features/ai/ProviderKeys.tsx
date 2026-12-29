@@ -1,17 +1,10 @@
 import { confirmDialog } from '@/shared/confirm';
-import {
-  clearKey,
-  loginProvider,
-  manageKey,
-  saveKey,
-  SECRET_NAMES,
-  secretSource,
-  sessionKey,
-  useAi,
-} from '@/features/ai/aiCli';
-import { AccountManager, AccountRow } from '@/features/settings/AccountManager';
-import { invoke, isTauri } from '@tauri-apps/api/core';
-import { useState } from 'react';
+import { clearKey, manageKey, saveKey, SECRET_NAMES, secretSource, useAi } from '@/features/ai/aiCli';
+import { CliAccounts } from '@/features/ai/CliAccounts';
+import { AccountManager, AccountRow, actions, toolbar } from '@/features/settings/AccountManager';
+import { isTauri } from '@tauri-apps/api/core';
+import { ui } from '@/components/ui';
+import { useEffect, useRef, useState } from 'react';
 
 export const secondaryButton =
   'min-h-10 cursor-pointer rounded-[5px] border border-[#dfe3dc] bg-white px-[18px] text-base leading-tight font-[650] text-[#556057] dark:hover:enabled:bg-(--raised) dark:hover:enabled:text-(--blue) disabled:cursor-not-allowed disabled:border-[#e2e5e0] disabled:bg-[#f0f1ee] disabled:text-[#9da49b] dark:border-(--line) dark:bg-(--surface) dark:text-(--ink)';
@@ -86,145 +79,155 @@ function ProviderAccounts({ id }: { id: AIProvider }) {
   }
   const locked = busy || ai.checking;
   const cliLabels = { claude: 'Claude Code', codex: 'Codex' };
-  function renderProviderRow() {
-    return (
-      login &&
-      cli?.installed && (
+  const addToken = (
+    <button
+      className={secondaryButton}
+      type="button"
+      disabled={locked || (!isTauri() && id !== 'google')}
+      onClick={() => {
+        setEditing(true);
+        setValue('');
+        setError('');
+      }}
+    >
+      Thêm token
+    </button>
+  );
+  const content = (
+    <>
+      {editing && (
+        <TokenDialog
+          name={name}
+          value={value}
+          locked={locked}
+          error={error}
+          onChange={setValue}
+          onClose={() => setEditing(false)}
+          onSave={() =>
+            void update(async () => {
+              const problem = await saveKey(id, value);
+              if (problem) throw problem;
+              setValue('');
+              setEditing(false);
+            })
+          }
+        />
+      )}
+      {login && cli?.installed && <CliAccounts provider={login} label={cliLabels[login]} icon={icon} />}
+      {source === 'env' && <AccountRow icon={icon} name="Token môi trường" detail="Ưu tiên theo cấu hình máy" />}
+      {source === 'session' && (
+        <AccountRow icon={icon} name="Token trình duyệt" detail="Chỉ dùng trong tab này">
+          <button type="button" className={secondaryButton} onClick={() => void clearKey(id)}>
+            Xóa
+          </button>
+        </AccountRow>
+      )}
+      {keys.map((key, index) => (
         <AccountRow
           icon={icon}
-          name={cli.account?.email || cliLabels[login]}
-          detail={
-            cli.loggedIn
-              ? [
-                  cliLabels[login],
-                  cli.account?.plan?.replace(/^./, (character) => character.toUpperCase()),
-                  'Đã đăng nhập',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
-              : 'Chưa đăng nhập'
-          }
-          extra={
-            cli.loggedIn && (
-              <small className="text-sm text-(--muted) [[data-settings-page]_&]:dark:text-(--ink)">
-                {ai.requests[sessionKey(login)] ?? 0} yêu cầu trong phiên ứng dụng này
-              </small>
-            )
-          }
+          key={key}
+          name={'Token · ' + key.slice(-6)}
+          detail={index === 0 && source !== 'env' ? 'Ưu tiên' : 'Đã lưu trên máy'}
         >
-          {cli.loggedIn ? (
-            <button
-              type="button"
-              className={secondaryButton}
-              disabled={busy}
-              onClick={() => void update(() => invoke<void>('open_personal_service', { service: login + '_usage' }))}
-            >
-              Xem hạn mức ↗
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={secondaryButton}
-              disabled={!!ai.loggingIn}
-              onClick={() => void loginProvider(login)}
-            >
-              {ai.loggingIn === login ? 'Đang chờ…' : 'Đăng nhập'}
+          {index > 0 && source !== 'env' && (
+            <button type="button" className={secondaryButton} disabled={locked} onClick={() => manage(key, false)}>
+              Ưu tiên
             </button>
           )}
+          <button type="button" className={secondaryButton} disabled={locked} onClick={() => manage(key, true)}>
+            Xóa
+          </button>
         </AccountRow>
-      )
+      ))}
+      {(error || ai.error) && (
+        <p className="my-3 text-sm text-[#b42318]" role="alert">
+          {error || ai.error}
+        </p>
+      )}
+    </>
+  );
+  // Claude và Codex đăng nhập bằng CLI nên app tự nhận trạng thái; chỉ Gemini cần hồ sơ web.
+  if (login)
+    return (
+      <div>
+        <div className={toolbar}>
+          <strong>Tài khoản {name}</strong>
+          <div className={actions}>{addToken}</div>
+        </div>
+        {cli && !cli.installed && <p className="text-sm text-(--muted)">Máy này chưa cài {cliLabels[login]}.</p>}
+        {content}
+      </div>
     );
-  }
-
   return (
-    <AccountManager
-      icon={icon}
-      service={id}
-      title={name}
-      addLabel="Đăng nhập web"
-      add={
-        <button
-          className={secondaryButton}
-          type="button"
-          disabled={locked || (!isTauri() && id !== 'google')}
-          onClick={() => {
-            setEditing(!editing);
-            setValue('');
-            setError('');
-          }}
-        >
-          {editing ? 'Hủy nhập' : 'Thêm token'}
-        </button>
-      }
-      prefix={
-        <>
-          {editing && (
-            <form
-              className="mb-3.5 flex flex-wrap items-end gap-3 rounded-xl bg-[#f6f9ff] p-4 dark:bg-(--raised) [&_input]:min-h-[38px] [&_input]:min-w-0 [&_input]:rounded-lg [&_input]:border [&_input]:border-[#cbd5e4] [&_input]:bg-white [&_input]:p-[9px] dark:[&_input]:border-(--line) dark:[&_input]:bg-(--raised) dark:[&_input]:text-(--ink)"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void update(async () => {
-                  const problem = await saveKey(id, value);
-                  if (problem) throw problem;
-                  setValue('');
-                  setEditing(false);
-                });
-              }}
-            >
-              <label className="grid flex-[1_1_200px] gap-[7px] text-sm">
-                API token · {name}
-                <input
-                  autoFocus
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={400}
-                  value={value}
-                  onChange={(event) => setValue(event.target.value)}
-                />
-              </label>
-              <button
-                type="submit"
-                className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-(--blue) bg-(--blue) px-3.5 py-[9px] text-base leading-tight font-[650] text-white hover:bg-(--blue-dark) disabled:cursor-not-allowed dark:bg-(--blue-dark)"
-                disabled={locked || !value.trim()}
-              >
-                Lưu token
-              </button>
-            </form>
-          )}
-          {renderProviderRow()}
-          {source === 'env' && <AccountRow icon={icon} name="Token môi trường" detail="Ưu tiên theo cấu hình máy" />}
-          {source === 'session' && (
-            <AccountRow icon={icon} name="Token trình duyệt" detail="Chỉ dùng trong tab này">
-              <button type="button" className={secondaryButton} onClick={() => void clearKey(id)}>
-                Xóa
-              </button>
-            </AccountRow>
-          )}
-          {keys.map((key, index) => (
-            <AccountRow
-              icon={icon}
-              key={key}
-              name={'Token · ' + key.slice(-6)}
-              detail={index === 0 && source !== 'env' ? 'Ưu tiên' : 'Đã lưu trên máy'}
-            >
-              {index > 0 && source !== 'env' && (
-                <button type="button" className={secondaryButton} disabled={locked} onClick={() => manage(key, false)}>
-                  Ưu tiên
-                </button>
-              )}
-              <button type="button" className={secondaryButton} disabled={locked} onClick={() => manage(key, true)}>
-                Xóa
-              </button>
-            </AccountRow>
-          ))}
-          {(error || ai.error) && (
-            <p className="my-3 text-sm text-[#b42318]" role="alert">
-              {error || ai.error}
-            </p>
-          )}
-        </>
-      }
-    />
+    <AccountManager icon={icon} service={id} title={name} addLabel="Đăng nhập web" add={addToken} prefix={content} />
+  );
+}
+
+/** Cửa sổ nhập API token; lỗi lưu hiện ngay trong cửa sổ. */
+function TokenDialog({
+  name,
+  value,
+  locked,
+  error,
+  onChange,
+  onClose,
+  onSave,
+}: {
+  name: string;
+  value: string;
+  locked: boolean;
+  error: string;
+  onChange: (value: string) => void;
+  onClose: () => void;
+  onSave: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className={ui.dialog + ' w-[min(460px,calc(100vw-32px))]!'}
+      aria-label={'Thêm token ' + name}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <form
+        className={ui.dialogForm}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSave();
+        }}
+      >
+        <label className="grid gap-[7px] text-sm">
+          API token · {name}
+          <input
+            autoFocus
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={400}
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        </label>
+        {error && (
+          <p role="alert" className="m-0 text-sm text-[#b42318]">
+            {error}
+          </p>
+        )}
+        <div className={ui.dialogActions}>
+          <button type="button" className={ui.btnSecondary} onClick={onClose}>
+            Đóng
+          </button>
+          <button type="submit" className={ui.btnPrimary} disabled={locked || !value.trim()}>
+            Lưu token
+          </button>
+        </div>
+      </form>
+    </dialog>
   );
 }

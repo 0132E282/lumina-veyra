@@ -60,8 +60,8 @@ export function StickerMarket({ api }: { api: Pick<StickerApi, 'store' | 'pack'>
         <button
           type="button"
           key={pack.cid}
-          className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border border-(--line) bg-(--surface) p-3 text-(--ink) transition-colors hover:border-(--blue) hover:bg-(--blue-soft) disabled:opacity-55"
-          disabled={!!busy}
+          className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border border-(--line) bg-(--surface) p-3 text-(--ink) transition-colors hover:border-(--blue) hover:bg-(--blue-soft) aria-busy:animate-pulse aria-busy:border-(--blue)"
+          aria-busy={busy === pack.cid}
           onClick={() => void show(pack.cid)}
         >
           <img className="size-20 object-contain" src={pack.cover} alt="" />

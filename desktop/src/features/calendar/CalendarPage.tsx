@@ -1,6 +1,7 @@
 import { Icon } from '@/components/Icon';
 import { Select } from '@/components/Select';
 import { ui } from '@/components/ui';
+import { GOOGLE_SCOPE, MeetLink, useGoogleEvents } from '@/features/calendar/googleEvents';
 import { PostDetail, PostTargets, useScheduledPosts } from '@/features/calendar/scheduledPosts';
 import { openCalendar, ReminderForm } from '@/features/inbox/Reminders';
 import { byTime, getReminders, saveReminders, useAllReminders, type Reminder } from '@/features/inbox/reminderStore';
@@ -10,7 +11,7 @@ import { createPortal } from 'react-dom';
 /**
  * Nguồn dữ liệu: nhắc hẹn Lumina lưu cục bộ (localStorage `veyra.reminders.v1`, xem reminderStore).
  * Bài đăng hẹn giờ: lịch sử đăng trong Lumina CLI (xem scheduledPosts); không gắn tài khoản chat nên ẩn khi lọc tài khoản.
- * Google Calendar: chỉ mở link template cho từng sự kiện, không đọc/ghi bằng API.
+ * Google Calendar: đọc lịch của tài khoản trợ lý AI (xem googleEvents); nhắc hẹn Lumina chỉ thêm sang bằng link template.
  */
 type View = 'month' | 'week' | 'day';
 type Occurrence = { key: string; at: number; reminder: Reminder };
@@ -177,10 +178,20 @@ export function CalendarPage({ onGoContent }: { onGoContent: () => void }) {
     () => (kinds.post && account === 'all' ? posts.entries : []),
     [posts.entries, kinds.post, account],
   );
-  const events = useMemo(
-    () => expand([...filtered, ...shownPosts], days[0] ?? selected, addDays(days[days.length - 1] ?? selected, 1)),
-    [filtered, shownPosts, days],
+  const firstDay = days[0] ?? selected;
+  const endDay = addDays(days[days.length - 1] ?? selected, 1);
+  const google = useGoogleEvents(firstDay, endDay);
+  const shownGoogle = useMemo(
+    () => (kinds.google && account === 'all' ? google.entries : []),
+    [google.entries, kinds.google, account],
   );
+  const events = useMemo(
+    () => expand([...filtered, ...shownPosts, ...shownGoogle], firstDay, endDay),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filtered, shownPosts, shownGoogle, days],
+  );
+  /** Sự kiện Google chỉ đọc: không mở hộp sửa nhắc hẹn. */
+  const openDetail = (occurrence: Occurrence) => occurrence.reminder.scope !== GOOGLE_SCOPE && setDetail(occurrence);
 
   useEffect(() => {
     const id = window.setInterval(() => setTick(Date.now()), 60000);
@@ -231,7 +242,10 @@ export function CalendarPage({ onGoContent }: { onGoContent: () => void }) {
   const toggle = (kind: Kind) => setKinds((record) => ({ ...record, [kind]: !record[kind] }));
 
   const selectedEvents = events.get(dayKey(selected)) ?? [];
-  const dayEvents = selectedEvents.filter((occurrence) => !posts.byEntry.has(occurrence.reminder.id));
+  const dayEvents = selectedEvents.filter(
+    ({ reminder }) => reminder.scope !== GOOGLE_SCOPE && !posts.byEntry.has(reminder.id),
+  );
+  const dayGoogle = selectedEvents.filter(({ reminder }) => reminder.scope === GOOGLE_SCOPE);
   const dayPosts = selectedEvents.flatMap((occurrence) => {
     const job = posts.byEntry.get(occurrence.reminder.id);
     return job ? [{ occurrence, job }] : [];
@@ -408,13 +422,6 @@ export function CalendarPage({ onGoContent }: { onGoContent: () => void }) {
               <PostTargets job={job} />
             </div>
           ))}
-          <button
-            type="button"
-            className={ui.btnSecondary + ' h-[34px]! px-3.5! text-[13px]! ' + OUTLINE}
-            onClick={onGoContent}
-          >
-            Đi tới trang Nội dung
-          </button>
         </section>
       );
     }
@@ -422,17 +429,22 @@ export function CalendarPage({ onGoContent }: { onGoContent: () => void }) {
     function renderExternalCalendars() {
       return (
         <>
-          {kinds.post && renderScheduledPosts()}
-          {kinds.google && (
+          {kinds.post && (dayPosts.length > 0 || posts.error) && renderScheduledPosts()}
+          {kinds.google && (dayGoogle.length > 0 || google.error) && (
             <section className={NOTE + KIND_DOT.google}>
               <h3 className={GROUP_TITLE}>
                 <Icon name="calendar" size={16} />
                 Google Calendar
               </h3>
-              <p className={NOTE_P}>
-                Lumina chưa đọc lịch từ Google Calendar. Mở một nhắc hẹn và chọn Thêm vào Google Calendar để tạo sự kiện
-                trên Google.
-              </p>
+              {google.error && <p className={NOTE_P}>{google.error}</p>}
+              <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+                {dayGoogle.map((occurrence) => (
+                  <li key={occurrence.key}>
+                    {time(occurrence.at)} {occurrence.reminder.text}
+                    <MeetLink url={google.links.get(occurrence.reminder.id)} />
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
         </>
@@ -462,9 +474,6 @@ export function CalendarPage({ onGoContent }: { onGoContent: () => void }) {
         </button>
         {renderAgendaReminders()}
         {renderExternalCalendars()}
-        <small className="m-0 pt-0.5 text-[12px] leading-normal text-(--cal-sub)">
-          Nhắc hẹn lưu trên máy này, chỉ có hiệu lực trong Lumina.
-        </small>
       </aside>
     );
   }
@@ -545,7 +554,7 @@ export function CalendarPage({ onGoContent }: { onGoContent: () => void }) {
             onSelect={setSelected}
             onOpen={(occurrence, date) => {
               setSelected(date);
-              setDetail(occurrence);
+              openDetail(occurrence);
             }}
             onCreate={(at) => setCreating({ day: startOfDay(new Date(at)), at })}
           />
@@ -604,7 +613,7 @@ export function CalendarPage({ onGoContent }: { onGoContent: () => void }) {
                           onClick={(event) => {
                             event.stopPropagation();
                             setSelected(date);
-                            setDetail(occurrence);
+                            openDetail(occurrence);
                           }}
                           onKeyDown={(event) => {
                             if (event.key === 'Enter') event.stopPropagation();

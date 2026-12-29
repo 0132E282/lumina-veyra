@@ -64,6 +64,7 @@ fn chat_turn(prompt: &str) -> Result<String, String> {
         prompt.to_owned(),
         None,
         None,
+        None,
     )
     .map_err(|message| {
         format!(

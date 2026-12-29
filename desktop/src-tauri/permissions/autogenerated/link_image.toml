@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-link-image"
+description = "Enables the link_image command without any pre-configured scope."
+commands.allow = ["link_image"]
+
+[[permission]]
+identifier = "deny-link-image"
+description = "Denies the link_image command without any pre-configured scope."
+commands.deny = ["link_image"]

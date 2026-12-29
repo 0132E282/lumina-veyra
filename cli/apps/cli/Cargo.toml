@@ -13,6 +13,7 @@ lumina-application.workspace = true
 lumina-config.workspace = true
 lumina-daemon.workspace = true
 lumina-protocol.workspace = true
+lumina-providers.workspace = true
 lumina-tools.workspace = true
 lumina-tui.workspace = true
 serde_json.workspace = true

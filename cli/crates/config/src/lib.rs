@@ -13,8 +13,8 @@ struct AppSettings {
 fn settings() -> &'static AppSettings {
     static SETTINGS: OnceLock<AppSettings> = OnceLock::new();
     SETTINGS.get_or_init(|| {
-        let servers: Servers = toml::from_str(include_str!("../../../configs/servers.toml"))
-            .expect("invalid CLI servers");
+        let servers: Servers = toml::from_str(include_str!("../../../configs/services.toml"))
+            .expect("invalid CLI services");
         AppSettings {
             prompts: toml::from_str(include_str!("../../../configs/ai-prompts.toml"))
                 .expect("invalid CLI prompt limits"),
@@ -164,6 +164,7 @@ endpoints! {
     google_interactions => gemini: "/v1beta/interactions",
     google_oauth_authorize => google_accounts: "/o/oauth2/v2/auth",
     google_oauth_token => google_oauth: "/token",
+    google_oauth_revoke => google_oauth: "/revoke",
     grab_food_home => grab_food: "/vn/vi/",
     grab_food_search => grab_food: "/vn/vi/restaurants",
     gravatar_avatar => gravatar: "/avatar/",
@@ -213,6 +214,7 @@ impl Route {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Routes {
+    pub service_port: u16,
     pub dispatch: Route,
     pub events: Route,
     pub messenger_accounts: Route,
@@ -270,8 +272,12 @@ pub fn gmail_servers() -> &'static MailServers {
     &settings().gmail
 }
 
+mod google;
 mod local;
+mod mcp;
+pub use google::{google_full_access, google_mcp_servers, google_optional_services, GoogleService};
 pub use local::{apply_env, database_path};
+pub use mcp::{mcp_server, mcp_servers, McpServer};
 
 /// Values the Node workers need. They receive them in `LUMINA_WORKER_CONFIG` because Node does not read TOML.
 pub fn worker_config() -> String {

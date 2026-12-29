@@ -64,12 +64,20 @@ fn cli_args() -> (Option<String>, bool) {
 }
 
 pub(crate) fn run() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(args.first().map(String::as_str), Some("google" | "mcp")) {
+        if let Err(error) = crate::google::run(&args) {
+            eprintln!("lumina: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let (command, json_output) = cli_args();
     let Some((_, run)) = CLI_ACTIONS
         .iter()
         .find(|(name, _)| Some(*name) == command.as_deref())
     else {
-        eprintln!("Usage: lumina [--json] <ping|commands|chat|serve|serve-http>");
+        eprintln!("Usage: lumina [--json] <ping|commands|chat|serve|serve-http|google|mcp>");
         std::process::exit(2);
     };
     let result = run(json_output);

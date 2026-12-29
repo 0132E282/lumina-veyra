@@ -83,6 +83,17 @@ function PersonalConnection() {
       );
   };
   const { connectedProfiles, reconnectProfiles } = connectionGroups(profiles);
+  const logoutButton = (profile: (typeof connectedProfiles)[number]) => (
+    <LogoutButton
+      label={`Đăng xuất ${profile.name || 'tài khoản này'} và đóng cuộc gọi Messenger trên máy này?`}
+      logout={async () => {
+        await invoke('logout_messenger', { id: null, slot: profile.slot });
+        revision.current++;
+        setProfiles((list) => list.filter((item) => item.slot !== profile.slot));
+        setPersonalError(null);
+      }}
+    />
+  );
   return (
     <div>
       <AccountManager
@@ -114,22 +125,17 @@ function PersonalConnection() {
                     account={personalOwnerFor(profile.id, profile.slot)!}
                     name={profile.name || 'Messenger'}
                     messengerSlot={profile.slot}
-                  />
+                  >
+                    {!profile.connected && <div className="border-t border-(--line) py-3">{logoutButton(profile)}</div>}
+                  </AccountChatSettings>
                 )}
-                {!profile.connected && (
+                {profile.connected ? (
+                  logoutButton(profile)
+                ) : (
                   <button type="button" className={ui.btnSecondary} onClick={() => openPersonal(profile.slot)}>
-                    Đăng nhập bằng Trình duyệt Lumina
+                    Đăng nhập lại
                   </button>
                 )}
-                <LogoutButton
-                  label={`Đăng xuất ${profile.name || 'tài khoản này'} và đóng cuộc gọi Messenger trên máy này?`}
-                  logout={async () => {
-                    await invoke('logout_messenger', { id: null, slot: profile.slot });
-                    revision.current++;
-                    setProfiles((list) => list.filter((item) => item.slot !== profile.slot));
-                    setPersonalError(null);
-                  }}
-                />
               </AccountRow>
             ))}
             {reconnectProfiles.map((profile) => (

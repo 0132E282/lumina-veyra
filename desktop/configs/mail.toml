@@ -1,3 +1,6 @@
+# Hộp thư riêng của AI: được gửi thư mà không hỏi xác nhận. Để trống nếu không dùng.
+aiAccount = "veera.lumina@gmail.com"
+
 [providers.gmail]
 domains = ["gmail.com", "googlemail.com"]
 

@@ -1,6 +1,8 @@
 import { useAgentProfile } from '@/features/chat/agent-profile';
 import { Icon, type IconName } from '@/components/Icon';
 import { useAgentContext } from '@/features/agent/agent-context';
+import { BrowserTab } from '@/features/agent/BrowserTab';
+import { CartButton } from '@/features/shopping/CartButton';
 import { ContextAgentPanel } from '@/features/agent/ContextAgentPanel';
 import { refreshProviders } from '@/features/ai/aiCli';
 import { IdentityAccount, IdentityAvatar } from '@/features/identity/IdentityAccount';
@@ -19,7 +21,6 @@ const navItems: { id: NavSection; label: string; icon: IconName }[] = [
   { id: 'ai', label: 'AI', icon: 'ai' },
   { id: 'inbox', label: 'Hộp thư', icon: 'mail' },
   { id: 'video', label: 'Video', icon: 'video' },
-  { id: 'content', label: 'Nội dung', icon: 'content' },
   { id: 'schedule', label: 'Lịch đăng', icon: 'calendar' },
   { id: 'shopping', label: 'Marketplace', icon: 'cart' },
   { id: 'system', label: 'Máy của tôi', icon: 'monitor' },
@@ -130,7 +131,12 @@ export function AppLayout({
           <PageAgentContext screen={agent.screen} title={agent.title} />
           <ContextAgentPanel screen={agent.screen} onOpenConnect={onNavigate.settings} />
         </>
-      ) : null}
+      ) : (
+        <>
+          <BrowserTab />
+          <CartButton />
+        </>
+      )}
     </div>
   );
 }

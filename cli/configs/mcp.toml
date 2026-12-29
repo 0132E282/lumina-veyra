@@ -1,0 +1,60 @@
+# Marketplace MCP: những server người dùng được bật cho Claude Code và Codex.
+# Sửa file này xong phải build lại. enabled = false là ẩn khỏi app.
+# Chỉ thêm gói ghim phiên bản (server MCP chạy với quyền của ứng dụng), và `tools`
+# chỉ liệt kê công cụ đọc: công cụ không có trong danh sách thì AI không gọi được.
+#
+# Chưa thêm được: MCP chính thức của Gmail và Calendar chạy qua HTTP, cần đăng nhập
+# OAuth mà Lumina chưa có. Google Review chưa có MCP chính thức.
+
+[servers.playwright]
+enabled = true
+label = "Lướt web (Playwright)"
+description = "AI mở trang và đọc nội dung bằng trình duyệt Chrome riêng. Không bấm, gõ hay gửi được."
+package = "@playwright/mcp@0.0.88"
+tools = ["browser_navigate", "browser_navigate_back", "browser_snapshot", "browser_find", "browser_wait_for", "browser_take_screenshot"]
+
+[servers.context7]
+enabled = true
+label = "Tài liệu lập trình (Context7)"
+description = "Tra tài liệu mới của thư viện lập trình. Câu tra cứu được gửi tới dịch vụ Context7."
+package = "@upstash/context7-mcp@4.9.21"
+tools = ["resolve-library-id", "query-docs"]
+
+[servers.thinking]
+enabled = true
+label = "Suy luận từng bước"
+description = "Giúp AI chia câu hỏi khó thành nhiều bước. Chạy hoàn toàn trên máy."
+package = "@modelcontextprotocol/server-sequential-thinking@2.2.2"
+tools = ["sequentialthinking"]
+
+# Cần cài trước: uv tool install <trang release>/v1.6.3/agent-reach.zip. Chạy qua cầu nối `lumina mcp agent-reach`.
+[servers.agent-reach]
+enabled = true
+label = "Đọc mạng (Agent Reach)"
+description = "AI tìm và đọc web, GitHub, YouTube, Bilibili, V2EX. Chỉ đọc, không đăng nhập. Câu tra cứu được gửi tới các dịch vụ đó."
+package = "agent-reach@1.6.3"
+tools = ["web_search", "web_read", "github_search", "github_read", "youtube_search", "youtube_read", "youtube_subtitle", "bilibili_search", "bilibili_read", "bilibili_hot", "v2ex_hot", "v2ex_read"]
+
+# github.com/vercel-labs/agent-desktop. Máy chủ có cả công cụ bấm và gõ, chỉ những công cụ đọc trong `tools` được gọi; macOS cần cấp quyền Trợ năng.
+[servers.agent-desktop]
+enabled = true
+label = "Đọc màn hình máy tính (agent-desktop)"
+description = "AI đọc chữ và nút trong các ứng dụng đang mở, không bấm hay gõ được. Nội dung đọc được gửi tới mô hình AI, có thể gồm thông tin riêng tư."
+package = "agent-desktop@1.4.1"
+tools = ["desktop_list_apps", "desktop_list_windows", "desktop_list_surfaces", "desktop_snapshot", "desktop_find", "desktop_get", "desktop_is"]
+
+# github.com/wrong-nebula/sculta (MIT). Công cụ có ghi file mô hình, nhưng chỉ trong thư mục sculta/ của app (xem market.rs).
+[servers.sculta]
+enabled = true
+label = "Dựng mô hình 3D (Sculta)"
+description = "AI viết lệnh dựng khối 3D, xem thử và xuất file GLB, STL, STEP. File chỉ lưu trong thư mục sculta của app."
+package = "sculta-3d@0.6.0"
+tools = ["eval", "inspect", "tx", "export"]
+
+# github.com/lightpanda-io/browser, AGPL-3.0. Tệp chạy nằm ở .browsers/lightpanda-1.0.11 (xem market.rs).
+[servers.lightpanda]
+enabled = true
+label = "Trình duyệt cho AI (Lightpanda)"
+description = "AI tự mở trang, đọc, bấm và điền form bằng trình duyệt ngầm riêng, không có sẵn đăng nhập. Địa chỉ và nội dung nhập được gửi tới trang đó."
+package = "lightpanda@1.0.11"
+tools = ["goto", "search", "markdown", "links", "tree", "structuredData", "interactiveElements", "detectForms", "click", "fill", "press", "selectOption", "setChecked", "scroll", "waitForSelector"]

@@ -1,4 +1,3 @@
-import { CliDisconnectButton } from '@/features/settings/CliConnection';
 import { ui } from '@/components/ui';
 import { requestLuminaCli } from '@/shared/luminaCli';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -157,7 +156,6 @@ function Gate({ children }: PropsWithChildren) {
           {error}
         </p>
       )}
-      <CliDisconnectButton />
     </main>
   );
 }

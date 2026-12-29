@@ -119,8 +119,11 @@ async fn shop_browser(input: Input, open: bool) -> ResultValue {
     let shop = input.text("shop")?;
     let id = input.text("id")?;
     let action = input.0["action"].clone();
+    let ai = input.0["ai"].as_bool() == Some(true);
     tokio::task::spawn_blocking(move || {
-        if open {
+        if ai && !open {
+            crate::shop::step_ai(&shop, &action)
+        } else if open {
             crate::shop::open(&shop, &id).map(|()| Value::Null)
         } else {
             crate::shop::step(&shop, &id, &action)

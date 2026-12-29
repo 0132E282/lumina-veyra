@@ -1,5 +1,7 @@
 // Soạn nháp hoặc soạn và gửi mail theo lịch.
 import { invoke } from '@/shared/cliBridge';
+import { appConfig } from '@/shared/config';
+import { readIdentities } from '@/features/settings/ai-account';
 import type { Task } from '../work';
 import { ask, markSent, notify, report, stillOn, today } from './runtime';
 import type { Job } from './types';
@@ -38,8 +40,12 @@ export const mailAction: Action<'mail'> = {
   async create({ intent, instruction }) {
     const accounts = ((await invoke<{ email: string }[]>('mail_accounts')) ?? []).map((item) => item.email);
     if (!accounts.length) throw new Error('Chưa kết nối tài khoản mail.');
+    // Không nêu hộp thư gửi thì dùng hộp thư của AI, nếu đã kết nối.
+    const chosen = readIdentities(localStorage).gmail?.name;
+    const own =
+      accounts.find((email) => email === chosen) ?? accounts.find((email) => email === appConfig.mail.aiAccount);
     const from =
-      accounts.find((email) => intent.emails.includes(email)) ?? (accounts.length === 1 ? accounts[0] : null);
+      accounts.find((email) => intent.emails.includes(email)) ?? own ?? (accounts.length === 1 ? accounts[0] : null);
     const email = intent.emails.find((item) => item !== from);
     if (!from || !email) throw new Error('Ghi rõ email gửi và email nhận.');
     return { kind: 'mail', when: intent.when, from, email, send: intent.send, instruction };
